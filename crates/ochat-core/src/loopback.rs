@@ -1,5 +1,7 @@
 //! Explicit Windows system-sound capture, excluding this process tree.
-use anyhow::{Context, Result, bail};
+#[cfg(windows)]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

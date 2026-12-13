@@ -19,6 +19,12 @@ app="$mount/Ochat.app"
 codesign --verify --deep --strict --verbose=2 "$app"
 binary="$app/Contents/MacOS/ochat"
 lipo "$binary" -verify_arch arm64
+otool -L "$binary" > smoke-results/macos-libraries.txt
+if grep -Eq '^[[:space:]]+(/opt/homebrew/|/usr/local/|/Users/)' smoke-results/macos-libraries.txt; then
+  cat smoke-results/macos-libraries.txt
+  echo 'Application depends on a build-host library' >&2
+  exit 1
+fi
 version=$(node -p "require('./package.json').version")
 plist="$app/Contents/Info.plist"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") == "$version" ]]

@@ -1,4 +1,4 @@
-# Vendored GLib security backport
+# Vendored GLib 0.18.5
 
 Ochat's Tauri GTK3 stack requires `glib` 0.18. A semver-compatible fixed 0.18
 release was not available at review on 2026-10-29. The last registry release in
@@ -13,9 +13,10 @@ compatible replacement.
 - Upstream package commit: `42b9caf98e03ded086362d9653ca58fe94dc8658` (the included `.cargo_vcs_info.json`).
 - Original `LICENSE` (MIT) and `COPYRIGHT` are retained inside `glib-0.18.5/`.
 - `glib-0.18.5-upstream-sha256.json` records every upstream file hash.
-- `glib-0.18.5-RUSTSEC-2024-0429.patch` records the complete production change.
+- `glib-0.18.5-RUSTSEC-2024-0429.patch` records the security backport.
+- `glib-0.18.5-rustc-syntax.patch` records the independent compiler syntax fixes.
 
-## Applied fix
+## Security backport
 
 Advisory: https://rustsec.org/advisories/RUSTSEC-2024-0429.html
 
@@ -33,6 +34,26 @@ used elsewhere in the graph remain registry packages. Verify Linux optimized
 `VariantStrIter` forward/backward, `nth`, `nth_back`, and `last` behavior and check
 the Linux application build. Keep test results in the security report; vendoring
 alone does not imply those tests passed.
+
+## Rust compiler syntax fixes
+
+The Linux desktop build on 2026-12-13 (GitHub Actions job `151230167761`)
+reported 34 warnings in 12 other GLib source files. The syntax patch applies
+the exact compiler suggestions. It spells out 31 already inferred lifetimes
+(`mismatched_lifetime_syntaxes`) and removes three redundant pairs of
+parentheses around `dyn FnMut` types (`unused_parens`). It preserves the
+existing lifetimes, runtime behavior and warning settings. The security
+backport in `src/variant_iter.rs` remains byte-identical.
+
+## Verification
+
+Run `node scripts/security/verify-vendored-glib.cjs` from the repository root.
+The verifier checks the complete file list and each final SHA-256 digest.
+It then reverses the two pinned diffs in memory, matching context and
+replacement text at the exact recorded line numbers. All 121 resulting
+files must match the original upstream SHA-256 manifest. The verifier
+normalizes checkout line endings only for the manifest and patch documents.
+It always hashes the crate sources byte for byte.
 
 ## Maintenance and advisory reporting
 

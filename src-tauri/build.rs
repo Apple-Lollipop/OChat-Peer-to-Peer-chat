@@ -21,12 +21,31 @@ fn main() {
             }
         }
         Ok("macos") => {
-            cc::Build::new()
+            let mut capture = cc::Build::new();
+            capture
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .file("native/macos_capture.m")
                 .compile("ochat_screen");
-            println!("cargo:rustc-link-lib=objc");
+            // Rust links with -nodefaultlibs. Objective-C @available checks
+            // still need Clang's __isPlatformVersionAtLeast implementation.
+            // Use the runtime of the compiler that built the capture bridge.
+            let resource = capture
+                .get_compiler()
+                .to_command()
+                .arg("-print-resource-dir")
+                .output()
+                .expect("Could not locate the macOS Clang resource directory");
+            assert!(resource.status.success(), "Clang resource lookup failed");
+            let resource = String::from_utf8(resource.stdout).expect("Invalid Clang path");
+            let runtime =
+                std::path::Path::new(resource.trim()).join("lib/darwin/libclang_rt.osx.a");
+            assert!(
+                runtime.is_file(),
+                "Missing macOS runtime {}",
+                runtime.display()
+            );
+            println!("cargo:rustc-link-arg={}", runtime.display());
             for name in [
                 "Foundation",
                 "CoreGraphics",

@@ -1,0 +1,192 @@
+--- upstream/src/collections/list.rs
++++ patched/src/collections/list.rs
+@@ -103,3 +103,3 @@
+     #[inline]
+-    pub fn iter(&self) -> Iter<T> {
++    pub fn iter(&self) -> Iter<'_, T> {
+         Iter::new(self)
+@@ -110,3 +110,3 @@
+     #[inline]
+-    pub fn iter_mut(&mut self) -> IterMut<T> {
++    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
+         IterMut::new(self)
+--- upstream/src/collections/slist.rs
++++ patched/src/collections/slist.rs
+@@ -103,3 +103,3 @@
+     #[inline]
+-    pub fn iter(&self) -> Iter<T> {
++    pub fn iter(&self) -> Iter<'_, T> {
+         Iter::new(self)
+@@ -110,3 +110,3 @@
+     #[inline]
+-    pub fn iter_mut(&mut self) -> IterMut<T> {
++    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
+         IterMut::new(self)
+--- upstream/src/enums.rs
++++ patched/src/enums.rs
+@@ -681,3 +681,3 @@
+     /// and building a `Value`.
+-    pub fn builder(&self) -> FlagsBuilder {
++    pub fn builder(&self) -> FlagsBuilder<'_> {
+         FlagsBuilder::new(self)
+@@ -688,3 +688,3 @@
+     /// and building a `Value`. The `Value` is initialized with `value`.
+-    pub fn builder_with_value(&self, value: Value) -> Option<FlagsBuilder> {
++    pub fn builder_with_value(&self, value: Value) -> Option<FlagsBuilder<'_>> {
+         if self.type_() != value.type_() {
+@@ -829,3 +829,3 @@
+ impl<'a> FlagsBuilder<'a> {
+-    fn new(flags_class: &FlagsClass) -> FlagsBuilder {
++    fn new(flags_class: &FlagsClass) -> FlagsBuilder<'_> {
+         let value = unsafe { Value::from_type_unchecked(flags_class.type_()) };
+@@ -834,3 +834,3 @@
+
+-    fn with_value(flags_class: &FlagsClass, value: Value) -> FlagsBuilder {
++    fn with_value(flags_class: &FlagsClass, value: Value) -> FlagsBuilder<'_> {
+         FlagsBuilder(flags_class, Some(value))
+--- upstream/src/main_context.rs
++++ patched/src/main_context.rs
+@@ -163,3 +163,3 @@
+     #[doc(alias = "g_main_context_acquire")]
+-    pub fn acquire(&self) -> Result<MainContextAcquireGuard, crate::BoolError> {
++    pub fn acquire(&self) -> Result<MainContextAcquireGuard<'_>, crate::BoolError> {
+         unsafe {
+@@ -191,3 +191,3 @@
+ impl<'a> ThreadDefaultContext<'a> {
+-    fn new(ctx: &MainContext) -> ThreadDefaultContext {
++    fn new(ctx: &MainContext) -> ThreadDefaultContext<'_> {
+         unsafe {
+--- upstream/src/object.rs
++++ patched/src/object.rs
+@@ -1605,3 +1605,3 @@
+     #[doc(alias = "get_interface")]
+-    fn interface<T: IsInterface>(&self) -> Option<InterfaceRef<T>>;
++    fn interface<T: IsInterface>(&self) -> Option<InterfaceRef<'_, T>>;
+
+@@ -2222,3 +2222,3 @@
+     #[inline]
+-    fn interface<U: IsInterface>(&self) -> Option<InterfaceRef<U>> {
++    fn interface<U: IsInterface>(&self) -> Option<InterfaceRef<'_, U>> {
+         Interface::from_class(self.object_class())
+@@ -3960,3 +3960,3 @@
+     #[inline]
+-    pub fn parent(&self) -> Option<ClassRef<T>> {
++    pub fn parent(&self) -> Option<ClassRef<'_, T>> {
+         unsafe {
+@@ -4099,3 +4099,3 @@
+     #[inline]
+-    pub fn from_class<U: IsClass>(klass: &Class<U>) -> Option<InterfaceRef<T>> {
++    pub fn from_class<U: IsClass>(klass: &Class<U>) -> Option<InterfaceRef<'_, T>> {
+         if !klass.type_().is_a(T::static_type()) {
+@@ -4169,3 +4169,3 @@
+     #[inline]
+-    pub fn parent(&self) -> Option<InterfaceRef<T>> {
++    pub fn parent(&self) -> Option<InterfaceRef<'_, T>> {
+         unsafe {
+--- upstream/src/param_spec.rs
++++ patched/src/param_spec.rs
+@@ -1061,3 +1061,3 @@
+         default_value: T,
+-    ) -> ParamSpecEnumBuilder<T> {
++    ) -> ParamSpecEnumBuilder<'_, T> {
+         ParamSpecEnumBuilder::new(name, default_value)
+@@ -1067,3 +1067,3 @@
+         name: &str,
+-    ) -> ParamSpecEnumBuilder<T> {
++    ) -> ParamSpecEnumBuilder<'_, T> {
+         ParamSpecEnumBuilder::new(name, T::default())
+@@ -1208,3 +1208,3 @@
+         name: &str,
+-    ) -> ParamSpecFlagsBuilder<T> {
++    ) -> ParamSpecFlagsBuilder<'_, T> {
+         ParamSpecFlagsBuilder::new(name)
+@@ -1349,3 +1349,3 @@
+
+-    pub fn builder(name: &str) -> ParamSpecStringBuilder {
++    pub fn builder(name: &str) -> ParamSpecStringBuilder<'_> {
+         ParamSpecStringBuilder::new(name)
+@@ -1491,3 +1491,3 @@
+
+-    pub fn builder<T: StaticType>(name: &str) -> ParamSpecBoxedBuilder<T> {
++    pub fn builder<T: StaticType>(name: &str) -> ParamSpecBoxedBuilder<'_, T> {
+         ParamSpecBoxedBuilder::new(name)
+@@ -1644,3 +1644,3 @@
+
+-    pub fn builder(name: &str) -> ParamSpecValueArrayBuilder {
++    pub fn builder(name: &str) -> ParamSpecValueArrayBuilder<'_> {
+         ParamSpecValueArrayBuilder::new(name)
+@@ -1742,3 +1742,3 @@
+
+-    pub fn builder<T: StaticType + IsA<Object>>(name: &str) -> ParamSpecObjectBuilder<T> {
++    pub fn builder<T: StaticType + IsA<Object>>(name: &str) -> ParamSpecObjectBuilder<'_, T> {
+         ParamSpecObjectBuilder::new(name)
+--- upstream/src/subclass/types.rs
++++ patched/src/subclass/types.rs
+@@ -709,3 +709,3 @@
+     #[deprecated = "Use obj() instead"]
+-    fn instance(&self) -> crate::BorrowedObject<Self::Type>;
++    fn instance(&self) -> crate::BorrowedObject<'_, Self::Type>;
+
+@@ -721,3 +721,3 @@
+     #[doc(alias = "get_instance")]
+-    fn obj(&self) -> crate::BorrowedObject<Self::Type>;
++    fn obj(&self) -> crate::BorrowedObject<'_, Self::Type>;
+
+@@ -743,3 +743,3 @@
+     #[inline]
+-    fn instance(&self) -> crate::BorrowedObject<Self::Type> {
++    fn instance(&self) -> crate::BorrowedObject<'_, Self::Type> {
+         self.obj()
+@@ -753,3 +753,3 @@
+     #[inline]
+-    fn obj(&self) -> crate::BorrowedObject<Self::Type> {
++    fn obj(&self) -> crate::BorrowedObject<'_, Self::Type> {
+         unsafe {
+--- upstream/src/translate.rs
++++ patched/src/translate.rs
+@@ -466,3 +466,3 @@
+     #[allow(clippy::wrong_self_convention)]
+-    fn to_glib_none_mut(&'a mut self) -> StashMut<P, Self>;
++    fn to_glib_none_mut(&'a mut self) -> StashMut<'a, P, Self>;
+ }
+--- upstream/src/value.rs
++++ patched/src/value.rs
+@@ -544,3 +544,3 @@
+     #[inline]
+-    pub fn get<'a, T>(&'a self) -> Result<T, <<T as FromValue>::Checker as ValueTypeChecker>::Error>
++    pub fn get<'a, T>(&'a self) -> Result<T, <<T as FromValue<'a>>::Checker as ValueTypeChecker>::Error>
+     where
+@@ -557,3 +557,3 @@
+     #[inline]
+-    pub fn get_owned<T>(&self) -> Result<T, <<T as FromValue>::Checker as ValueTypeChecker>::Error>
++    pub fn get_owned<T>(&self) -> Result<T, <<T as FromValue<'_>>::Checker as ValueTypeChecker>::Error>
+     where
+--- upstream/src/value_array.rs
++++ patched/src/value_array.rs
+@@ -89,3 +89,3 @@
+         ) -> i32 {
+-            let func = func as *mut &mut (dyn FnMut(&Value, &Value) -> Ordering);
++            let func = func as *mut &mut dyn FnMut(&Value, &Value) -> Ordering;
+
+@@ -98,5 +98,5 @@
+             let mut func = compare_func;
+-            let func_obj: &mut (dyn FnMut(&Value, &Value) -> Ordering) = &mut func;
++            let func_obj: &mut dyn FnMut(&Value, &Value) -> Ordering = &mut func;
+             let func_ptr =
+-                &func_obj as *const &mut (dyn FnMut(&Value, &Value) -> Ordering) as ffi::gpointer;
++                &func_obj as *const &mut dyn FnMut(&Value, &Value) -> Ordering as ffi::gpointer;
+
+--- upstream/src/variant.rs
++++ patched/src/variant.rs
+@@ -842,3 +842,3 @@
+     /// ```
+-    pub fn array_iter_str(&self) -> Result<VariantStrIter, VariantTypeMismatchError> {
++    pub fn array_iter_str(&self) -> Result<VariantStrIter<'_>, VariantTypeMismatchError> {
+         let child_ty = String::static_variant_type();
+--- upstream/src/variant_type.rs
++++ patched/src/variant_type.rs
+@@ -591,3 +591,3 @@
+     /// This function panics if not called with a tuple or dictionary entry type.
+-    pub fn tuple_types(&self) -> VariantTyIterator {
++    pub fn tuple_types(&self) -> VariantTyIterator<'_> {
+         VariantTyIterator::new(self).expect("VariantTy does not represent a tuple")

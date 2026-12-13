@@ -12,12 +12,17 @@ struct Scope {
     media: Uuid,
     lease: Uuid,
 }
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Copy)]
 struct Target {
     id: u64,
     owner: u32,
     display: bool,
 }
+// Portal capture has no native gallery handles.
+#[cfg(not(any(windows, target_os = "macos")))]
+#[derive(Clone, Copy)]
+struct Target;
 #[derive(Serialize)]
 pub struct Source {
     id: Uuid,

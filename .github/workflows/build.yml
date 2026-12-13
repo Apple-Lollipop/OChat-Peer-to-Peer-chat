@@ -66,6 +66,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config cmake libssl-dev libasound2-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-pipewire gstreamer1.0-plugins-good xvfb xauth
           xvfb-run -a cargo test --workspace --locked --no-fail-fast
+      - name: Verify the optimized GLib iterator on Linux
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/security/verify-vendored-glib.cjs
+          bash scripts/qa/security-glib.sh "$PWD"
       - name: Check the workspace and test the Windows desktop
         if: runner.os == 'Windows'
         run: |

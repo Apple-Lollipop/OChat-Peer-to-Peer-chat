@@ -118,7 +118,7 @@ API_AVAILABLE(macos(12.3))
 }
 - (void)close {
     self.stopped=YES;
-    [self.stream stopCaptureWithCompletionHandler:^(NSError *error){}];
+    [self.stream stopCaptureWithCompletionHandler:^(NSError *error){ (void)error; }];
     self.stream=nil;
 }
 - (void)dealloc {

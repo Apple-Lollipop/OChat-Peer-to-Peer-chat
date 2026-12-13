@@ -6,7 +6,7 @@ The [Desktop builds workflow](../.github/workflows/build.yml) runs two test jobs
 
 | Job | Required checks |
 |---|---|
-| Linux tests | Rust formatting, `npm test` and all workspace Rust tests with locked dependencies under Xvfb |
+| Linux tests | Rust formatting, `npm test`, all workspace Rust tests with locked dependencies under Xvfb and the optimized GLib iterator regression |
 | Windows desktop tests | Workspace compilation, desktop Rust tests and Edge scenarios for workspace settings, spelling, photos, screen sources and detached viewers |
 | Windows x64 | NSIS installer and standalone EXE |
 | Linux x64 | DEB package metadata, linked libraries, and a visible rendered window from both the unpacked DEB and AppImage in separate test profiles under Xvfb |

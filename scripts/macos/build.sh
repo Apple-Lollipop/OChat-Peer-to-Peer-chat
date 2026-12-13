@@ -8,6 +8,7 @@ cd "$(dirname "$0")/../.."
 command -v cmake >/dev/null || { echo 'Install CMake to compile bundled libopus.' >&2; exit 1; }
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
+export LZMA_API_STATIC=1
 target=aarch64-apple-darwin
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 if [[ ! -d "$sdk/System/Library/Frameworks/ScreenCaptureKit.framework" ]]; then

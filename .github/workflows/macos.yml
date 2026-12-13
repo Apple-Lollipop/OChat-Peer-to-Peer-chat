@@ -29,6 +29,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
       APPLE_SIGNING_IDENTITY: '-'
       MACOSX_DEPLOYMENT_TARGET: '11.0'
+      # Use the locked sources instead of linking against the runner's Homebrew.
+      LZMA_API_STATIC: '1'
       CI: 'true'
       SCCACHE_GHA_ENABLED: 'true'
       SCCACHE_IGNORE_SERVER_IO_ERROR: '1'

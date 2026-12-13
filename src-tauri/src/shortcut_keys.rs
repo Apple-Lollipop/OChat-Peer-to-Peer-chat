@@ -1,4 +1,5 @@
 //! Observe only configured single-key bindings without consuming normal typing.
+#[cfg(windows)]
 use super::*;
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 #[cfg(target_os = "windows")]
@@ -51,6 +52,7 @@ fn modifier_flag(code: Code) -> Modifiers {
         _ => Modifiers::empty(),
     }
 }
+#[cfg(windows)]
 fn modifier_key(code: Code) -> bool {
     matches!(
         code,
@@ -87,11 +89,13 @@ fn chord_pressed(shortcut: &Shortcut, mut down: impl FnMut(i32) -> bool) -> bool
         && (!shortcut.mods.contains(Modifiers::SUPER) || down(0x5b) || down(0x5c))
 }
 /// Modifier taps fire on release, so Ctrl+C and Alt+Tab do not toggle audio.
+#[cfg(any(windows, test))]
 #[derive(Default)]
 struct ModifierTap {
     down: bool,
     eligible: bool,
 }
+#[cfg(any(windows, test))]
 impl ModifierTap {
     fn step(&mut self, down: bool, other: bool, suppressed: bool) -> bool {
         if suppressed {

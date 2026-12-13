@@ -31,5 +31,5 @@ mod tests {
     }
 }
 RS
-CARGO_TARGET_DIR=/opt/ochat-security-glib-target cargo test --manifest-path "$helper/Cargo.toml" --release
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$helper/target}" cargo test --manifest-path "$helper/Cargo.toml" --release
 printf 'GLib security helper retained at %s\n' "$helper"
