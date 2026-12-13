@@ -5739,89 +5739,81 @@ mod tests {
         })
         .await
         .unwrap();
-        for node in [&alice, &bob] {
-            *node.audio.lock().unwrap() = Some(AudioSession::test_receiver());
-            node.emit_state();
-            node.broadcast(test_voice_wire(&node, true, None)).await;
-        }
-        timeout(Duration::from_secs(5), async {
-            while !alice
-                .snapshot()
-                .peers
-                .iter()
-                .find(|p| p.id == bob.id())
-                .unwrap()
-                .voice
-                || !bob
-                    .snapshot()
-                    .peers
-                    .iter()
-                    .find(|p| p.id == alice.id())
-                    .unwrap()
-                    .voice
-            {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-        let tones = |node: &Arc<ChatNode>| {
+        fn tones(node: &ChatNode) -> Vec<Vec<f32>> {
             node.audio
                 .lock()
                 .unwrap()
                 .as_ref()
                 .unwrap()
                 .take_test_tones()
-        };
-        tones(&alice);
-        tones(&bob);
+        }
+        // Peer state becomes visible before emit_state queues its sound.
+        // Wait for the actual audio, including during setup, without a UI subscriber.
+        async fn expect_cue(node: &ChatNode, joined: bool) {
+            let received = timeout(Duration::from_secs(5), async {
+                loop {
+                    let queued = tones(node);
+                    if !queued.is_empty() {
+                        break queued;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("missing voice membership sound");
+            assert_eq!(received.len(), 1, "unexpected extra voice membership sound");
+            assert!(
+                received[0] == crate::audio::voice_cue_samples(joined),
+                "wrong voice membership sound for joined={joined}"
+            );
+        }
+        let alice_join = test_voice_wire(&alice, true, None);
+        let bob_join = test_voice_wire(&bob, true, None);
+        for node in [&alice, &bob] {
+            *node.audio.lock().unwrap() = Some(AudioSession::test_receiver());
+            node.emit_state();
+        }
+        assert_eq!(alice.broadcast(alice_join).await, 2);
+        assert_eq!(bob.broadcast(bob_join).await, 2);
+        for node in [&alice, &bob] {
+            expect_cue(node, true).await;
+        }
         // A different room is selected/observed by a desktop; these sessions
         // still notify independently, including a muted participant.
         alice.muted.store(true, Ordering::Relaxed);
-        carol.broadcast(test_voice_wire(&carol, true, None)).await;
+        let join = test_voice_wire(&carol, true, None);
+        assert_eq!(carol.broadcast(join.clone()).await, 2);
+        for node in [&alice, &bob] {
+            expect_cue(node, true).await;
+        }
+        // The control stream is ordered. A repeated join must leave the next
+        // sound as a single departure, even if both packets arrive together.
+        assert_eq!(carol.broadcast(join).await, 2);
+        let leave = test_voice_wire(&carol, false, None);
+        assert_eq!(carol.broadcast(leave).await, 2);
+        for node in [&alice, &bob] {
+            expect_cue(node, false).await;
+        }
+        bob.settings.lock().unwrap().voice_join_sound = false;
+        let rejoin = test_voice_wire(&carol, true, None);
+        assert_eq!(carol.broadcast(rejoin).await, 2);
+        expect_cue(&alice, true).await;
         timeout(Duration::from_secs(5), async {
-            while !alice
+            while !bob
                 .snapshot()
                 .peers
                 .iter()
-                .find(|p| p.id == carol.id())
-                .unwrap()
-                .voice
-                || !bob
-                    .snapshot()
-                    .peers
-                    .iter()
-                    .find(|p| p.id == carol.id())
-                    .unwrap()
-                    .voice
+                .any(|p| p.id == carol.id() && p.voice)
             {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
         .unwrap();
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        for node in [&alice, &bob] {
-            assert_eq!(tones(node), vec![crate::audio::voice_cue_samples(true)]);
-        }
-        carol.broadcast(test_voice_wire(&carol, true, None)).await;
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        assert!(tones(&alice).is_empty());
-        assert!(tones(&bob).is_empty());
-        carol.broadcast(test_voice_wire(&carol, false, None)).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        for node in [&alice, &bob] {
-            assert_eq!(tones(node), vec![crate::audio::voice_cue_samples(false)]);
-        }
-        bob.settings.lock().unwrap().voice_join_sound = false;
-        carol.broadcast(test_voice_wire(&carol, true, None)).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(tones(&alice), vec![crate::audio::voice_cue_samples(true)]);
         assert!(tones(&bob).is_empty());
         carol.close().await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
         for node in [&alice, &bob] {
-            assert_eq!(tones(node), vec![crate::audio::voice_cue_samples(false)]);
+            expect_cue(node, false).await;
         }
         alice.close().await;
         bob.close().await;
