@@ -95,6 +95,17 @@ async function run(browser,language,width,fallback,output=path.resolve('releases
   await edit.fill(language==='fr'?'J’ai appris l’orthogrpahe aujourd’hui.':'A quick heloo.');
   await waitMarks(1);
   if(language==='fr')assert.deepEqual(await page.evaluate(()=>calls.at(-1).words),['ai','appris','aujourd’hui','orthogrpahe']);
+  if(fallback){
+    const bounds=await edit.evaluate(el=>{
+      const style=getComputedStyle(el),box=el.getBoundingClientRect();
+      const mark=document.querySelector('.spelling-marks span').getBoundingClientRect();
+      const pen=document.createElement('canvas').getContext('2d');
+      pen.font=style.fontSize+' '+style.fontFamily;
+      const prefix=el.value.split('orthogrpahe')[0];
+      return {x:mark.left,expected:box.left+el.clientLeft+parseFloat(style.paddingLeft)+pen.measureText(prefix).width};
+    });
+    assert.ok(Math.abs(bounds.x-bounds.expected)<3,JSON.stringify(bounds));
+  }
   await rightClick();
   await screenshot('edit');
   await page.keyboard.press('Enter');

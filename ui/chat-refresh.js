@@ -391,21 +391,29 @@
       button.replaceChildren(svg);
     });
     if (typeof ResizeObserver !== 'undefined') {
-      let priorWidth = 0;
+      let priorWidth = 0, fieldWidth = 0, composerWidth = 0, frame;
       const resize = new ResizeObserver(changes => {
         for (const {target, contentRect} of changes) {
-          if (!contentRect.width) continue;
-          if (target === composer) {
+          if (target === composer) composerWidth = contentRect.width;
+          else fieldWidth = contentRect.width;
+        }
+        // The toolbar and a wrapping draft can resize one another. Apply the
+        // latest sizes outside WebKit's current observer delivery cycle.
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          if (composerWidth) {
             const threshold = matchMedia('(pointer:coarse)').matches ? 540 : 390;
-            composer.classList.toggle('stacked-tools',contentRect.width < threshold);
-          } else if (priorWidth !== contentRect.width) {
-            priorWidth = contentRect.width;
+            composer.classList.toggle('stacked-tools',composerWidth < threshold);
+          }
+          if (fieldWidth && priorWidth !== fieldWidth) {
+            priorWidth = fieldWidth;
             if (field.value) {
               field.style.height = 'auto';
               field.style.height = Math.min(130,field.scrollHeight)+'px';
             }
           }
-        }
+        });
       });
       resize.observe(composer);
       resize.observe(field);

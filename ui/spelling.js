@@ -100,7 +100,10 @@
     host.style.cssText='all:initial;position:fixed;left:0;top:0;visibility:hidden;pointer-events:none';
     const mirror=document.createElement('div'),text=document.createTextNode(s.source);
     mirror.style.cssText='box-sizing:border-box;width:'+field.clientWidth+'px;white-space:pre-wrap;overflow-wrap:break-word';
-    for(const name of ['font','lineHeight','padding','wordSpacing','letterSpacing','textIndent','textTransform','textAlign','tabSize','direction','wordBreak'])mirror.style[name]=style[name];
+    // WebKit can return an empty computed font shorthand. Copy longhands so
+    // a marker still matches the editor's exact typeface, size and wrapping.
+    for(const name of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch','fontKerning','fontFeatureSettings','fontVariantLigatures',
+      'lineHeight','padding','wordSpacing','letterSpacing','textIndent','textTransform','textAlign','tabSize','direction','wordBreak'])mirror.style[name]=style[name];
     mirror.append(text);host.attachShadow({mode:'closed'}).append(mirror);
     document.body.append(host);
     try{
@@ -133,7 +136,12 @@
     const {field}=s;
     dismiss(true);
     field.setSelectionRange(error.start,error.end);
-    // Keep this an ordinary undoable edit where supported.
+    // WebKit on macOS can coalesce insertText with the preceding typing.
+    // Replace the selection as one paste-like edit so Undo restores just
+    // the misspelling. Serialize a plain text node, never suggestion markup.
+    const text=document.createElement('span');
+    text.textContent=value;
+    if(document.execCommand?.('insertHTML',false,text.innerHTML))return;
     if(document.execCommand?.('insertText',false,value))return;
     field.setRangeText(value,error.start,error.end,'end');
     field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:value}));
