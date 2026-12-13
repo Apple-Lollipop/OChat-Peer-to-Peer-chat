@@ -62,6 +62,10 @@ async function run(browser,language,width,fallback,output=path.resolve('releases
   assert.equal(await message.inputValue(),'❤️ '+good+' !');
   await page.keyboard.press('ControlOrMeta+z');
   assert.equal(await message.inputValue(),'❤️ '+bad+' !');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  assert.equal(await message.inputValue(),'❤️ '+good+' !');
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await message.inputValue(),'❤️ '+bad+' !');
   await waitMarks(1);
   await message.evaluate(el=>el.setSelectionRange(4,4));
   await page.keyboard.press('Shift+F10');

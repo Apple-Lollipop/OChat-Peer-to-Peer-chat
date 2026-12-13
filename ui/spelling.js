@@ -46,6 +46,7 @@
     s.observer?.disconnect();
     cancelAnimationFrame(s.frame);
     s.layer?.remove();
+    s.corrections=null;
     s.source='';
   }
   function schedule(field){
@@ -131,20 +132,39 @@
   function rects(error){
     return error.range?[...error.range.getClientRects()]:error.marks.map(m=>m.getBoundingClientRect());
   }
+  // WebKit can group a correction with the entire previous typing session.
+  // Store only the changed word and its offset, for this unchanged editor.
+  // Any other input, editor switch, conversation change or lock discards it.
+  function applyCorrection(s,history,edit,forward,inputType){
+    const {field}=s;
+    const from=forward?edit.before:edit.after,to=forward?edit.after:edit.before;
+    if(!valid(s)||s.source.slice(edit.start,edit.start+from.length)!==from)return clear();
+    field.setRangeText(to,edit.start,edit.start+from.length,'end');
+    const value=field.value;
+    field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType,data:to}));
+    // The regular input handler has now scheduled the next spelling check.
+    if(current?.field===field && current.scope===s.scope && current.session===s.session &&
+       current.source===value && valid(current))current.corrections=history;
+  }
   function replace(s,error,value){
     if(!valid(s))return clear();
-    const {field}=s;
     dismiss(true);
-    field.setSelectionRange(error.start,error.end);
-    // WebKit on macOS can coalesce insertText with the preceding typing.
-    // Replace the selection as one paste-like edit so Undo restores just
-    // the misspelling. Serialize a plain text node, never suggestion markup.
-    const text=document.createElement('span');
-    text.textContent=value;
-    if(document.execCommand?.('insertHTML',false,text.innerHTML))return;
-    if(document.execCommand?.('insertText',false,value))return;
-    field.setRangeText(value,error.start,error.end,'end');
-    field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:value}));
+    const history=s.corrections||{undo:[],redo:[]};
+    const edit={start:error.start,before:s.source.slice(error.start,error.end),after:value};
+    history.redo.length=0;
+    history.undo.push(edit);
+    if(history.undo.length>20)history.undo.shift();
+    applyCorrection(s,history,edit,true,'insertReplacementText');
+  }
+  function historyEdit(event,redo){
+    const s=current,h=s?.corrections;
+    if(!h || event.target!==s.field || !valid(s) || event.isComposing || !event.cancelable)return;
+    const src=redo?h.redo:h.undo;
+    if(!src.length)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const edit=src.pop();
+    (redo?h.undo:h.redo).push(edit);
+    applyCorrection(s,h,edit,redo,redo?'historyRedo':'historyUndo');
   }
   async function suggestions(event,keyboard=false){
     const s=current;
@@ -221,6 +241,14 @@
   },true);
   document.addEventListener('contextmenu',event=>suggestions(event),true);
   document.addEventListener('pointerdown',event=>{if(!popup?.contains(event.target))dismiss();},true);
+  window.addEventListener('beforeinput',event=>{
+    if(event.inputType==='historyUndo'||event.inputType==='historyRedo')historyEdit(event,event.inputType==='historyRedo');
+  },true);
+  window.addEventListener('keydown',event=>{
+    if(!(event.ctrlKey||event.metaKey)||event.altKey||event.keyCode===229)return;
+    const k=event.key.toLowerCase();
+    if(k==='z'||(k==='y'&&event.ctrlKey))historyEdit(event,event.shiftKey||k==='y');
+  },true);
   document.addEventListener('keydown',event=>{
     if(popup){
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dismiss(true);return;}
