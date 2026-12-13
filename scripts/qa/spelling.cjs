@@ -43,7 +43,15 @@ async function run(browser,language,width,fallback,output=path.resolve('releases
       return {x:r.left+r.width/2,y:r.top+r.height/2};
     });
     await page.mouse.click(point.x,point.y,{button:'right'});
-    await menu.locator('button').first().waitFor();
+    try{await menu.locator('button').first().waitFor();}
+    catch(error){
+      console.error('Spelling menu failed at',point,await page.evaluate(({x,y})=>({
+        element:document.elementFromPoint(x,y)?.id,focus:document.activeElement?.id,
+        lastCheck:window.calls.at(-1),menu:document.querySelector('.spelling-menu')?.textContent
+      }),point));
+      await screenshot('failed-menu');
+      throw error;
+    }
     assert(await menu.evaluate(panel=>{
       const r=panel.getBoundingClientRect();
       return r.left>=0 && r.right<=innerWidth && r.top>=32 && r.bottom<=innerHeight;
@@ -109,6 +117,14 @@ async function run(browser,language,width,fallback,output=path.resolve('releases
       return {x:mark.left,expected:box.left+el.clientLeft+parseFloat(style.paddingLeft)+pen.measureText(prefix).width};
     });
     assert.ok(Math.abs(bounds.x-bounds.expected)<3,JSON.stringify(bounds));
+  }
+  if(language==='fr'){
+    // This selection includes the elided prefix. The underline covers only
+    // the word to be corrected, regardless of the native word boundaries.
+    await edit.evaluate(field=>{
+      const start=field.value.indexOf('l’');
+      field.setSelectionRange(start,start+'l’orthogrpahe'.length);
+    });
   }
   await rightClick();
   await screenshot('edit');

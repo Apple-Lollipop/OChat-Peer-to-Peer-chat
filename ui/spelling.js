@@ -170,13 +170,16 @@
     const s=current;
     if(!s || !valid(s) || event.target!==s.field || event.isComposing || event.shiftKey && !keyboard)return;
     const {selectionStart:start,selectionEnd:end}=s.field;
-    const match=s.errors.find(error=>{
-      if(keyboard)return start>=error.start && end<=error.end;
-      if(start!==end && (start<error.start || end>error.end))return false;
-      return rects(error).some(r=>event.clientX>=r.left && event.clientX<=r.right && event.clientY>=r.top-2 && event.clientY<=r.bottom+2);
-    });
-    if(!match)return;
-    const rect=rects(match)[0];
+    // macOS may preselect an entire contraction on right click, including
+    // the prefix before an apostrophe. Hit-test the marked word itself.
+    let match,rect;
+    for(const error of s.errors){
+      const boxes=rects(error);
+      rect=keyboard
+        ? (start>=error.start && end<=error.end ? boxes[0] : null)
+        : boxes.find(r=>event.clientX>=r.left && event.clientX<=r.right && event.clientY>=r.top-2 && event.clientY<=r.bottom+2);
+      if(rect){match=error;break;}
+    }
     if(!rect)return;
     event.preventDefault();event.stopPropagation();dismiss();
     const panel=popup=document.createElement('div');
