@@ -4,7 +4,6 @@
  settings.classList.add('native-preferences');
  const title=settings.querySelector('h2');
  title.id='settings-title';settings.setAttribute('aria-labelledby',title.id);
- const description=document.createElement('p');description.className='preferences-subtitle';description.textContent='Your preferences stay with your encrypted account.';title.after(description);
  function group(title,children){const card=document.createElement('div');card.className='preference-group';const heading=document.createElement('h3');heading.textContent=title;card.append(heading,...children.filter(Boolean));return card;}
  function reorderAudio(){
   const panel=settings.querySelector('[data-settings-panel="audio"]'),original=[...panel.children],shortcuts=original.find(n=>n.tagName==='H3'&&n.textContent==='Keyboard shortcuts'),divider=original.find(n=>n.classList.contains('settings-divider'));
@@ -33,6 +32,57 @@
    group.append(child);
   }
  }
+ // Move existing controls so that recording, photo and verification handlers keep their state.
+ const panelFor=id=>settings.querySelector('[data-settings-panel="'+id+'"]');
+ const tabFor=id=>settings.querySelector('[data-settings-tab="'+id+'"]');
+ const content=settings.querySelector('.settings-content'),nav=settings.querySelector('.settings-nav');
+ const chooser=document.getElementById('settings-section');
+ function addSection(id,label,...controls){
+  const tab=document.createElement('button');tab.type='button';tab.textContent=label;tab.dataset.settingsTab=id;
+  const panel=document.createElement('section');panel.dataset.settingsPanel=id;panel.hidden=true;
+  nav.append(tab);content.append(panel);panel.append(...controls);
+ }
+ addSection('profile','Profile',settings.querySelector('.bio-editor').closest('.preference-group'));
+ const general=settings.querySelector('.keyboard-shortcuts'),audio=document.getElementById('audio-shortcuts');
+ general.classList.add('preference-group');general.open=true;
+ general.querySelector('summary').textContent='Navigation and messages';
+ audio.querySelector('summary').textContent='Voice shortcuts';
+ addSection('shortcuts','Shortcuts',general,audio);
+ const privacy=panelFor('privacy');
+ for(const id of ['link-previews','read-receipts'])privacy.append(document.getElementById(id).closest('.preference-group'));
+ privacy.append(document.getElementById('privacy-help').content);
+ const order=['profile','appearance','audio','notifications','privacy','shortcuts','workspace','account'];
+ function refreshSections(){
+  const selected=chooser.value||'appearance';
+  chooser.replaceChildren();
+  for(const id of order){
+   const tab=tabFor(id),panel=panelFor(id);
+   if(!tab||!panel)continue;
+   tab.id='settings-tab-'+id;panel.id='settings-panel-'+id;
+   tab.setAttribute('aria-controls',panel.id);panel.setAttribute('aria-labelledby',tab.id);
+   tab.onclick=()=>select(id);
+   tab.setAttribute('aria-current',String(id===selected));
+   nav.append(tab);content.append(panel);
+   const option=document.createElement('option');option.value=id;option.textContent=tab.textContent;chooser.append(option);
+  }
+  chooser.value=selected;
+ }
+ function select(id){
+  if(!order.includes(id)||!tabFor(id))id='appearance';
+  for(const tab of nav.querySelectorAll('[data-settings-tab]')){
+   const active=tab.dataset.settingsTab===id;
+   tab.classList.toggle('selected',active);
+   tab.setAttribute('aria-current',String(active));
+   panelFor(tab.dataset.settingsTab).hidden=!active;
+  }
+  chooser.value=id;
+  content.scrollTop=0;
+  window.OchatPreferences?.sync();
+  window.OchatWorkspace?.showPrivacy?.(id==='privacy'&&settings.open);
+ }
+ chooser.onchange=()=>select(chooser.value);
+ refreshSections();
+ window.OchatSettings={open:id=>openSettings(id).catch(toast),select,refreshSections};
  for(const id of ['room-actions-dialog','room-notifications-dialog','channel-editor-dialog'])document.getElementById(id)?.classList.add('native-preferences');
  const manage=document.getElementById('room-management');if(manage){manage.classList.add('native-preferences');manage.setAttribute('aria-label','Room roles and invitations');}
 })();

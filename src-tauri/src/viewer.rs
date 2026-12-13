@@ -35,7 +35,6 @@ impl Viewer {
                 && t.kind == control.kind
         })
     }
-    #[cfg(target_os = "linux")]
     pub fn displays(&self, room: Uuid, peer: &str, kind: VisualKind, media: Uuid) -> bool {
         self.target
             .lock()

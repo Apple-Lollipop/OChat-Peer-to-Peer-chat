@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source_dir=${1:?Pass the mounted project path}
+source_dir=$(realpath "${1:?Pass the mounted project path}")
 export CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup
 export PATH=/opt/ochat-node/bin:/usr/local/cargo/bin:$PATH
 export CARGO_TARGET_DIR=/opt/ochat-target CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0

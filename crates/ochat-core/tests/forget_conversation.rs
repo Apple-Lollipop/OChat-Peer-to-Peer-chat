@@ -149,6 +149,63 @@ async fn local_deletion_preserves_other_peers_rooms_and_survives_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn friends_can_view_an_established_chat_offline_without_restoring_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = ChatHub::start_with_vault(account(&dir.path().join("alice"), "Alice"))
+        .await
+        .unwrap();
+    let bob = ChatHub::start_with_vault(account(&dir.path().join("bob"), "Bob"))
+        .await
+        .unwrap();
+    let peer = bob.id();
+    alice
+        .join(&bob.create_room("Meeting", 0).await.unwrap())
+        .await
+        .unwrap();
+    wait(|| alice.snapshot().peers.len() == 1).await;
+    alice.add_friend(&peer).await.unwrap();
+    assert!(alice.direct_for_display(&peer).await.is_err());
+    bob.respond_friend(&alice.id(), true).await.unwrap();
+    wait(|| {
+        alice
+            .friends()
+            .unwrap()
+            .iter()
+            .any(|f| f.status == "accepted")
+    })
+    .await;
+    let room = alice.direct_for_display(&peer).await.unwrap();
+    wait(|| {
+        alice
+            .participants(room)
+            .unwrap()
+            .iter()
+            .any(|p| p.id == peer)
+    })
+    .await;
+    alice.send_text("Saved locally").await.unwrap();
+    bob.close().await;
+    wait(|| alice.snapshot().peers.is_empty()).await;
+    alice.leave().await;
+    let saved = timeout(Duration::from_secs(2), alice.direct_for_display(&peer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved, room);
+    assert!(
+        alice
+            .history(saved)
+            .unwrap()
+            .iter()
+            .any(|e| e.event["text"] == "Saved locally")
+    );
+    assert!(alice.room_node(saved).is_err());
+    alice.block_peer(&peer, true).unwrap();
+    assert!(alice.direct_for_display(&peer).await.is_err());
+    alice.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn friends_cannot_automatically_restore_a_removed_direct_conversation() {
     let dir = tempfile::tempdir().unwrap();
     let a = ChatHub::start_with_vault(account(&dir.path().join("a"), "Alice"))

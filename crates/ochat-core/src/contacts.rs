@@ -64,6 +64,14 @@ impl ContactId {
     }
 }
 pub(super) fn contact_target(input: &str) -> Result<(String, Option<EndpointAddr>)> {
+    let decoded;
+    let input = if input.trim().starts_with("ochat:") {
+        decoded = crate::invitations::Code::parse(input)?;
+        ensure!(decoded.preview.peer.is_some(), "Paste a contact invitation");
+        decoded.legacy.as_str()
+    } else {
+        input
+    };
     ensure!(input.len() <= 16384, "Contact ID is too long");
     let input = input.trim();
     if input.starts_with("ochat-contact2:") {
@@ -187,6 +195,9 @@ impl ChatNode {
         );
         state.new_contact_requests.push_back(now);
         Ok(())
+    }
+    pub(crate) fn invitation_contact_id(value: &str) -> Result<String> {
+        Ok(ContactId::decode(value)?.address.id.to_string())
     }
     pub async fn contact_id(&self) -> Result<String> {
         ContactId {
@@ -811,6 +822,13 @@ mod tests {
             address: EndpointAddr::new(key).with_ip_addr("127.0.0.1:12345".parse().unwrap()),
         };
         let encoded = card.encode().unwrap();
+        let code = crate::invitations::Code::from_legacy(&encoded, None).unwrap();
+        assert!(code.starts_with("ochat:"));
+        assert_eq!(contact_target(&code).unwrap().0, key.to_string());
+        assert_eq!(
+            crate::invitations::Code::parse(&code).unwrap().legacy,
+            encoded
+        );
         let decoded = ContactId::decode(&encoded).unwrap();
         assert_eq!(decoded.address, card.address);
         assert_eq!(contact_target(&encoded).unwrap().0, key.to_string());

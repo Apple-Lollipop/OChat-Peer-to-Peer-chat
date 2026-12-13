@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ochat</title>
+  <link rel="stylesheet" href="styles/share-toolbar.css">
+  <script src="share-toolbar.js" defer></script>
+</head>
+<body>
+  <main aria-label="Ochat">
+    <span class="grip" data-tauri-drag-region aria-hidden="true"></span>
+    <button id="open"><i></i><strong>Ochat</strong><time>00:00</time></button>
+    <button id="viewers">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+      <span>0</span>
+    </button>
+    <button id="audio" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5 9H2v6h3l6 5z"/><path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m15 9 6 6m-6 0 6-6"/></svg>
+    </button>
+    <button id="stop"><i></i><span>Stop</span></button>
+  </main>
+</body>
+</html>

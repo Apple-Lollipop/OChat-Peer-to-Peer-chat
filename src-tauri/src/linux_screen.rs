@@ -7,6 +7,8 @@ pub struct Capture {
     pub request: Uuid,
     pub cancel: CancellationToken,
     pub preview_busy: Arc<AtomicBool>,
+    pub preview_ready: Arc<AtomicBool>,
+    pub approve: Arc<tokio::sync::Notify>,
 }
 impl Capture {
     pub fn stop(&self) {
@@ -16,10 +18,30 @@ impl Capture {
 
 #[tauri::command]
 pub fn screen_capture_capabilities() -> serde_json::Value {
-    serde_json::json!({"native":cfg!(target_os="linux"),"backend":if cfg!(target_os="linux"){"portal"}else{"webview"}})
+    let portal = cfg!(target_os = "linux");
+    serde_json::json!({
+        "native": portal,
+        "gallery": screen_sources::gallery_available(),
+        "backend": if portal { "portal" } else { "webview" }
+    })
+}
+#[tauri::command]
+pub fn confirm_linux_screen(state: State<'_, DesktopState>, request: Uuid) -> Reply<()> {
+    let active = state.effects.linux_screen.lock().unwrap();
+    let capture = active
+        .as_ref()
+        .filter(|c| {
+            c.request == request
+                && !c.cancel.is_cancelled()
+                && c.preview_ready.swap(false, Ordering::AcqRel)
+        })
+        .ok_or("The preview has expired")?;
+    capture.approve.notify_one();
+    Ok(())
 }
 #[tauri::command]
 pub fn stop_linux_screen(state: State<'_, DesktopState>, request: Uuid) {
+    state.effects.screen_sources.stop(request);
     if let Some(capture) = state
         .effects
         .linux_screen
@@ -78,6 +100,8 @@ pub async fn start_linux_screen(
         request,
         cancel: CancellationToken::new(),
         preview_busy: Arc::new(AtomicBool::new(false)),
+        preview_ready: Arc::new(AtomicBool::new(false)),
+        approve: Arc::new(tokio::sync::Notify::new()),
     };
     if let Some(old) = state
         .effects
@@ -109,8 +133,10 @@ pub async fn start_linux_screen(
         Err("Use the system screen chooser on this platform".into())
     }
 }
-fn active(account: &ChatNode, room: Uuid, media: Uuid, lease: Uuid) -> bool {
-    account.snapshots().iter().any(|s| {
+pub(super) fn active(account: &ChatNode, room: Uuid, media: Uuid, lease: Uuid) -> bool {
+    // Called for every captured frame. Inspect only the room holding the grant.
+    account.room_node(room).is_ok_and(|node| {
+        let s = node.snapshot();
         s.voice
             && s.room.as_ref().is_some_and(|r| r.id == room)
             && s.call
@@ -140,6 +166,14 @@ mod native {
     use ochat_core::visual::{MAX_JPEG, MAX_PACKET, VisualCodec, VisualKind, VisualProfile};
     use std::os::fd::AsRawFd;
     struct Pipeline(gst::Pipeline);
+    impl Pipeline {
+        fn ended(&self) -> bool {
+            self.0.bus().is_some_and(|bus| {
+                bus.pop_filtered(&[gst::MessageType::Error, gst::MessageType::Eos])
+                    .is_some()
+            })
+        }
+    }
     impl Drop for Pipeline {
         fn drop(&mut self) {
             let _ = self.0.set_state(gst::State::Null);
@@ -257,6 +291,56 @@ mod native {
                 .0
                 .set_state(gst::State::Playing)
                 .context("PipeWire could not start the selected screen stream")?;
+            // Until the private preview is confirmed no control is advertised,
+            // no subscriber is registered and no packet is sent to the room.
+            let mut tick = tokio::time::interval(Duration::from_millis(200));
+            let limit = tokio::time::sleep(Duration::from_secs(120));
+            tokio::pin!(limit);
+            loop {
+                tokio::select! {
+                    _=capture.approve.notified()=>break,
+                    _=&mut limit=>anyhow::bail!("The preview has expired"),
+                    _=tick.tick()=>{}
+                }
+                ensure!(
+                    !pipeline.ended() && !sink.is_eos(),
+                    "The selected screen or window is no longer available"
+                );
+                if capture.preview_busy.load(Ordering::Acquire) {
+                    continue;
+                }
+                let Some(sample) = sink.try_pull_sample(gst::ClockTime::ZERO) else {
+                    continue;
+                };
+                let Some(buffer) = sample.buffer() else {
+                    continue;
+                };
+                let Ok(map) = buffer.map_readable() else {
+                    continue;
+                };
+                if map.is_empty() || map.len() > 8 * 1024 * 1024 {
+                    continue;
+                }
+                capture.preview_ready.store(true, Ordering::Release);
+                capture.preview_busy.store(true, Ordering::Release);
+                app.emit_to(
+                    "main",
+                    "ochat",
+                    serde_json::json!({
+                        "type":"native_screen_frame","preview":true,"request":capture.request,
+                        "room":room,"data":STANDARD.encode(map.as_slice())
+                    }),
+                )?;
+            }
+            ensure!(
+                !capture.cancel.is_cancelled() && active(&account, room, media, lease),
+                "This call has ended"
+            );
+            // Permission may have been withdrawn while confirmation was open.
+            ensure!(
+                !pipeline.ended() && !sink.is_eos(),
+                "The selected screen or window is no longer available"
+            );
             let control = account
                 .start_visual_profile(
                     room,
@@ -284,9 +368,10 @@ mod native {
         let work = capture.clone();
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         let worker = std::thread::spawn(move || {
-            let _pipeline = pipeline;
             let _fd = fd;
-            while !work.cancel.is_cancelled() {
+            // Stop the pipeline before releasing its borrowed PipeWire FD.
+            let running = pipeline;
+            while !work.cancel.is_cancelled() && !running.ended() {
                 if let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) {
                     let Some(buffer) = sample.buffer() else {
                         continue;
@@ -314,17 +399,12 @@ mod native {
                 } else if sink.is_eos() {
                     break;
                 }
-                if let Some(message) = _pipeline.0.bus().and_then(|bus| {
-                    bus.pop_filtered(&[gst::MessageType::Error, gst::MessageType::Eos])
-                }) {
-                    drop(message);
-                    break;
-                }
             }
         });
         let published = answer.clone();
         tokio::spawn(async move {
             let answer = published;
+            let local_id = account.id();
             let request = capture.request;
             let mut sequence = 0u64;
             let mut preview_at = std::time::Instant::now() - Duration::from_secs(1);
@@ -340,36 +420,50 @@ mod native {
                     break;
                 }
                 sequence = sequence.wrapping_add(1);
-                let data = STANDARD.encode(&bytes);
-                if preview_at.elapsed() >= Duration::from_millis(333)
-                    && !capture.preview_busy.swap(true, Ordering::AcqRel)
-                {
+                let preview = preview_at.elapsed() >= Duration::from_millis(333)
+                    && !capture.preview_busy.swap(true, Ordering::AcqRel);
+                let local =
+                    effects
+                        .viewer
+                        .displays(room, &local_id, VisualKind::Screen, answer.media);
+                // Only WebView previews need base64. QUIC accepts the original
+                // bounded JPEG directly, including when no preview is open.
+                let data = (preview || local).then(|| STANDARD.encode(&bytes));
+                if preview {
                     preview_at = std::time::Instant::now();
-                    let _=app.emit_to("main","ochat",serde_json::json!({"type":"native_screen_frame","request":request,"room":room,"control":answer,"sequence":sequence,"timestamp":timestamp,"key":true,"data":data}));
+                    let frame = serde_json::json!({
+                        "type": "native_screen_frame",
+                        "request": request,
+                        "room": room,
+                        "control": answer,
+                        "sequence": sequence,
+                        "timestamp": timestamp,
+                        "key": true,
+                        "data": data
+                    });
+                    if app.emit_to("main", "ochat", frame).is_err() {
+                        capture.preview_busy.store(false, Ordering::Release);
+                    }
                 }
-                let local = effects
-                    .viewer
-                    .displays(room, &account.id(), VisualKind::Screen, answer.media)
-                    .then(|| data.clone());
-                let send = account.send_visual_packet(
+                let send = account.send_visual_bytes(
                     room,
                     answer.clone(),
                     sequence,
                     timestamp,
                     true,
-                    data,
+                    bytes,
                 );
                 let result =
                     tokio::select! {_=capture.cancel.cancelled()=>break,result=send=>result};
                 if result.is_err() {
                     break;
                 }
-                if let Some(data) = local {
+                if let Some(data) = data.filter(|_| local) {
                     effects.viewer.route(
                         &app,
                         &Event::VisualPacket {
                             room,
-                            peer: account.id(),
+                            peer: local_id.clone(),
                             control: answer.clone(),
                             sequence,
                             timestamp,

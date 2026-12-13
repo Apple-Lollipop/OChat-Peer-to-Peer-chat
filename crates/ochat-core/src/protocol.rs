@@ -152,7 +152,7 @@ pub struct Welcome {
     pub deleted: Option<crate::rooms::RoomDeletion>,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub struct FileOffer {
     #[serde(default)]
     pub channel: Option<Uuid>,

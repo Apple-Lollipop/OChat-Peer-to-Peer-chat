@@ -1,55 +1,53 @@
-# Ochat 0.10.0 for Linux x86_64
+# Ochat on Linux x86-64
 
-The completed 0.10.0 packages are in `releases/Linux/`:
+Download the `.deb` or `.AppImage` and `SHA256SUMS.txt` from the [same GitHub release](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/releases/latest). These are the Linux x64 packages. The release page also lists Windows and macOS binaries.
 
-- `Ochat_0.10.0_amd64.deb` — Debian package.
-- `Ochat_0.10.0_amd64.AppImage` — portable AppImage.
-- `SHA256SUMS` — integrity checks for both files.
+## Check the download
 
-## Install the Debian package
-
-Copy the package to your Linux machine and run from its directory:
+Use a fresh folder containing the package you selected and its checksum list. Open a terminal there and run the following command.
 
 ```sh
-sudo apt install ./Ochat_0.10.0_amd64.deb
+sha256sum --check --ignore-missing SHA256SUMS.txt
 ```
 
-APT installs the declared WebKitGTK, GTK, ALSA and libc dependencies. ALSA plugins are recommended for desktop audio integration. Launch Ochat from your application menu or run `ochat`.
+Check that the exact file you downloaded appears with `OK` before you run it. The command skips packages you did not download.
+
+## Install on Debian or Ubuntu
+
+Run this from the same directory if you chose the DEB. APT resolves package dependencies for your distribution.
+
+```sh
+sudo apt install ./Ochat_*_amd64.deb
+```
+
+Start Ochat from your application menu or run `ochat` as your regular user.
 
 ## Run the AppImage
 
-```sh
-chmod +x Ochat_0.10.0_amd64.AppImage
-./Ochat_0.10.0_amd64.AppImage
-```
-
-For an environment without a working FUSE mount:
+If you chose the AppImage, make it executable and launch it in a graphical desktop session.
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 ./Ochat_0.10.0_amd64.AppImage
+chmod +x ./Ochat_*_amd64.AppImage
+./Ochat_*_amd64.AppImage
 ```
 
-Extraction can take longer than a mounted launch. The extraction mode was exercised in the isolated Linux checks.
+If FUSE mounting is unavailable, the AppImage can extract itself for this launch.
 
 ```sh
-sha256sum --check SHA256SUMS
+APPIMAGE_EXTRACT_AND_RUN=1 ./Ochat_*_amd64.AppImage
 ```
 
-## Existing account
+Screen sharing depends on PipeWire, GStreamer and your desktop's XDG portal backend. See the [Linux prerequisites](docs/DEVELOPMENT.md#linux-ubuntu--debian) for the packages used to build and test Ochat.
 
-To move an account, export an encrypted backup from Settings → Account, retain the private recovery key, close the old device, then choose Import encrypted backup on Linux. Define a new local password. The recovery key alone does not recreate data. Audio devices reset to system defaults after import.
+## First use and moving accounts
+
+Follow [Start a conversation](README.md#start-a-conversation) on a new account. To migrate an existing account, export an encrypted backup on the previous device and keep your recovery key separate. Close Ochat there before importing the backup on Linux. [Check backup compatibility](docs/DEVELOPMENT.md#backup-and-recovery) first. Ochat 0.0.7 cannot open v3 archives from large accounts.
 
 ## Build and verification
 
-Built on Debian 12 x86_64 using a verified official Debian bookworm root filesystem in a dedicated WSL 2 distribution. Rust 1.99.1, Node.js 24, CMake and the Cargo/npm lockfiles are used. The Docker engine is not required. Bundled libopus is statically linked; GTK/WebKitGTK, ALSA and desktop capture remain system dependencies.
+Follow the [source build instructions](README.md#linux-ubuntu--debian) to produce the DEB and AppImage locally. [Desktop builds](docs/CI-DESKTOP-BUILDS.md) packages Linux releases on Ubuntu 24.04.
 
-The scripts in `scripts/linux/` install build dependencies, build the packages and verify their metadata, linking and native window startup. The dedicated `Ochat-Linux-Build` WSL environment is stopped and its Cargo target cache was cleaned. Automatic cleanup review rejected unregistering this environment, so its toolchain remains reusable under `local-data/linux-build/`. Neither it nor its source archives are needed to run either package. Future builds can reuse it, use another Debian environment with the listed prerequisites, or use the prepared GitHub Actions workflow.
-
-Current executed checks are recorded in [the 0.10 validation report](releases/reports/VALIDATION-0.10.md), including the distinction between mocked interface tests and native package startup. Debian metadata includes ALSA, libc >= 2.34, GTK 3 and WebKitGTK 4.1. Unlike the old 0.5.0 package, these dependencies come directly from the current bundle configuration.
-
-Screenshots and runtime logs are in `releases/reports/Linux-0.10/`. These startup checks used a software-rendered virtual display, not a full authenticated GUI walkthrough, physical microphones/speakers, two physical devices or cross-distribution certification. The AppImage FUSE-mount path was not exercised. Package hashes and sizes are in `releases/Linux/release.json`.
-
-System-sound sharing and modifier-only global shortcuts are currently Windows-specific. Linux video capture depends on WebKitGTK and the desktop's capture stack; hardware capture and high-FPS throughput have not been verified on Linux.
+The scripts in `scripts/linux/` use a dedicated build environment under `/opt`. In that environment, `verify.sh` installs the DEB, checks its metadata and dynamic dependencies, and opens both packages on a virtual X11 display. `smoke-appimage.sh` checks the AppImage with an isolated account. These checks are manual. Test physical audio and camera devices, Wayland screen sharing and peer connections separately.
 
 
 

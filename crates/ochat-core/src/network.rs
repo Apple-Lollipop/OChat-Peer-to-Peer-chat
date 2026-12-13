@@ -1,5 +1,5 @@
 use crate::{
-    audio::AudioSession,
+    audio::{AudioSession, CallCue},
     calls::{Call, CallSignal, CallView, EndReason},
     conversations::{Mention, MessageRef, ReadMarker, SearchPage},
     emoji::{self, EmojiAsset, EmojiBank, EmojiEdit, EmojiRef},
@@ -39,12 +39,16 @@ mod channel_node;
 mod contact_presence;
 #[path = "contacts.rs"]
 mod contacts;
+#[path = "file_offers.rs"]
+mod file_offers;
 #[path = "file_snapshot.rs"]
 mod file_snapshot;
 #[path = "friend_activity.rs"]
 mod friend_activity;
 #[path = "governance_node.rs"]
 mod governance_node;
+#[path = "history_page.rs"]
+mod history_page;
 #[path = "inline_image_node.rs"]
 mod inline_image_node;
 #[path = "message_tools_node.rs"]
@@ -144,6 +148,10 @@ pub enum Event {
         peer: String,
         control: crate::visual::VisualControl,
     },
+    ScreenViewersChanged {
+        room: Uuid,
+        session: Uuid,
+    },
     VisualKeyframe {
         room: Uuid,
         control: crate::visual::VisualControl,
@@ -199,6 +207,14 @@ pub enum Event {
         name: String,
         timestamp: u64,
     },
+    MemberLeft {
+        channel: Option<Uuid>,
+        room: Uuid,
+        id: Uuid,
+        peer: String,
+        name: String,
+        timestamp: u64,
+    },
     RoomDeleted {
         room: Uuid,
     },
@@ -236,6 +252,7 @@ pub enum Event {
     },
     FileOffered {
         room: Uuid,
+        timestamp: u64,
         peer: String,
         name: String,
         offer: FileOffer,
@@ -273,6 +290,8 @@ pub enum Event {
 pub struct RoomArchive {
     pub invitation: Invitation,
     pub members: Vec<Member>,
+    #[serde(default, skip_serializing_if = "HashSet::is_empty")]
+    pub departed: HashSet<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HistoryEntry {
@@ -290,12 +309,7 @@ impl HistoryEntry {
                     .unwrap_or_default()
                     .cmp(other.event["peer"].as_str().unwrap_or_default())
             })
-            .then_with(|| {
-                self.event["id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .cmp(other.event["id"].as_str().unwrap_or_default())
-            })
+            .then_with(|| self.event_id().cmp(other.event_id()))
     }
 }
 
@@ -317,7 +331,11 @@ struct Peer {
     typing_until: u64,
 }
 
+// A distinct QUIC application close code is safe for older peers (which simply
+// disconnect). Only an explicit Leave action sends it, never lock or shutdown.
+const ROOM_LEFT: u32 = 0x4f4301;
 struct Room {
+    departed: HashSet<String>,
     ownership: Option<Ownership>,
     voice_started_at: Option<u64>,
     id: Uuid,
@@ -357,7 +375,7 @@ pub struct ChatNode {
     channel_guard: tokio::sync::Mutex<()>,
     channels: Mutex<crate::channels::ChannelState>,
     visual: Mutex<crate::visual::VisualState>,
-    visual_sending: Semaphore,
+    visual_wakeup: tokio::sync::Notify,
     system_audio: Mutex<Option<crate::loopback::LoopbackSession>>,
     deafened: AtomicBool,
     tools: Arc<Mutex<ToolState>>,
@@ -413,8 +431,14 @@ impl ChatNode {
         Self::start_inner(name, relay_enabled, None).await
     }
     pub async fn start_with_vault(vault: Arc<Vault>) -> Result<Arc<Self>> {
-        vault.migrate_channels()?;
-        vault.prune_unused_images()?;
+        // A cold profile can contain tens of thousands of authenticated rows.
+        // Do the scan outside the async executor that also serves desktop IPC.
+        let profile = vault.clone();
+        tokio::task::spawn_blocking(move || {
+            profile.migrate_channels()?;
+            profile.prune_unused_images()
+        })
+        .await??;
         if vault
             .get::<serde_json::Value>("integrations/giphy/api_key")?
             .is_some()
@@ -472,13 +496,18 @@ impl ChatNode {
         let mut forgotten_rooms = HashSet::new();
         if let Some(vault) = &vault {
             for room in vault.list::<Uuid>("forgotten_room/")? {
-                vault.purge_room(room)?;
                 forgotten_rooms.insert(room);
             }
             for certificate in vault.list::<RoomDeletion>("deleted_room/")? {
                 certificate.validate()?;
-                vault.purge_room(certificate.room)?;
                 deleted_rooms.insert(certificate.room, certificate);
+            }
+            let mut removed = forgotten_rooms.clone();
+            removed.extend(deleted_rooms.keys().copied());
+            if !removed.is_empty() {
+                let profile = vault.clone();
+                tokio::task::spawn_blocking(move || profile.purge_removed_rooms(&removed))
+                    .await??;
             }
         }
         let avatar = vault
@@ -602,7 +631,7 @@ impl ChatNode {
             voice_cues: Mutex::new(Default::default()),
             read_guard: Mutex::new(()),
             visual: Mutex::new(crate::visual::VisualState::default()),
-            visual_sending: Semaphore::new(3),
+            visual_wakeup: tokio::sync::Notify::new(),
             system_audio: Mutex::new(None),
             deafened: AtomicBool::new(false),
             banks: Mutex::new(HashMap::new()),
@@ -681,10 +710,9 @@ impl ChatNode {
         });
         let visual_node = node.clone();
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_millis(16));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {_ = visual_node.endpoint.closed()=>break,_=interval.tick()=>visual_node.tick_visual()}
+            tokio::select! {
+                _ = visual_node.endpoint.closed() => {},
+                _ = visual_node.drive_visual_ticks() => {},
             }
         });
         let fetch_node = node.clone();
@@ -1183,6 +1211,9 @@ impl ChatNode {
             .transpose()?
             .flatten()
         {
+            if let Some(room) = self.room.lock().unwrap().as_mut().filter(|r| r.id == id) {
+                room.departed = archive.departed;
+            }
             let mut known = self.known_members.lock().unwrap();
             for member in archive.members {
                 if member.address.id != self.endpoint.id() {
@@ -1289,6 +1320,9 @@ impl ChatNode {
     }
     pub fn id(&self) -> String {
         self.endpoint.id().to_string()
+    }
+    pub(crate) fn room_id(&self) -> Option<Uuid> {
+        self.room.lock().unwrap().as_ref().map(|room| room.id)
     }
     pub fn snapshot(&self) -> Snapshot {
         let role_policy = self.room_policy();
@@ -1449,6 +1483,7 @@ impl ChatNode {
         let deleted = self.deleted_rooms.lock().unwrap();
         let channel = match &event {
             Event::MemberJoined { channel, .. }
+            | Event::MemberLeft { channel, .. }
             | Event::Message { channel, .. }
             | Event::FileDecision { channel, .. }
             | Event::Transfer { channel, .. } => *channel,
@@ -1464,6 +1499,8 @@ impl ChatNode {
             | Event::DeliveryChanged { room }
             | Event::Message { room, .. }
             | Event::MemberJoined { room, .. }
+            | Event::MemberLeft { room, .. }
+            | Event::ScreenViewersChanged { room, .. }
             | Event::FileOffered { room, .. }
             | Event::FileDecision { room, .. }
             | Event::Transfer { room, .. }
@@ -1483,7 +1520,11 @@ impl ChatNode {
         }
         if self.vault.is_none() {
             if let Event::FileOffered {
-                room, peer, offer, ..
+                room,
+                peer,
+                offer,
+                timestamp,
+                ..
             } = &event
             {
                 let key = format!("history/{room}/{peer}/{}", offer.id);
@@ -1492,7 +1533,7 @@ impl ChatNode {
                     .messages
                     .get(&key)
                     .map(|entry| entry.timestamp)
-                    .unwrap_or_else(now);
+                    .unwrap_or(*timestamp);
                 tools.messages.insert(
                     key,
                     HistoryEntry {
@@ -1529,6 +1570,13 @@ impl ChatNode {
                         peer,
                         timestamp,
                         ..
+                    }
+                    | Event::MemberLeft {
+                        room,
+                        id,
+                        peer,
+                        timestamp,
+                        ..
                     } => vault.put(
                         &format!("history/{room}/presence/{peer}/{id}"),
                         &HistoryEntry {
@@ -1553,24 +1601,28 @@ impl ChatNode {
                         vault.put(&format!("history/{room}/{peer}/{id}"), &entry)?;
                         friend_activity::record(vault, *room, *timestamp)?;
                     }
-                    Event::FileOffered { offer, peer, .. } => {
-                        let room = self.room.lock().unwrap().as_ref().map(|r| r.id);
-                        if let Some(room) = room {
-                            let key = format!("history/{room}/{peer}/{}", offer.id);
-                            let timestamp = vault
-                                .get::<HistoryEntry>(&key)?
-                                .map(|entry| entry.timestamp)
-                                .unwrap_or_else(now);
-                            vault.put(
-                                &key,
-                                &HistoryEntry {
-                                    room,
-                                    timestamp,
-                                    event: serde_json::to_value(&event)?,
-                                },
-                            )?;
-                            friend_activity::record(vault, room, timestamp)?;
-                        }
+                    Event::FileOffered {
+                        room,
+                        offer,
+                        peer,
+                        timestamp,
+                        ..
+                    } => {
+                        let room = *room;
+                        let key = format!("history/{room}/{peer}/{}", offer.id);
+                        let timestamp = vault
+                            .get::<HistoryEntry>(&key)?
+                            .map(|entry| entry.timestamp)
+                            .unwrap_or(*timestamp);
+                        vault.put(
+                            &key,
+                            &HistoryEntry {
+                                room,
+                                timestamp,
+                                event: serde_json::to_value(&event)?,
+                            },
+                        )?;
+                        friend_activity::record(vault, room, timestamp)?;
                     }
                     Event::FileDecision { room, id, peer, .. } => vault.put(
                         &format!("file_decisions/{room}/{id}/{peer}"),
@@ -1605,7 +1657,9 @@ impl ChatNode {
         if let Some(room) = &snapshot.room {
             cues = voice_cues.consider(
                 room.id,
-                snapshot.voice,
+                // In a direct call, both ends describe the same connection.
+                // Its local start/end already supplies the single cue.
+                snapshot.voice && room.capacity != 2,
                 snapshot
                     .peers
                     .iter()
@@ -1616,12 +1670,11 @@ impl ChatNode {
             voice_cues.clear();
         }
         drop(voice_cues);
-        let settings = self.settings();
-        if cues.0 && settings.voice_join_sound {
-            self.play_voice_cue(true);
+        if cues.0 {
+            self.notify_call(CallCue::Join);
         }
-        if cues.1 && settings.voice_leave_sound {
-            self.play_voice_cue(false);
+        if cues.1 {
+            self.notify_call(CallCue::Leave);
         }
         if let Err(error) = self.save_room() {
             let _ = self.events.send(Event::Notice {
@@ -1651,6 +1704,7 @@ impl ChatNode {
             ensure!(room.is_none(), "Leave the current room first");
             let id = Uuid::new_v4();
             *room = Some(Room {
+                departed: HashSet::new(),
                 ownership: Some(Ownership::create(self.endpoint.secret_key(), id)),
                 voice_started_at: None,
                 id,
@@ -1684,6 +1738,16 @@ impl ChatNode {
     }
 
     pub async fn join(self: &Arc<Self>, input: &str) -> Result<()> {
+        let code;
+        let mut channel = None;
+        let input = if input.trim().starts_with("ochat:") {
+            code = crate::invitations::Code::parse(input)?;
+            ensure!(code.preview.room.is_some(), "Paste a room invitation");
+            channel = code.preview.channel;
+            code.legacy.as_str()
+        } else {
+            input
+        };
         let resolved = if input.trim().starts_with("ochat-invite:") {
             Some(self.redeem_controlled(input).await?)
         } else {
@@ -1708,6 +1772,7 @@ impl ChatNode {
             let mut room = self.room.lock().unwrap();
             ensure!(room.is_none(), "Leave the current room first");
             *room = Some(Room {
+                departed: HashSet::new(),
                 ownership: invite.ownership,
                 voice_started_at: None,
                 id: invite.room,
@@ -1731,6 +1796,8 @@ impl ChatNode {
                 "Could not connect. Check the invitation and make sure its sender is online. All participants must update to Ochat 0.12 or later",
             ));
         }
+        self.select_invitation_channel(invite.room, channel, true)
+            .await;
         self.emit_state();
         Ok(())
     }
@@ -1740,7 +1807,15 @@ impl ChatNode {
         self.clear_room();
     }
 
+    pub(crate) async fn leave_explicitly(&self) {
+        let _guard = self.transition.lock().await;
+        self.disconnect_room(true);
+    }
+
     fn clear_room(&self) {
+        self.disconnect_room(false);
+    }
+    fn disconnect_room(&self, explicit: bool) {
         self.clear_visual();
         self.deafened.store(false, Ordering::Release);
         self.audio_generation.fetch_add(1, Ordering::SeqCst);
@@ -1751,13 +1826,17 @@ impl ChatNode {
         *self.typing_sent.lock().unwrap() = (false, 0);
         *self.speaking_sent.lock().unwrap() = (false, 0);
         self.dial_pending.lock().unwrap().clear();
-        self.audio.lock().unwrap().take();
+        self.take_voice_audio();
         self.muted.store(false, Ordering::Relaxed);
         if let Some(room) = self.room.lock().unwrap().take() {
             self.release_media(room.id);
             self.registry.lock().unwrap().remove(&room.id);
             for peer in room.peers.values() {
-                peer.conn.close(0u32.into(), b"left room");
+                if explicit && room.capacity != 2 {
+                    peer.conn.close(ROOM_LEFT.into(), b"left group");
+                } else {
+                    peer.conn.close(0u32.into(), b"closed");
+                }
             }
         }
         self.known_members.lock().unwrap().clear();
@@ -2191,11 +2270,14 @@ impl ChatNode {
                     "This direct conversation already has two participants"
                 );
             }
-            self.known_members
+            let first_seen = self
+                .known_members
                 .lock()
                 .unwrap()
-                .insert(id.clone(), member.clone());
-            newly_joined = !r.peers.contains_key(&id);
+                .insert(id.clone(), member.clone())
+                .is_none();
+            let returned = r.departed.remove(&id);
+            newly_joined = !r.peers.contains_key(&id) && (first_seen || returned);
             if let Some(old) = r.peers.insert(
                 id.clone(),
                 Peer {
@@ -2362,8 +2444,10 @@ impl ChatNode {
                     break;
                 }
             }
+            let left = matches!(read_conn.close_reason(),
+                Some(iroh::endpoint::ConnectionError::ApplicationClosed(frame)) if frame.error_code==ROOM_LEFT.into());
             read_conn.close(0u32.into(), b"control closed");
-            n.remove_peer(room_id, &read_id, stable_id);
+            n.remove_peer(room_id, &read_id, stable_id, left);
         });
         if visual_media {
             let n = self.clone();
@@ -2371,16 +2455,19 @@ impl ChatNode {
             let visual_peer = id.clone();
             tokio::spawn(async move {
                 let slots = Arc::new(Semaphore::new(4));
-                while let Ok(recv) = visual_conn.accept_uni().await {
+                let reorder = Arc::new(Semaphore::new(2));
+                while let Ok(mut recv) = visual_conn.accept_uni().await {
                     let Ok(slot) = slots.clone().try_acquire_owned() else {
+                        let _ = recv.stop(1u32.into());
                         continue;
                     };
                     let n = n.clone();
                     let peer = visual_peer.clone();
+                    let reorder = reorder.clone();
                     tokio::spawn(async move {
                         let _slot = slot;
                         let _ = n
-                            .receive_visual_frame(room_id, &peer, stable_id, recv)
+                            .receive_visual_frame(room_id, &peer, stable_id, recv, &reorder)
                             .await;
                     });
                 }
@@ -2453,8 +2540,9 @@ impl ChatNode {
         Ok(())
     }
 
-    fn remove_peer(&self, room_id: Uuid, id: &str, stable_id: usize) {
+    fn remove_peer(&self, room_id: Uuid, id: &str, stable_id: usize, left: bool) {
         let mut removed = false;
+        let mut announce = false;
         {
             let mut room = self.room.lock().unwrap();
             if let Some(r) = room.as_mut().filter(|r| r.id == room_id) {
@@ -2463,6 +2551,7 @@ impl ChatNode {
                     .is_some_and(|p| p.conn.stable_id() == stable_id)
                 {
                     r.peers.remove(id);
+                    announce = left && r.capacity != 2 && r.departed.insert(id.to_owned());
                     removed = true;
                 }
             }
@@ -2471,6 +2560,22 @@ impl ChatNode {
             return;
         }
         self.clear_peer_visual(id);
+        if announce {
+            let channel = self
+                .list_channels()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|c| c.kind == crate::channels::ChannelKind::Text)
+                .map(|c| c.id);
+            self.emit(Event::MemberLeft {
+                channel,
+                room: room_id,
+                id: Uuid::new_v4(),
+                peer: id.to_owned(),
+                name: self.peer_name(id),
+                timestamp: now(),
+            });
+        }
         let ended = self
             .call
             .lock()
@@ -2694,6 +2799,11 @@ impl ChatNode {
                         .flatten()
                         .is_some()
                 });
+                if !saved {
+                    // A retry after a transient local write failure must be
+                    // allowed even if the peer has not reconnected yet.
+                    seen.remove(&id);
+                }
                 let supported = self
                     .room
                     .lock()
@@ -2910,52 +3020,11 @@ impl ChatNode {
                 if self.attachment_deleted(room_id, peer, offer.id)? {
                     return Ok(());
                 }
-                let declined = self
-                    .vault
-                    .as_ref()
-                    .and_then(|v| {
-                        v.get::<HistoryEntry>(&format!(
-                            "file_decisions/{room_id}/{}/{}",
-                            offer.id,
-                            self.id()
-                        ))
-                        .ok()
-                        .flatten()
-                    })
-                    .is_some_and(|entry| entry.event["accepted"] == false);
-                if declined {
-                    return Ok(());
-                }
-                let already_saved = self
-                    .vault
-                    .as_ref()
-                    .and_then(|v| {
-                        v.get::<HistoryEntry>(&format!("history/{room_id}/{peer}/{}", offer.id))
-                            .ok()
-                            .flatten()
-                    })
-                    .is_some();
                 if self.channel_deleted(offer.channel) {
                     return Ok(());
                 }
                 self.accept_text_channel(offer.channel)?;
-                let mut received = self.received.lock().unwrap();
-                if received.len() >= 64 {
-                    return Ok(());
-                }
-                if received
-                    .insert((peer.into(), offer.id), offer.clone())
-                    .is_none()
-                    && !already_saved
-                {
-                    self.emit(Event::FileOffered {
-                        room: room_id,
-                        peer: peer.into(),
-                        name,
-                        offer,
-                        outgoing: false,
-                    });
-                }
+                self.register_offer(room_id, peer, name, offer)?;
             }
             Wire::Typing { active, channel } => {
                 if self.channel_deleted(channel) {
@@ -3167,14 +3236,6 @@ impl ChatNode {
         );
         let id = Uuid::new_v4();
         let room = self.snapshot().room.context("No active room")?.id;
-        ensure!(
-            self.deliveries(room)?
-                .iter()
-                .filter(|d| d["status"] == "pending")
-                .count()
-                < 1000,
-            "There are 1,000 pending messages. Cancel or deliver some before sending more"
-        );
         let channel = self.accept_text_channel(channel)?;
         if let Some(reference) = &reply_to {
             reference.validate()?;
@@ -3224,7 +3285,7 @@ impl ChatNode {
                 .take(64 - emojis.len()),
         );
         let timestamp = now();
-        self.emit(Event::Message {
+        let message = Event::Message {
             channel,
             reply_to: reply_to.clone(),
             mentions: mentions.clone(),
@@ -3235,8 +3296,8 @@ impl ChatNode {
             text: text.into(),
             timestamp,
             emojis: emojis.clone(),
-        });
-        self.prepare_delivery(room, id)?;
+        };
+        self.prepare_delivery(room, id, Some(message))?;
         let sent = self
             .broadcast(Wire::Chat {
                 timestamp: Some(timestamp),
@@ -3360,6 +3421,7 @@ impl ChatNode {
         .await;
         self.emit(Event::FileOffered {
             room: self.snapshot().room.context("Room closed")?.id,
+            timestamp: now(),
             peer: self.id(),
             name: self.display_name(),
             offer: offer.clone(),
@@ -3389,49 +3451,48 @@ impl ChatNode {
                 "This message was deleted"
             );
         }
-        if let Some(offer) = self
-            .received
+        self.received
             .lock()
             .unwrap()
             .get(&(peer.into(), id))
             .cloned()
-        {
-            return Ok(offer);
-        }
+            .context("No active file offer. Reconnect to the sender to resume a pending transfer")
+    }
+    pub fn reject_file(&self, peer: &str, id: Uuid) -> Result<()> {
+        let _transfer = self
+            .transfer_lock(id)
+            .try_lock_owned()
+            .context("This transfer is already running")?;
         let room = self
             .snapshot()
             .room
             .context("Reconnect to this room first")?
             .id;
-        self.history(room)?
-            .into_iter()
-            .find_map(|entry| {
-                (entry.event["peer"] == peer && entry.event["offer"]["id"] == id.to_string())
-                    .then(|| serde_json::from_value(entry.event["offer"].clone()).ok())
-                    .flatten()
-            })
-            .context("File offer expired")
-    }
-    pub fn reject_file(&self, peer: &str, id: Uuid) -> Result<()> {
         let offer = self.incoming_offer(peer, id)?;
-        self.send_peer(
-            peer,
-            Wire::FileDecision {
-                id,
-                accepted: false,
-            },
-        )?;
-        self.received.lock().unwrap().remove(&(peer.into(), id));
-        if let Some(room) = self.snapshot().room {
-            self.emit(Event::FileDecision {
-                channel: offer.channel,
-                room: room.id,
-                id,
-                peer: self.id(),
-                name: self.display_name(),
-                accepted: false,
+        self.resolve_offer(room, peer, &offer, "declined")?;
+        self.progress(&offer, peer, 0, "declined");
+        if self
+            .send_peer(
+                peer,
+                Wire::FileDecision {
+                    id,
+                    accepted: false,
+                },
+            )
+            .is_err()
+        {
+            self.emit(Event::Notice {
+                text: "File declined locally. The sender could not be notified.".into(),
             });
         }
+        self.emit(Event::FileDecision {
+            channel: offer.channel,
+            room,
+            id,
+            peer: self.id(),
+            name: self.display_name(),
+            accepted: false,
+        });
         Ok(())
     }
 
@@ -3565,7 +3626,7 @@ impl ChatNode {
                 ensure!(!buf.is_empty(), "Encrypted file snapshot was truncated");
                 timeout(Duration::from_secs(30), send.write_all(&buf)).await??;
                 count += buf.len() as u64;
-                if update.elapsed() > Duration::from_millis(200) {
+                if count == offer.size || update.elapsed() > Duration::from_millis(200) {
                     self.progress(&offer, peer, count, "sending");
                     update = Instant::now();
                 }
@@ -3621,7 +3682,7 @@ impl ChatNode {
             .context("Reconnect to this room first")?
             .id;
         if file_snapshot::open_received(&vault, room, peer, id)?.is_some() {
-            self.received.lock().unwrap().remove(&(peer.into(), id));
+            self.resolve_offer(room, peer, &offer, "received")?;
             self.progress(&offer, peer, offer.size, "received");
             return Ok(());
         }
@@ -3649,10 +3710,7 @@ impl ChatNode {
             write_frame(&mut send, &request).await?;
             let remote: FileOffer =
                 timeout(Duration::from_secs(15), read_frame(&mut recv)).await??;
-            ensure!(
-                remote.id == offer.id && remote.size == offer.size && remote.hash == offer.hash,
-                "File offer changed"
-            );
+            ensure!(remote == offer, "File offer changed");
             let mut hash = blake3::Hasher::new();
             let mut head = Vec::with_capacity(MEDIA_SNIFF_LEN);
             let mut buf = vec![0; 64 * 1024];
@@ -3678,7 +3736,7 @@ impl ChatNode {
                     Ok::<_, anyhow::Error>((writer, buf))
                 })
                 .await??;
-                if update.elapsed() > Duration::from_millis(200) {
+                if count == offer.size || update.elapsed() > Duration::from_millis(200) {
                     self.progress(&offer, peer, count, "receiving");
                     update = Instant::now();
                 }
@@ -3697,9 +3755,10 @@ impl ChatNode {
                 );
                 stage.persist_received(&vault, room, peer, &offer)?;
             }
-            self.received.lock().unwrap().remove(&(peer.into(), id));
-            write_frame(&mut send, &true).await?;
-            send.finish()?;
+            self.resolve_offer(room, peer, &offer, "received")?;
+            // A lost acknowledgement cannot undo a verified local copy.
+            let _ = write_frame(&mut send, &true).await;
+            let _ = send.finish();
             Ok(())
         }
         .await;
@@ -3795,14 +3854,14 @@ impl ChatNode {
             let (mut send, mut recv) = conn.open_bi().await?;
             write_frame(&mut send, &FileRequest { id: Some(id), emoji: None,offset:count,prefix_hash }).await?;
             let remote: FileOffer = timeout(Duration::from_secs(15), read_frame(&mut recv)).await??;
-            ensure!(remote.id == offer.id && remote.size == offer.size && remote.hash == offer.hash, "File offer changed");
+            ensure!(remote == offer, "File offer changed");
             let mut buf = vec![0; 64 * 1024]; let mut update = Instant::now();
             loop {
                 let len = timeout(Duration::from_secs(30), recv.read(&mut buf)).await??;
                 let Some(len) = len else { break };
                 count += len as u64; ensure!(count <= offer.size, "File is too large");
                 hash.update(&buf[..len]); output.write_all(&buf[..len]).await?;
-                if update.elapsed() > Duration::from_millis(200) { self.progress(&offer, peer, count, "receiving"); update = Instant::now(); }
+                if count == offer.size || update.elapsed() > Duration::from_millis(200) { self.progress(&offer, peer, count, "receiving"); update = Instant::now(); }
             }
             ensure!(count == offer.size && hash.finalize().to_hex().as_str() == offer.hash, "File verification failed");
             output.flush().await?; output.sync_all().await?;
@@ -3810,10 +3869,14 @@ impl ChatNode {
             // A hard link is atomic and refuses to overwrite an existing path,
             // including one created after the existence check above.
             tokio::fs::hard_link(&temp, &destination).await.context("Could not save without replacing an existing file. A filesystem supporting hard links is required")?;
-            tokio::fs::remove_file(&temp).await?;
-            if let Some(v)=&self.vault { v.delete_prefix(&key)?; }
-            self.received.lock().unwrap().remove(&(peer.into(), id));
-            write_frame(&mut send, &true).await?; send.finish()?;
+            self.resolve_offer(room, peer, &offer, "received")?;
+            let cleanup = tokio::fs::remove_file(&temp).await;
+            let checkpoint = self.vault.as_ref().map(|v| v.remove_checkpoint(room,peer,id)).transpose();
+            if cleanup.is_err() || checkpoint.is_err() {
+                self.emit(Event::Notice { text: "File saved and verified. Some temporary transfer data could not be removed.".into() });
+            }
+            let _ = write_frame(&mut send, &true).await;
+            let _ = send.finish();
             Ok(())
         }.await;
         if result.is_err() && self.vault.is_none() {
@@ -3846,18 +3909,10 @@ impl ChatNode {
             .map(Option::flatten)
     }
     pub async fn cancel_transfer(&self, peer: &str, id: Uuid) -> Result<()> {
-        let lock = {
-            let locks = self.transfer_locks.lock().unwrap();
-            locks.get(&id).and_then(Weak::upgrade)
-        };
-        let _guard = if let Some(lock) = lock {
-            Some(
-                lock.try_lock_owned()
-                    .context("Wait for the current transfer attempt to stop")?,
-            )
-        } else {
-            None
-        };
+        let _guard = self
+            .transfer_lock(id)
+            .try_lock_owned()
+            .context("Wait for the current transfer attempt to stop")?;
         if let Some(checkpoint) = self.transfer_checkpoint(peer, id)? {
             ensure!(
                 checkpoint.partial
@@ -3872,7 +3927,7 @@ impl ChatNode {
                 Err(e) => return Err(e.into()),
             }
             if let Some(v) = &self.vault {
-                v.delete_prefix(&format!("transfer/{}/{peer}/{id}", checkpoint.room))?;
+                v.remove_checkpoint(checkpoint.room, peer, id)?;
             }
         }
         Ok(())
@@ -3904,6 +3959,7 @@ impl ChatNode {
                 return Ok(());
             }
             RoomArchive {
+                departed: r.departed.clone(),
                 invitation: Invitation {
                     ownership: r.ownership.clone(),
                     version: 3,
@@ -4023,22 +4079,20 @@ impl ChatNode {
         };
         self.project_history(&mut entries)?;
         entries.retain(|entry| {
-            channel.is_none_or(|channel| {
-                entry.event["channel"]
-                    .as_str()
-                    .and_then(|s| s.parse::<Uuid>().ok())
-                    .unwrap_or_else(|| {
-                        crate::channels::default_channel(
-                            entry.room,
-                            crate::channels::ChannelKind::Text,
-                        )
-                        .id
-                    })
-                    == channel
-            }) && entry.event["deleted"] != true
-                && entry.event["type"] == "message"
-                && ["text", "name"].iter().any(|field| {
-                    entry.event[*field]
+            channel.is_none_or(|channel| entry.text_scope() == channel)
+                && entry.event["deleted"] != true
+                && matches!(
+                    entry.event["type"].as_str(),
+                    Some("message" | "file_offered")
+                )
+                && [
+                    &entry.event["text"],
+                    &entry.event["name"],
+                    &entry.event["offer"]["name"],
+                ]
+                .into_iter()
+                .any(|value| {
+                    value
                         .as_str()
                         .is_some_and(|text| text.to_lowercase().contains(&query))
                 })
@@ -4046,7 +4100,8 @@ impl ChatNode {
         entries.sort_by(|a, b| {
             b.timestamp
                 .cmp(&a.timestamp)
-                .then_with(|| a.event["id"].as_str().cmp(&b.event["id"].as_str()))
+                .then_with(|| a.event_id().cmp(b.event_id()))
+                .then_with(|| a.event["peer"].as_str().cmp(&b.event["peer"].as_str()))
         });
         let total = entries.len();
         Ok(SearchPage {
@@ -4110,47 +4165,7 @@ impl ChatNode {
             .into_iter()
             .map(|m| (m.room, m))
             .collect();
-        let mut counts = HashMap::new();
-        let groups: HashSet<Uuid> = vault
-            .list::<RoomArchive>("room/")?
-            .into_iter()
-            .filter(|r| r.invitation.capacity != 2)
-            .map(|r| r.invitation.room)
-            .collect();
-        for entry in vault.list::<HistoryEntry>("history/")? {
-            if entry.event["deleted"] == true
-                || entry.event["type"] != "message"
-                || entry.event["peer"].as_str() == Some(&self.id())
-            {
-                continue;
-            }
-            let Some(id) = entry.event["id"].as_str().and_then(|s| s.parse().ok()) else {
-                continue;
-            };
-            let timestamp = entry.event["timestamp"].as_u64().unwrap_or(entry.timestamp);
-            let scope = entry.event["channel"]
-                .as_str()
-                .and_then(|s| s.parse::<Uuid>().ok())
-                .unwrap_or_else(|| {
-                    if groups.contains(&entry.room) {
-                        crate::channels::default_channel(
-                            entry.room,
-                            crate::channels::ChannelKind::Text,
-                        )
-                        .id
-                    } else {
-                        entry.room
-                    }
-                });
-            if markers
-                .get(&scope)
-                .or_else(|| markers.get(&entry.room))
-                .is_none_or(|m| !m.covers(timestamp, id))
-            {
-                *counts.entry(entry.room).or_insert(0) += 1;
-            }
-        }
-        Ok(counts)
+        vault.timeline_unread(None, &self.id(), &markers)
     }
     pub fn delete_history(&self, room: Uuid) -> Result<()> {
         self.purge_tool_memory(room);
@@ -4188,6 +4203,7 @@ impl ChatNode {
             .map(|m| (m.address.id.to_string(), m.clone()))
             .collect();
         *self.room.lock().unwrap() = Some(Room {
+            departed: HashSet::new(),
             ownership: invite.ownership,
             voice_started_at: None,
             id,
@@ -4361,6 +4377,27 @@ impl ChatNode {
         } else {
             false
         }
+    }
+    fn notify_call(&self, cue: CallCue) {
+        let settings = self.settings();
+        if cue.enabled(&settings) {
+            self.preview_call_sound(cue, settings.sound_volume);
+        }
+    }
+    pub(crate) fn preview_call_sound(&self, cue: CallCue, volume: f32) -> bool {
+        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+            audio.play_call_cue(cue, volume);
+            return true;
+        }
+        false
+    }
+    /// Only actual departures come here. A device restart swaps the audio
+    /// session directly, preserving membership and the current call identity.
+    fn take_voice_audio(&self) -> Option<AudioSession> {
+        let audio = self.audio.lock().unwrap().take()?;
+        self.voice_cues.lock().unwrap().clear();
+        audio.notify_on_exit(&self.settings());
+        Some(audio)
     }
     fn check_audio_health(&self) {
         let error = self
@@ -4873,6 +4910,9 @@ impl ChatNode {
         Ok(())
     }
     pub async fn accept_call(self: &Arc<Self>, id: Uuid) -> Result<()> {
+        self.accept_with_mic(id, None).await
+    }
+    pub async fn accept_with_mic(self: &Arc<Self>, id: Uuid, muted: Option<bool>) -> Result<()> {
         let _guard = self.transition.lock().await;
         let peer = {
             let mut current = self.call.lock().unwrap();
@@ -4881,6 +4921,9 @@ impl ChatNode {
             call.accept(&peer, id, true, now())?;
             peer
         };
+        if let Some(value) = muted {
+            self.set_muted(value);
+        }
         self.emit_state();
         if let Err(error) = self.start_audio().await {
             let _ = self.send_peer(
@@ -4960,7 +5003,7 @@ impl ChatNode {
         if let Some(room) = self.room.lock().unwrap().as_ref() {
             self.release_media(room.id);
         }
-        self.audio.lock().unwrap().take();
+        self.take_voice_audio();
         self.update_voice_clock(false, None);
         self.muted.store(false, Ordering::Relaxed);
         let peers: Vec<_> = self
@@ -5101,6 +5144,11 @@ impl ChatNode {
             call.view.status = "active".into();
         }
         self.update_voice_clock(true, None);
+        let session = self.channels.lock().unwrap().session.unwrap_or(media_id);
+        let joined = self.voice_cues.lock().unwrap().connected(session);
+        if joined {
+            self.notify_call(CallCue::Join);
+        }
         let channel = self.channels.lock().unwrap().voice;
         if let Some(channel) = channel {
             self.refresh_channel_clocks(Some((channel, None)));
@@ -5164,8 +5212,7 @@ impl ChatNode {
         self.talk_gate.hold(false);
         let _guard = self.transition.lock().await;
         self.audio_generation.fetch_add(1, Ordering::SeqCst);
-        let audio = self.audio.lock().unwrap().take();
-        if let Some(audio) = audio {
+        if let Some(audio) = self.take_voice_audio() {
             if let Err(error) = audio.shutdown().await {
                 self.emit(Event::Notice {
                     text: error.to_string(),
@@ -5236,6 +5283,51 @@ pub(crate) fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn leaving_a_group_is_distinct_from_reconnecting() {
+        let host = ChatNode::start("Host", false).await.unwrap();
+        let guest = ChatNode::start("Guest", false).await.unwrap();
+        let invite = host.create_room("Workshop", 0).await.unwrap();
+        let mut events = host.subscribe();
+        for explicit in [false, true] {
+            guest.join(&invite).await.unwrap();
+            timeout(Duration::from_secs(8), async {
+                while host.snapshot().peers.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+            if explicit {
+                guest.leave_explicitly().await;
+            } else {
+                guest.leave().await;
+            }
+            timeout(Duration::from_secs(8), async {
+                while !host.snapshot().peers.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        guest.join(&invite).await.unwrap();
+        let mut actions = Vec::new();
+        timeout(Duration::from_secs(8), async {
+            while actions.len() < 3 {
+                match events.recv().await.unwrap() {
+                    Event::MemberJoined { peer, .. } if peer == guest.id() => actions.push("join"),
+                    Event::MemberLeft { peer, .. } if peer == guest.id() => actions.push("leave"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(actions, ["join", "leave", "join"]);
+        guest.close().await;
+        host.close().await;
+    }
     #[test]
     fn message_times_accept_backlogs_and_bound_untrusted_future_dates() {
         assert_eq!(received_message_time(Some(100), 1000), 100);

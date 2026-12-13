@@ -8,7 +8,7 @@ fi
 export CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup
 export PATH=/opt/ochat-node/bin:/usr/local/cargo/bin:$PATH
 export CARGO_TARGET_DIR=/opt/ochat-target CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-source_dir=/mnt/c/Users/Admin/Desktop/Ochat
+source_dir=$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/../..}")
 version=$(node -p 'require(process.argv[1]).version' "$source_dir/package.json")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 build_dir="/opt/ochat-source-$version"

@@ -10,9 +10,13 @@ try{for(const theme of ['light','dark'])for(const width of [480,780,1180,1600]){
  await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>document.body.dataset.qaReady==='true');
  await page.evaluate(async()=>{state.role='owner';state.role_colors={moderator:'#D03299'};state.role_names={moderator:'Guides'};state.peers[0].role='moderator';render();await handleEvent({type:'message',room:state.room.id,channel:state.text_channel,id:'role-message',peer:state.peers[0].id,name:'Maya',text:'A message with my room role.',timestamp:Date.now(),emojis:[]});});
  if(width<900)await page.locator('#navigation-toggle').click();
- assert.ok(await page.locator('.channel-person .role-avatar').count()>0);
- const appearance=await page.locator('.channel-person-name').first().evaluate(n=>({decoration:getComputedStyle(n).textDecorationLine,color:getComputedStyle(n).color}));assert.equal(appearance.decoration,'none');
- const ring=await page.locator('.channel-person .role-avatar').first().evaluate(n=>getComputedStyle(n,'::after').borderTopWidth);assert.equal(ring,'1px');
+ await page.locator('.channel-roster-button').first().click();
+ const roster=page.locator('#voice-channel-participants');
+ assert.ok(await roster.locator('.channel-person .role-avatar').first().isVisible());
+ const appearance=await roster.locator('.channel-person-name').first().evaluate(n=>({decoration:getComputedStyle(n).textDecorationLine,color:getComputedStyle(n).color}));assert.equal(appearance.decoration,'none');
+ const ring=await roster.locator('.channel-person .role-avatar').first().evaluate(n=>getComputedStyle(n,'::after').borderTopWidth);assert.equal(ring,'1px');
+ await page.keyboard.press('Escape');
+ if(width<900)await page.locator('#navigation-toggle').click();
  const toggle=page.locator('#conversation-create-toggle');await toggle.click();await page.locator('#new-room').waitFor({state:'visible'});
  assert.equal(await page.locator('#navigation-rooms #new-room').count(),0);
  for(const id of ['new-room','new-direct-chat','join-button']){const box=await page.locator('#'+id).boundingBox();assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=width+1&&box.y+box.height<=850);}

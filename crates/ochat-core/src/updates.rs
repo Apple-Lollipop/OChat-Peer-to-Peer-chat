@@ -50,13 +50,18 @@ pub async fn check() -> Result<UpdateInfo> {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = crate::privacy::http(
             reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(if crate::privacy::enabled() {
+                    60
+                } else {
+                    20
+                }))
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(concat!("Ochat/", env!("CARGO_PKG_VERSION"))),
         )?
         .build()?;
         let mut response = client
             .get(API)
+            .header(reqwest::header::CACHE_CONTROL, "no-cache")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .send()
@@ -70,6 +75,14 @@ pub async fn check() -> Result<UpdateInfo> {
                 url: RELEASES,
             });
         }
+        let limited = response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || (response.status() == reqwest::StatusCode::FORBIDDEN
+                && (response.headers().contains_key("retry-after")
+                    || response
+                        .headers()
+                        .get("x-ratelimit-remaining")
+                        .is_some_and(|v| v == "0")));
+        ensure!(!limited, "GitHub rate limit reached. Try again later");
         ensure!(
             response.status().is_success(),
             "GitHub update check is temporarily unavailable. Try again later"
@@ -96,6 +109,16 @@ pub async fn check() -> Result<UpdateInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "Checks the public stable release endpoint over the network"]
+    async fn live_stable_release_metadata() {
+        let result = check().await.unwrap();
+        assert_eq!(result.url, RELEASES);
+        assert_eq!(result.current, env!("CARGO_PKG_VERSION"));
+        assert!(result.latest.is_some());
+        // The optional browser integration test consumes the same payload as Tauri.
+        println!("OCHAT_UPDATE={}", serde_json::to_string(&result).unwrap());
+    }
     fn release(tag: &str) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,"html_url":"https://evil.example/download"})).unwrap()
     }

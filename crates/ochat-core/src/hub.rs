@@ -116,9 +116,7 @@ impl ChatHub {
         self.clients.lock().unwrap().clone()
     }
     fn client(&self, id: Uuid) -> Option<Arc<ChatNode>> {
-        self.clients()
-            .into_iter()
-            .find(|n| n.snapshot().room.is_some_and(|r| r.id == id))
+        self.clients().into_iter().find(|n| n.room_id() == Some(id))
     }
     fn current(&self) -> Arc<ChatNode> {
         self.selected
@@ -235,6 +233,8 @@ impl ChatHub {
                         | Event::DeliveryChanged { room }
                         | Event::Message { room, .. }
                         | Event::MemberJoined { room, .. }
+                        | Event::MemberLeft { room, .. }
+                        | Event::ScreenViewersChanged { room, .. }
                         | Event::FileOffered { room, .. }
                         | Event::FileDecision { room, .. }
                         | Event::Transfer { room, .. }
@@ -385,6 +385,41 @@ impl ChatHub {
         self.root.bind_direct(peer, invite.room)?;
         Ok(invite.room)
     }
+    /// The Friends view can display an established conversation without a
+    /// network handshake. Looking up the local copy never rejoins either peer.
+    /// Keep open_direct for explicit handshakes and first-time conversations.
+    pub async fn direct_for_display(self: &Arc<Self>, peer: &str) -> Result<Uuid> {
+        let friend = self.root.friend(peer)?;
+        ensure!(
+            friend.status == "accepted" && !self.root.is_blocked(peer),
+            "This contact is no longer available"
+        );
+        if let Some(room) = friend.direct_room
+            && !self.root.is_forgotten(room)
+        {
+            let private = if let Some(node) = self.client(room) {
+                node.snapshot()
+                    .room
+                    .is_some_and(|r| r.id == room && r.capacity == 2)
+            } else {
+                self.archived_rooms()?
+                    .iter()
+                    .any(|r| r.id == room && r.capacity == 2)
+            };
+            // prepare_direct may have created an empty room before an initial
+            // offer failed. A local binding alone is not evidence of a chat.
+            if private
+                && self
+                    .participants(room)?
+                    .iter()
+                    .any(|member| member.id == peer)
+            {
+                self.select_room(room).await?;
+                return Ok(room);
+            }
+        }
+        self.open_direct(peer).await
+    }
     pub async fn open_direct(self: &Arc<Self>, peer: &str) -> Result<Uuid> {
         let friend = self.root.friend(peer)?;
         ensure!(
@@ -486,6 +521,26 @@ impl ChatHub {
             .unwrap_or_else(|| self.root.clone())
             .history_in_channel(room, channel)
     }
+    pub fn history_page(
+        &self,
+        room: Uuid,
+        channel: Option<Uuid>,
+        page: crate::conversations::HistoryPageRequest,
+    ) -> Result<crate::conversations::HistoryPage> {
+        self.client(room)
+            .unwrap_or_else(|| self.root.clone())
+            .history_page(room, channel, page)
+    }
+
+    pub fn timeline_item(
+        &self,
+        room: Uuid,
+        reference: &crate::conversations::MessageRef,
+    ) -> Result<Option<HistoryEntry>> {
+        self.client(room)
+            .unwrap_or_else(|| self.root.clone())
+            .timeline_item(room, reference)
+    }
     pub fn snapshots(&self) -> Vec<Snapshot> {
         self.clients()
             .into_iter()
@@ -528,20 +583,26 @@ impl ChatHub {
         Ok(invitation)
     }
     pub async fn join(self: &Arc<Self>, input: &str) -> Result<()> {
-        let resolved = if input.trim().starts_with("ochat-invite:") {
-            Some(self.root.redeem_controlled(input).await?)
-        } else {
-            None
-        };
-        let input = resolved.as_deref().unwrap_or(input);
-        let invite = Invitation::decode(input)?;
+        let code = crate::invitations::Code::parse(input)?;
+        let room = code.preview.room.context("Paste a room invitation")?;
         let _guard = self.transition.lock().await;
         self.current().set_typing(false).await?;
-        if self.client(invite.room).is_none() {
+        if let Some(node) = self.client(room) {
+            // Opening an existing room never redeems another use of a ticket.
+            node.select_invitation_channel(room, code.preview.channel, false)
+                .await;
+        } else {
+            let input = if code.preview.kind == crate::invitations::Kind::Ticket {
+                self.root.redeem_controlled(&code.legacy).await?
+            } else {
+                code.legacy
+            };
             let node = self.vacant()?;
-            node.join(input).await?;
+            node.join(&input).await?;
+            node.select_invitation_channel(room, code.preview.channel, true)
+                .await;
         }
-        *self.selected.lock().unwrap() = Some(invite.room);
+        *self.selected.lock().unwrap() = Some(room);
         let _ = self.events.send(Event::State {
             snapshot: self.snapshot(),
         });
@@ -562,7 +623,7 @@ impl ChatHub {
     pub async fn leave(&self) {
         let _guard = self.transition.lock().await;
         let room = self.current().snapshot().room.map(|r| r.id);
-        self.current().leave().await;
+        self.current().leave_explicitly().await;
         if let Some(room) = room {
             let _ = self.events.send(Event::RoomDisconnected { room });
         }
@@ -615,6 +676,9 @@ impl ChatHub {
     }
     pub fn deliveries(&self, room: Uuid) -> Result<Vec<serde_json::Value>> {
         self.root.deliveries(room)
+    }
+    pub fn deliveries_for(&self, room: Uuid, ids: &[Uuid]) -> Result<Vec<serde_json::Value>> {
+        self.root.deliveries_for(room, ids)
     }
     pub async fn retry_message(&self, room: Uuid, id: Uuid) -> Result<usize> {
         self.client(room)
@@ -693,6 +757,11 @@ impl ChatHub {
     pub fn play_voice_cue(&self, room: Uuid, joined: bool) -> bool {
         self.client(room)
             .is_some_and(|node| node.play_voice_cue(joined))
+    }
+    pub fn preview_call_sound(&self, cue: crate::audio::CallCue, volume: f32) -> bool {
+        self.clients()
+            .iter()
+            .any(|node| node.preview_call_sound(cue, volume))
     }
     pub async fn set_bio(&self, bio: &str) -> Result<()> {
         self.root.set_bio(bio)?;
@@ -926,6 +995,33 @@ impl ChatHub {
             .send_visual_packet(control, sequence, timestamp, key, data)
             .await
     }
+    pub async fn send_visual_bytes(
+        &self,
+        room: Uuid,
+        control: crate::visual::VisualControl,
+        sequence: u64,
+        timestamp: u64,
+        key: bool,
+        bytes: Vec<u8>,
+    ) -> Result<crate::visual::VisualSendStats> {
+        self.send_visual_variants(room, control, sequence, timestamp, key, bytes, None)
+            .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_visual_variants(
+        &self,
+        room: Uuid,
+        control: crate::visual::VisualControl,
+        sequence: u64,
+        timestamp: u64,
+        key: bool,
+        bytes: Vec<u8>,
+        low: Option<Vec<u8>>,
+    ) -> Result<crate::visual::VisualSendStats> {
+        self.voice_target(Some(room))?
+            .send_visual_variants(control, sequence, timestamp, key, bytes, low)
+            .await
+    }
     pub async fn start_system_audio(
         &self,
         room: Uuid,
@@ -970,6 +1066,13 @@ impl ChatHub {
         let mut settings = self.settings();
         settings.video = video;
         self.update_settings(settings).await
+    }
+    pub fn screen_audience(
+        &self,
+        room: Uuid,
+        session: Uuid,
+    ) -> Result<(crate::visual::VisualControl, Vec<String>, bool)> {
+        self.voice_target(Some(room))?.screen_audience(session)
     }
     pub fn stop_visual(&self, room: Uuid, control: crate::visual::VisualControl) -> Result<()> {
         self.voice_target(Some(room))?.stop_visual(control);
@@ -1031,6 +1134,14 @@ impl ChatHub {
         self.join_voice_channel(room, channel).await
     }
     pub async fn join_voice_channel(&self, room: Uuid, channel: Uuid) -> Result<()> {
+        self.join_voice_with_mic(room, channel, None).await
+    }
+    pub async fn join_voice_with_mic(
+        &self,
+        room: Uuid,
+        channel: Uuid,
+        start_muted: Option<bool>,
+    ) -> Result<()> {
         let _guard = self.transition.lock().await;
         let target = self.client(room).context("Reconnect to this room first")?;
         ensure!(
@@ -1047,7 +1158,7 @@ impl ChatHub {
             .snapshots()
             .into_iter()
             .find(|s| s.voice || s.call.is_some());
-        let muted = active.as_ref().is_some_and(|s| s.muted);
+        let muted = start_muted.unwrap_or_else(|| active.as_ref().is_some_and(|s| s.muted));
         let deafened = active.as_ref().is_some_and(|s| s.deafened);
         for client in self.clients() {
             let snapshot = client.snapshot();
@@ -1086,14 +1197,32 @@ impl ChatHub {
         self.current().set_muted(muted);
     }
     pub async fn call_peer(&self) -> Result<()> {
+        self.call_with_mic(None, None).await
+    }
+    pub async fn call_with_mic(&self, room: Option<Uuid>, muted: Option<bool>) -> Result<()> {
+        let _guard = self.transition.lock().await;
         ensure!(
             !self.media_busy(),
             "End the current call or voice session first"
         );
-        self.current().call_peer().await
+        let client = self.current();
+        if let Some(id) = room {
+            ensure!(
+                client.snapshot().room.is_some_and(|r| r.id == id),
+                "Conversation changed"
+            );
+        }
+        if let Some(value) = muted {
+            client.set_muted(value);
+        }
+        client.call_peer().await
     }
     pub async fn accept_call(&self, id: Uuid) -> Result<()> {
-        self.current().accept_call(id).await
+        self.accept_with_mic(id, None).await
+    }
+    pub async fn accept_with_mic(&self, id: Uuid, muted: Option<bool>) -> Result<()> {
+        let client = self.current();
+        client.accept_with_mic(id, muted).await
     }
     pub async fn end_call(&self) -> Result<()> {
         self.current().end_call().await

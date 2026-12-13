@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_dir=${1:?Pass the Linux path to the Ochat source directory}
+source_dir=$(realpath "${1:?Pass the Linux path to the Ochat source directory}")
 output_dir=${2:?Pass the Linux path for release artifacts}
 bundles=${3:-deb,appimage}
 case "$bundles" in appimage|deb,appimage) ;; *) echo 'Use appimage or deb,appimage' >&2; exit 1 ;; esac
@@ -17,6 +17,7 @@ version=$(node -p 'require(process.argv[1]).version' "$source_dir/package.json")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 build_dir="/opt/ochat-source-$version"
 mkdir -p "$build_dir" "$output_dir"
+output_dir=$(realpath "$output_dir")
 # Build on Linux storage and keep generated Windows artifacts out of the input.
 tar -C "$source_dir" --exclude=target --exclude=node_modules --exclude=releases --exclude=local-data --exclude=.git -cf - . |
   tar -C "$build_dir" -xf -

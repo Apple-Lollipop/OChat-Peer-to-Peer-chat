@@ -139,6 +139,7 @@ struct Shared {
     error: Errors,
     level: AtomicU32,
     tones: Mutex<VecDeque<(Vec<f32>, f32)>>,
+    exit_tone: Mutex<Option<(AudioSettings, f32)>>,
 }
 pub struct AudioSession {
     shared: Arc<Shared>,
@@ -176,6 +177,7 @@ impl AudioSession {
             error: Arc::new(Mutex::new(None)),
             level: AtomicU32::new(0),
             tones: Mutex::new(VecDeque::new()),
+            exit_tone: Mutex::new(None),
         })
     }
     pub async fn start(muted: Arc<AtomicBool>) -> Result<(Self, mpsc::Receiver<Bytes>)> {
@@ -210,6 +212,18 @@ impl AudioSession {
                 }
                 worker.done.store(true, Ordering::Release);
                 worker.speaking.store(false, Ordering::Release);
+                // Input, encoder and the old output stream have already been
+                // dropped. A departure must not delay disconnect or mic release.
+                let exit = worker.exit_tone.lock().unwrap().take();
+                if let Some((device, gain)) = exit {
+                    let _ = play_output(
+                        CallCue::Leave.samples(),
+                        device,
+                        gain,
+                        Arc::new(AtomicBool::new(false)),
+                        false,
+                    );
+                }
             })?;
         match tokio::time::timeout(Duration::from_secs(15), ready_rx).await {
             Ok(Ok(Ok(()))) => Ok((Self { shared }, rx)),
@@ -305,9 +319,28 @@ impl AudioSession {
         }
     }
     pub fn play_voice_cue(&self, joined: bool, volume: f32) {
+        self.play_call_cue(
+            if joined {
+                CallCue::Join
+            } else {
+                CallCue::Leave
+            },
+            volume,
+        );
+    }
+    pub fn play_call_cue(&self, cue: CallCue, volume: f32) {
+        if volume <= 0.0 || self.shared.deafened.load(Ordering::Acquire) {
+            return;
+        }
         let mut q = self.shared.tones.lock().unwrap();
         if q.len() < 4 {
-            q.push_back((voice_cue_samples(joined), volume));
+            q.push_back((cue.samples(), volume));
+        }
+    }
+    pub(crate) fn notify_on_exit(&self, settings: &crate::settings::Settings) {
+        if CallCue::Leave.enabled(settings) && !self.shared.deafened.load(Ordering::Acquire) {
+            let gain = settings.sound_volume * settings.audio.output_volume;
+            *self.shared.exit_tone.lock().unwrap() = Some((settings.audio.clone(), gain));
         }
     }
     pub fn receive(&self, peer: &str, data: &[u8], last: &mut Option<(u64, u32)>) {
@@ -833,6 +866,33 @@ fn run_audio(
     }
     Ok(())
 }
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CallCue {
+    Join,
+    Leave,
+    Screen,
+}
+impl CallCue {
+    pub fn samples(self) -> Vec<f32> {
+        match self {
+            Self::Join => voice_cue_samples(true),
+            Self::Leave => voice_cue_samples(false),
+            Self::Screen => asset_samples(include_bytes!("../assets/screen-share.pcm")),
+        }
+    }
+    pub(crate) fn enabled(self, settings: &crate::settings::Settings) -> bool {
+        settings.sound_volume > 0.0
+            && settings.audio.output_volume > 0.0
+            && settings.availability != "busy"
+            && !settings.workspace.quiet_now()
+            && match self {
+                Self::Join => settings.voice_join_sound,
+                Self::Leave => settings.voice_leave_sound,
+                Self::Screen => settings.screen_share_sound,
+            }
+    }
+}
 pub fn voice_cue_samples(joined: bool) -> Vec<f32> {
     let data: &[u8] = if joined {
         include_bytes!("../assets/voice-join.pcm")
@@ -848,6 +908,24 @@ pub fn notification_samples(ring: bool) -> Vec<f32> {
         include_bytes!("../assets/ping.pcm")
     };
     asset_samples(data)
+}
+#[test]
+fn departure_uses_output_gain_without_keeping_the_microphone_open() {
+    let session = AudioSession::test_receiver();
+    let mut settings = crate::settings::Settings::default();
+    settings.audio.output_volume = 0.25;
+    settings.sound_volume = 0.6;
+    let shared = session.shared.clone();
+    session.set_deafened(true);
+    session.notify_on_exit(&settings);
+    session.play_call_cue(CallCue::Screen, 1.0);
+    assert!(session.take_test_tones().is_empty());
+    assert!(shared.exit_tone.lock().unwrap().is_none());
+    session.set_deafened(false);
+    session.notify_on_exit(&settings);
+    drop(session);
+    assert!(shared.stop.load(Ordering::Acquire));
+    assert_eq!(shared.exit_tone.lock().unwrap().take().unwrap().1, 0.15);
 }
 /// A short two-note attachment cue, generated locally at the mixer sample rate.
 pub fn file_notification_samples() -> Vec<f32> {

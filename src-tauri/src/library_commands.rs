@@ -139,6 +139,28 @@ pub async fn send_saved_image(
         .map_err(error)
 }
 #[tauri::command]
+pub async fn favorite_unicode_emoji(
+    state: State<'_, DesktopState>,
+    value: String,
+    enabled: bool,
+) -> Reply<MediaLibrary> {
+    let _guard = state.account_guard.lock().await;
+    let vault = vault(&state).await?;
+    let mut library: MediaLibrary = vault
+        .get("profile/media-library")
+        .map_err(error)?
+        .unwrap_or_default();
+    library.favorite_emojis.retain(|old| old != &value);
+    if enabled {
+        library.favorite_emojis.insert(0, value);
+    }
+    library.validate().map_err(error)?;
+    vault
+        .put("profile/media-library", &library)
+        .map_err(error)?;
+    Ok(library)
+}
+#[tauri::command]
 pub async fn record_recent_emoji(
     state: State<'_, DesktopState>,
     value: String,

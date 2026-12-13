@@ -12,6 +12,7 @@ pub mod governance;
 pub mod hub;
 mod image_privacy;
 pub mod inline_images;
+pub mod invitations;
 pub mod links;
 pub mod loopback;
 pub mod media_library;

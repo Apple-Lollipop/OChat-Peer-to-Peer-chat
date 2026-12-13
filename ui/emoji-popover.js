@@ -2,7 +2,14 @@
 (() => {
  let restoreOnClose=true;
  const dialog=document.getElementById('emoji-dialog'),opener=document.getElementById('emoji-button');
- function place(){if(!dialog.open||!dialog.classList.contains('emoji-popover'))return;const a=opener.getBoundingClientRect(),r=dialog.getBoundingClientRect(),width=r.width||360,height=r.height||360;dialog.style.left=Math.max(12,Math.min(innerWidth-width-12,a.right-width))+'px';dialog.style.top=Math.max(12,Math.min(innerHeight-height-12,a.top-height-10))+'px';}
+ function place(){
+   if(!dialog.open||!dialog.classList.contains('emoji-popover'))return;
+   const a=opener.getBoundingClientRect(),width=dialog.offsetWidth||360,height=dialog.offsetHeight||360;
+   const safeTop=(document.querySelector('.app-header')?.getBoundingClientRect().bottom||0)+8;
+   dialog.style.left=Math.max(12,Math.min(innerWidth-width-12,a.right-width))+'px';
+   const edge=document.getElementById('composer')?.getBoundingClientRect().top||a.top;
+   dialog.style.top=Math.max(safeTop,Math.min(innerHeight-height-12,edge-height-8))+'px';
+ }
  function open(){if(!dialog.open){restoreOnClose=true;dialog.classList.add('emoji-popover');dialog.show();}opener.setAttribute('aria-expanded','true');place();document.getElementById('message').focus({preventScroll:true});}
  function close(restore=true){if(!dialog.open)return;restoreOnClose=restore;dialog.close();}
  dialog.addEventListener('close',()=>{const restore=restoreOnClose&&dialog.contains(document.activeElement);restoreOnClose=true;dialog.classList.remove('emoji-popover');dialog.style.removeProperty('left');dialog.style.removeProperty('top');opener.setAttribute('aria-expanded','false');if(restore)opener.focus({preventScroll:true});});

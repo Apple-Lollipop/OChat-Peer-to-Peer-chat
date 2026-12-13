@@ -1,0 +1,172 @@
+/* Compact, opt-in stream offers. Only watched sources allocate a video surface. */
+body.discord-shell #conversation-panel>#visual-stage[data-mode]{
+  --stage-inset:clamp(10px,2vw,24px);--stage-gap:8px;
+  min-height:0;padding:4px var(--stage-inset) 10px;
+  color:var(--oc-text);background:var(--oc-bg);border-bottom:1px solid var(--oc-line);
+}
+body.discord-shell #conversation-panel>#visual-stage:is([data-mode=offers],[data-mode=collapsed]){
+  height:auto;flex:0 0 auto;max-height:168px;
+}
+body.discord-shell #conversation-panel>#visual-stage[data-mode=collapsed]{padding-block:3px}
+#visual-stage[data-mode] .visual-heading{
+  display:flex;align-items:center;gap:8px;flex:none;min-height:36px;margin:0 0 4px;
+}
+#visual-stage[data-mode=collapsed] .visual-heading{margin:0}
+body.discord-shell #conversation-panel>#visual-stage[data-mode=offers][data-single=true]{
+  position:relative;padding-block:9px;
+}
+#visual-stage[data-mode=offers][data-single=true] .visual-heading{
+  position:absolute;right:calc(var(--stage-inset) + 6px);top:50%;transform:translateY(-50%);z-index:1;
+}
+#visual-stage[data-mode=offers][data-single=true] .visual-heading>:not(#collapse-video){display:none}
+#visual-stage[data-mode=offers][data-single=true] .visual-card{padding-right:36px}
+#visual-stage[data-mode] #visual-room-name{
+  flex:0 1 auto;min-width:0;font:inherit;font-weight:600;font-size:13px;
+}
+#visual-stage[data-mode] .visual-heading :is(.stage-summary,.stage-badge){
+  display:inline-flex;flex:none;align-items:center;
+  color:var(--oc-muted);font:inherit;font-size:12px;
+}
+#visual-stage[data-mode] .visual-heading .stage-badge{color:var(--oc-accent)}
+#visual-stage[data-mode] .visual-heading .stage-summary{margin-right:auto}
+#visual-stage[data-mode] .visual-heading .stage-summary svg{width:13px;height:13px;color:var(--oc-green)}
+#visual-stage[data-mode] svg,#voice-roster-panel .stage-source svg{
+  width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+#visual-stage[data-mode] :is(button,.visual-heading span)[hidden],
+#visual-stage[data-mode] .visual-surface>[hidden]{display:none!important}
+#visual-stage[data-mode] button{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-height:32px;min-width:32px;padding:4px;gap:6px;border:0;border-radius:8px;
+  color:var(--oc-muted);background:transparent;box-shadow:none;
+  font:inherit;font-size:12px;font-weight:550;line-height:18px;text-decoration:none;
+}
+#visual-stage[data-mode] button:hover:not(:disabled){color:var(--oc-text);background:var(--oc-hover)}
+#visual-stage[data-mode] :is(button,input):focus-visible{outline:2px solid var(--oc-accent);outline-offset:-2px}
+#visual-stage[data-mode] button.stage-all{color:var(--oc-accent);background:var(--oc-selected);padding-inline:9px}
+#visual-stage[data-mode] #visual-grid{
+  display:grid;gap:var(--stage-gap);align-items:stretch;min-height:0;
+  grid-template-columns:repeat(var(--stage-columns,1),minmax(0,1fr));
+  grid-template-rows:repeat(var(--stage-rows,1),minmax(132px,1fr));grid-auto-rows:max-content;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+}
+#visual-stage[data-mode] #visual-grid[hidden]{display:none}
+#visual-stage[data-mode=focus] #visual-grid{
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden;
+}
+#visual-stage[data-mode=offers] #visual-grid{
+  grid-template-rows:none;grid-auto-rows:max-content;align-content:start;
+  grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr));
+}
+#visual-stage[data-mode] .visual-card{
+  min-width:0;min-height:0;background:var(--oc-surface);border:0;box-shadow:none;
+  color:var(--oc-text);border-radius:11px;overflow:hidden;
+}
+#visual-stage[data-mode] .visual-card:not(:fullscreen,.ochat-fullscreen){container:stream / inline-size}
+#visual-stage[data-mode] .visual-card[data-watching=false]{
+  justify-content:center;order:1;min-height:50px;
+}
+#visual-stage[data-mode] .visual-card[data-watching=false] :is(.visual-surface,.visual-expand,.stream-volume),
+#visual-stage[data-mode] .visual-card[data-watching=false]:not([data-sound=true]) .stage-mute{display:none}
+#visual-stage[data-mode] .visual-card[data-watching=true] .visual-surface{
+  display:block;flex:1 1 0;min-height:0;height:auto;border:0;
+}
+#visual-stage[data-mode] .visual-card figcaption{
+  display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0;min-height:40px;
+  padding:4px 8px;background:var(--oc-surface);color:var(--oc-text);font-size:13px;
+}
+#visual-stage[data-mode] .visual-card[data-watching=false] figcaption{padding:9px 12px}
+#visual-stage[data-mode] .visual-card-tools{flex:none;gap:2px;order:3;flex-wrap:nowrap}
+#visual-stage[data-mode] .visual-card figcaption>span:first-child{
+  display:block;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#visual-stage[data-mode] .visual-card figcaption>.stage-identity:first-child{
+  display:grid;align-items:center;gap:1px 9px;min-width:0;
+  grid-template-columns:auto minmax(0,1fr);white-space:nowrap;
+}
+#visual-stage[data-mode] .stage-identity svg{
+  grid-row:1/3;align-self:center;width:22px;height:22px;color:var(--oc-accent);
+}
+#visual-stage[data-mode] .stage-identity :is(strong,small){
+  grid-column:2;display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#visual-stage[data-mode] .stage-identity strong{font-size:13px;font-weight:600}
+#visual-stage[data-mode] .stage-identity small{font-size:12px;font-weight:400;color:var(--oc-muted)}
+#visual-stage[data-mode] .visual-card[data-watching=true] .stage-identity svg{width:16px;height:16px;color:var(--oc-muted)}
+#visual-stage[data-mode] .visual-card[data-watching=true] .stage-identity small{display:none}
+#visual-stage[data-mode=focus] #visual-grid .visual-focused:not(.ochat-fullscreen,:fullscreen) figcaption>span:first-child{display:none}
+#visual-stage[data-mode] .visual-watch{order:5}
+#visual-stage[data-mode] .visual-watch[aria-busy=true]{cursor:progress;opacity:.65}
+#visual-stage[data-mode] .visual-card[data-watching=false] button.visual-watch{
+  color:var(--oc-accent);background:var(--oc-selected);padding-inline:11px;
+}
+#visual-stage[data-mode] .visual-card[data-watching=false] button.visual-watch:hover{background:var(--oc-accent);color:var(--oc-bg)}
+#visual-stage[data-mode] :is(.visual-watch,.stage-stop) svg{fill:currentColor;width:14px;height:14px}
+#visual-stage[data-mode] :is(.stage-stop,.visual-card[data-watching=true] .visual-watch){
+  padding-inline:10px;color:var(--oc-danger);background:color-mix(in srgb,var(--oc-danger) 9%,transparent)
+}
+#visual-stage[data-mode] .visual-card[data-watching=true] .visual-watch{margin-left:5px}
+#visual-stage[data-mode=focus][data-single=false] .visual-card .visual-focus{display:none}
+#visual-stage[data-mode] :is(.stage-stop,.visual-card[data-watching=true] .visual-watch):hover{
+  color:var(--oc-danger);background:color-mix(in srgb,var(--oc-danger) 17%,transparent)
+}
+#visual-stage[data-mode] .stream-volume{
+  display:flex;gap:6px;flex:0 1 156px;min-width:0;width:auto;padding:0;border:0;font-size:12px;
+}
+#visual-stage[data-mode] .stream-volume input{
+  flex:1;width:90px;min-width:0;height:26px;margin:0;accent-color:var(--oc-accent);cursor:pointer;
+}
+#visual-stage[data-mode] .stream-volume output{flex:0 0 38px;text-align:right;font-variant-numeric:tabular-nums}
+#visual-stage[data-mode] .stage-mute[aria-pressed=true]{color:var(--oc-danger)}
+#visual-stage[data-mode] .visual-card-tools{margin-left:auto}
+#visual-stage[data-mode] .visual-card:is(:fullscreen,.ochat-fullscreen) :is(.visual-focus,.stage-popout){display:none}
+#visual-stage[data-mode] .visual-card:is(:fullscreen,.ochat-fullscreen) figcaption{padding:8px 14px}
+#visual-stage #visual-grid .visual-card:is(:fullscreen,.ochat-fullscreen) figcaption>.stage-identity:first-child{display:grid}
+#voice-roster-panel .stage-source{display:inline-flex;flex:none;color:var(--oc-accent)}
+#voice-roster-panel .stage-source svg{width:15px;height:15px}
+body.discord-shell:is([data-stage-mode=offers],[data-stage-mode=collapsed])[data-voice-view=true] #voice-channel-view{
+  flex:1;max-height:none;align-items:stretch;
+}
+@container stream (max-width:570px){
+  #visual-stage[data-mode] .visual-card[data-watching=true] .visual-watch span,
+  #visual-stage[data-mode] .stream-volume output{display:none}
+  #visual-stage[data-mode] .visual-card[data-watching=true] .visual-watch{padding-inline:6px;margin-left:2px}
+  #visual-stage[data-mode] .visual-card[data-watching=true] figcaption{padding-inline:5px;gap:3px}
+  #visual-stage[data-mode] .stream-volume{flex-basis:82px}
+}
+@container stream (max-width:365px){
+  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stream-volume{display:none}
+  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stage-identity svg{display:none}
+  #visual-stage[data-mode] .visual-card[data-watching=true] .visual-card-tools{gap:0}
+  #visual-stage[data-mode] .visual-card[data-watching=false] figcaption{gap:4px;padding-inline:8px}
+}
+@container stream (max-width:265px){
+  #visual-stage[data-mode] .visual-card[data-watching=false] .stage-identity svg{display:none}
+  #visual-stage[data-mode] .visual-card figcaption>.stage-identity:first-child{column-gap:0}
+  #visual-stage[data-mode] .visual-card button{min-width:28px;padding-inline:3px}
+  #visual-stage[data-mode] .visual-card[data-watching=false] button.visual-watch{padding-inline:6px}
+}
+@media (max-width:650px),(max-height:640px){
+  body.discord-shell #conversation-panel>#visual-stage[data-mode]{--stage-inset:8px;padding:2px 8px 5px}
+  #visual-stage[data-mode] .visual-heading{margin-bottom:1px;min-height:32px}
+  #visual-stage[data-mode] .stage-stop span{display:none}
+  #visual-stage[data-mode] #visual-grid{--stage-gap:5px}
+  #visual-stage[data-mode] .visual-card[data-watching=true] figcaption{min-height:36px;padding-block:2px}
+  #visual-stage[data-mode] .visual-card[data-watching=false] figcaption{padding:5px 8px}
+  body.discord-shell #conversation-panel>#visual-stage[data-mode=offers]{max-height:174px}
+  #visual-stage[data-mode=offers][data-single=false] .visual-card{min-height:40px}
+  #visual-stage[data-mode=offers][data-single=false] .visual-card figcaption{padding-block:2px}
+  #visual-stage[data-mode=offers][data-single=false] .stage-identity :is(strong,small){line-height:16px}
+  #visual-stage[data-mode] .visual-card:is(:fullscreen,.ochat-fullscreen) .visual-watch span{display:none}
+}
+@media (max-width:899px) and (max-height:650px){
+  #visual-stage[data-mode=grid] #visual-grid{grid-template-rows:repeat(var(--stage-rows,1),minmax(102px,1fr))}
+  body.discord-shell[data-stage-mode=grid] #conversation-panel>#timeline{min-height:0;padding:0;flex-basis:0}
+  body.discord-shell[data-stage-mode=grid] #conversation-panel>#voice-bar{margin:3px 8px;gap:3px;padding:4px 8px}
+  body.discord-shell[data-stage-mode=grid] #conversation-panel>#composer{margin-block:4px;min-height:40px}
+  body.discord-shell[data-stage-mode=grid] #conversation-panel>.topbar{height:46px;min-height:46px}
+}
+@media(forced-colors:active){
+  #visual-stage[data-mode] :is(button,.visual-card){border:1px solid ButtonBorder}
+}

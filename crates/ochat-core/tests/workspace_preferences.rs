@@ -6,6 +6,22 @@ use serde_json::json;
 use uuid::Uuid;
 
 #[test]
+fn workspace_appearance_is_backward_compatible() {
+    let mut settings: Settings =
+        serde_json::from_value(json!({"workspace":{"density":"compact"}})).unwrap();
+    assert_eq!(settings.workspace.language, "system");
+    assert_eq!(settings.workspace.formatting_toolbar, "selection");
+    assert_eq!(settings.workspace.spellcheck, "interface");
+    settings.workspace.spellcheck = "unsupported".into();
+    assert!(settings.workspace.validate().is_err());
+    settings.workspace.spellcheck = "fr".into();
+    assert!(!settings.workspace.room_rail);
+    assert!(settings.workspace.validate().is_ok());
+    settings.workspace.language = "invalid".into();
+    assert!(settings.workspace.validate().is_err());
+}
+
+#[test]
 fn workspace_and_archives_survive_backup_but_local_download_paths_do_not() {
     let temp = tempfile::tempdir().unwrap();
     let (vault, key) = Vault::create(
@@ -17,6 +33,9 @@ fn workspace_and_archives_survive_backup_but_local_download_paths_do_not() {
     let room = Uuid::new_v4();
     let mut settings = Settings::default();
     settings.workspace.hour_cycle = "12".into();
+    settings.workspace.language = "fr".into();
+    settings.workspace.room_rail = true;
+    settings.workspace.spellcheck = "off".into();
     settings.workspace.quiet_enabled = true;
     let layout = ConversationLayout {
         order: vec![room],

@@ -1,0 +1,190 @@
+/* The typing line occupies the same space with or without active writers. */
+.discord-shell #conversation-panel:has(#composer-status:empty) #composer {margin-bottom:24px}
+.discord-shell #conversation-panel #typing-status,
+.discord-shell #conversation-panel:has(#composer-status:empty) #typing-status {
+  min-height:24px;height:24px;line-height:24px;font-size:13px;font-weight:400;
+  opacity:0;transition:opacity 150ms ease;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.discord-shell #conversation-panel #typing-status.has-typing,
+.discord-shell #conversation-panel:has(#composer-status:empty) #typing-status.has-typing {opacity:1}
+#typing-status .typing-words bdi {font-weight:600;color:var(--oc-text)}
+#typing-status .typing-dots {display:inline-flex;gap:3px;vertical-align:middle;margin:0 9px 2px 0}
+#typing-status .typing-dots i {
+  border-radius:50%;width:4px;height:4px;background:currentColor;animation:typing-dot 1.2s ease-in-out infinite;
+}
+#typing-status .typing-dots i:nth-child(2){animation-delay:.15s}
+#typing-status .typing-dots i:nth-child(3){animation-delay:.3s}
+@keyframes typing-dot {0%,60%,100% {opacity:.55}30% {opacity:1;transform:translateY(-3px)}}
+.discord-shell #conversation-panel #composer #gif-button {
+  font:700 11px/1 "Segoe UI",sans-serif;letter-spacing:-.3px;position:relative;
+}
+#composer #gif-button::before {content:"";position:absolute;inset:8px 4px;border:1.6px solid currentColor;border-radius:4px}
+#timeline .member-join {font-size:13.5px;line-height:20px;align-items:center;padding-block:5px}
+#timeline .member-join strong {font-weight:600;color:var(--oc-text);unicode-bidi:isolate}
+#timeline .member-join .join-time {font-size:12px;opacity:.85;white-space:nowrap}
+#timeline .member-join>span::before,#timeline .member-join .join-toggle::before {
+  content:"";display:inline-block;width:16px;height:16px;vertical-align:-3px;margin-right:8px;
+  background:var(--oc-green);mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M3 5v8q0 2 2 2h15m-5-5 5 5-5 5'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#timeline .member-join[data-kind=left]>span::before,#timeline .member-join[data-kind=left] .join-toggle::before {
+  background:var(--oc-muted);transform:rotate(180deg);
+}
+/* Identity and local overrides. */
+#conversation-organization form {grid-template-columns:minmax(0,1fr)}
+#conversation-organization .organization-identity {display:flex;align-items:center;gap:12px;padding:5px 0}
+#conversation-organization .organization-identity>.avatar {width:44px;height:44px;font-size:16px;flex:none}
+#conversation-organization .organization-identity>div {min-width:0;overflow-wrap:anywhere}
+#conversation-organization .organization-identity strong {font-size:16px;font-weight:600}
+#conversation-organization #organization-original {font-size:13px;margin-top:3px}
+#conversation-organization #organization-original:empty {display:none}
+#conversation-organization .organization-name {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}
+#conversation-organization .organization-name :is(input,p) {grid-column:1/-1}
+#conversation-organization form label {font-size:13px;color:var(--oc-text);font-weight:550;gap:6px}
+#conversation-organization .organization-color-row,
+#conversation-organization .organization-color-row label {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#conversation-organization .organization-color-row label:last-child {font-weight:400}
+#conversation-organization #organization-reset {
+  min-height:28px;margin:0;padding:4px 0;font:500 12px/1.3 "Segoe UI",sans-serif;
+  color:var(--oc-accent);background:transparent;
+}
+#conversation-organization #organization-reset:hover{text-decoration:underline}
+#conversation-organization #organization-hint {font-size:12px;color:var(--oc-muted)}
+
+/* A manual popover can follow the active dialog into the browser's top layer. */
+body #toast.toast {
+  position:fixed;inset:auto;z-index:10000;box-sizing:border-box;margin:0;padding:0;
+  display:flex;flex-direction:column;justify-content:flex-end;gap:8px;
+  transform:none;max-width:calc(100vw - 24px);max-height:calc(50dvh - 16px);min-height:0;
+  pointer-events:none;overflow:visible;background:none;box-shadow:none;border:0;
+  color:var(--oc-text);text-align:left;animation:none;
+}
+body #toast.toast[hidden] {display:none}
+#toast .notification-card {
+  --note-color:var(--oc-accent);display:grid;grid-template-columns:20px minmax(0,1fr) 32px;
+  gap:10px;align-items:center;box-sizing:border-box;min-height:48px;pointer-events:auto;
+  padding:7px 8px 7px 15px;box-shadow:0 6px 24px #0002,0 1px 5px #0001;
+  background:var(--oc-panel);border:1px solid var(--oc-line);border-radius:12px;
+  font:450 13px/1.45 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere;
+  animation:show-notification .18s ease-out;
+}
+#toast .notification-card[data-kind=success]{--note-color:var(--oc-green)}
+#toast .notification-card[data-kind=error]{--note-color:var(--oc-danger)}
+#toast .notification-card[data-kind=warning]{--note-color:light-dark(#a4530b,#ffc16a)}
+#toast .notification-card svg{width:20px;height:20px;fill:none;stroke:var(--note-color);stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+body #toast button.notification-close {
+  border:0;background:transparent;box-shadow:none;color:var(--oc-muted);font:400 21px/1 system-ui;
+  border-radius:8px;padding:0;width:32px;height:32px;min-width:32px;min-height:32px;margin:0;
+}
+body #toast button.notification-close:hover {background:var(--oc-hover);color:var(--oc-text)}
+@keyframes show-notification {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Call controls fit between the native title bar and the bottom of a small window. */
+body.discord-shell dialog:is(#voice-diagnostics-dialog,#join-voice):modal {
+  --call-pad:22px;box-sizing:border-box;inset-block:var(--inspector-chrome,35px) 0;
+  width:min(486px,calc(100vw - 24px));max-height:calc(100dvh - var(--inspector-chrome,35px) - 20px);
+  padding:var(--call-pad);border:1px solid var(--oc-line);background:var(--oc-bg);color:var(--oc-text);
+  border-radius:16px;scrollbar-width:thin;overflow:auto;scroll-padding-bottom:72px;
+}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) h2 {margin:0;font:650 20px/1.3 "Segoe UI",system-ui,sans-serif;letter-spacing:-.4px}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) .dialog-actions {
+  position:sticky;bottom:calc(0px - var(--call-pad));z-index:1;display:flex;align-items:center;justify-content:flex-end;
+  gap:10px;margin:18px calc(0px - var(--call-pad)) calc(0px - var(--call-pad));padding:14px var(--call-pad);
+  background:var(--oc-bg);border-top:1px solid var(--oc-line);
+}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) button:is(.secondary,.primary),
+body.discord-shell #voice-diagnostics-dialog #echo-check-button {
+  padding:8px 14px;min-height:36px;margin:0;width:auto;border-radius:8px!important;font:550 13.5px/1.35 "Segoe UI",system-ui,sans-serif;
+}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) button.secondary,
+body.discord-shell #voice-diagnostics-dialog #echo-check-button {
+  color:var(--oc-text)!important;background:var(--oc-surface)!important;border:1px solid var(--oc-line)!important;
+}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) button:is(.secondary,.primary):hover:not(:disabled),
+body.discord-shell #voice-diagnostics-dialog #echo-check-button:hover:not(:disabled) {box-shadow:inset 0 0 0 1px var(--oc-accent)}
+body.discord-shell :is(#voice-diagnostics-dialog,#join-voice,#conversation-organization,#toast) :is(button,input,summary,select):focus-visible {
+  outline:2px solid var(--oc-accent);outline-offset:2px;
+}
+body.discord-shell dialog#join-voice:modal {width:min(410px,calc(100vw - 24px))}
+#join-voice[data-private=true] #join-voice-title {font-size:16px;text-align:center;letter-spacing:-.2px;font-weight:600}
+#join-avatar {margin:20px auto 10px;width:78px;height:78px;font-size:28px}
+#join-voice #join-target {font:650 20px/1.3 "Segoe UI",sans-serif;margin:8px 0 0;color:var(--oc-text)}
+#join-voice[data-private=true] #join-target {text-align:center}
+#join-voice #join-status {color:var(--oc-muted);text-align:center;font-size:13px;margin:3px 0 18px}
+#join-status::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 6px 1px 0;background:currentColor}
+#join-status[data-online=true]::before {background:var(--oc-green)}
+#join-voice #join-devices:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#join-voice #join-devices label {font:550 13px/1.3 "Segoe UI",system-ui,sans-serif;margin:0;color:var(--oc-text)}
+#join-voice #join-devices select {
+  font:400 13px/1.3 "Segoe UI",system-ui,sans-serif;box-sizing:border-box;
+  min-height:37px;width:100%;margin:0 0 8px;border-radius:8px!important;background:var(--oc-surface)!important;
+  color:var(--oc-text)!important;border:1px solid var(--oc-line)!important;padding:7px 10px;text-overflow:ellipsis;
+}
+#join-voice #join-switch,#join-voice #join-warning {font-size:13px;color:var(--oc-danger);margin:5px 0 12px}
+#join-voice .checkbox-row {display:flex;justify-content:space-between;font-size:13px;color:var(--oc-text);margin:3px 0 5px}
+#join-voice #join-muted {
+  display:block;margin:0;cursor:pointer;appearance:none;flex:none;width:36px;height:21px;border-radius:12px!important;
+  background:var(--oc-muted);padding:3px;border:0;box-sizing:border-box;
+}
+#join-voice #join-muted::before {content:"";display:block;width:15px;height:15px;background:var(--oc-bg);border-radius:50%}
+#join-voice #join-muted:checked {background:var(--oc-accent)}
+#join-voice #join-muted:checked::before {transform:translateX(15px)}
+#join-voice #join-privacy {margin:8px 0 0;color:var(--oc-muted);font-size:12px;line-height:1.45}
+body.discord-shell #join-voice #join-confirm {min-width:115px;background:#087654!important;color:#fff!important;border:0!important}
+body.discord-shell #join-voice #join-confirm:not(:disabled):hover {background:#056547!important;box-shadow:none}
+body.discord-shell #join-voice #join-confirm:disabled {opacity:.55}
+#join-voice[data-private=true] #join-confirm::before {
+  content:"";display:inline-block;vertical-align:-3px;margin-right:8px;background:currentColor;
+  width:16px;height:16px;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 2h3q1 0 1.5 1L10 8l-3 3q2 4 6 6l3-3 5 1.5q1 .5 1 1.5v3q0 2-2 2C10 22 2 14 2 4Q2 2 4 2'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+
+#voice-diagnostics-dialog .quality-heading {display:flex;align-items:flex-start;gap:14px;justify-content:space-between}
+#voice-diagnostics-dialog .quality-heading .close-dialog {width:32px;height:32px;color:var(--oc-muted);font:400 23px/1 system-ui}
+#voice-diagnostics-dialog #voice-diagnostics-room {margin:3px 0 0;font-size:13px;color:var(--oc-muted);overflow-wrap:anywhere}
+#voice-diagnostics-dialog .quality-overview {background:var(--oc-panel);border:1px solid var(--oc-line);margin-top:16px;padding:13px 15px;border-radius:10px}
+#voice-diagnostics-dialog [data-quality=good] {color:var(--oc-green)}
+#voice-diagnostics-dialog [data-quality=poor] {color:var(--oc-danger)}
+#voice-diagnostics-dialog [data-quality=fair] {color:light-dark(#a4530b,#ffc16a)}
+#voice-diagnostics-dialog #quality-summary {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
+#quality-summary::before {
+  content:"";display:inline-block;width:17px;height:16px;background:currentColor;
+  clip-path:polygon(0 100%,0 75%,15% 75%,15% 100%,28% 100%,28% 50%,43% 50%,43% 100%,57% 100%,57% 25%,72% 25%,72% 100%,85% 100%,85% 0,100% 0,100% 100%);
+}
+#quality-summary[data-quality=poor]::before {clip-path:polygon(0 100%,0 75%,15% 75%,15% 100%,28% 100%,28% 50%,43% 50%,43% 100%)}
+#quality-summary[data-quality=fair]::before {clip-path:polygon(0 100%,0 75%,15% 75%,15% 100%,28% 100%,28% 50%,43% 50%,43% 100%,57% 100%,57% 25%,72% 25%,72% 100%)}
+#quality-summary:is([data-quality=idle],[data-quality=unknown])::before {clip-path:circle(22%)}
+#voice-diagnostics-dialog #voice-diagnostics-advice {font-size:13px;color:var(--oc-muted);line-height:1.45;margin:6px 0 0}
+#voice-diagnostics-dialog :is(#voice-diagnostics-advice,#echo-check-result):empty,
+#voice-diagnostics-dialog .quality-section:has(#voice-diagnostics-peers:empty){display:none}
+#voice-diagnostics-dialog .quality-section {margin-top:18px}
+#voice-diagnostics-dialog .quality-section h3 {margin:0 0 6px;font-size:14px;line-height:1.4;font-weight:600;color:var(--oc-text);letter-spacing:normal;text-transform:none}
+#voice-diagnostics-dialog .quality-level {display:grid;grid-template-columns:95px minmax(0,1fr) 44px;align-items:center;gap:12px;min-height:28px}
+#voice-diagnostics-dialog .quality-level :is(span,label),#quality-count {font-size:13px;color:var(--oc-muted);margin:0;font-weight:400}
+#quality-count {margin-left:5px}
+#voice-diagnostics-dialog .quality-level span {text-align:right;font-variant-numeric:tabular-nums}
+#voice-diagnostics-dialog .quality-level meter {appearance:none;height:7px;min-height:0;width:100%;margin:0;border:none;border-radius:6px;background:var(--oc-line)}
+#voice-diagnostics-dialog .quality-level meter::-webkit-meter-bar {height:7px;background:var(--oc-line);border:0;border-radius:6px}
+#voice-diagnostics-dialog .quality-level meter::-webkit-meter-optimum-value {background:var(--oc-green);border-radius:6px}
+#voice-diagnostics-dialog .quality-level meter::-moz-meter-bar {background:var(--oc-green)}
+#voice-diagnostics-dialog .quality-peer {display:grid;grid-template-columns:32px minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:2px 10px;padding-block:6px;font-size:13px}
+#voice-diagnostics-dialog .quality-peer>.avatar {width:32px;height:32px;grid-row:1/3;font-size:13px}
+#voice-diagnostics-dialog .quality-peer strong {overflow-wrap:anywhere;font-weight:600}
+#voice-diagnostics-dialog .quality-route {font-size:12px;color:var(--oc-muted);grid-column:2}
+#voice-diagnostics-dialog .quality-ping {grid-column:3;grid-row:1/3;text-align:right;font-weight:550;font-variant-numeric:tabular-nums}
+#voice-diagnostics-dialog #quality-details {border-top:1px solid var(--oc-line);margin:15px 0 0;font-size:13px;overflow-wrap:anywhere}
+#voice-diagnostics-dialog #quality-details summary {cursor:pointer;padding:14px 0 0;color:var(--oc-text);font-weight:550}
+#voice-diagnostics-dialog #quality-details summary:hover {color:var(--oc-accent)}
+#voice-diagnostics-dialog #voice-diagnostics-facts {margin:13px 0 0}
+#voice-diagnostics-dialog #voice-diagnostics-facts>div {display:grid;grid-template-columns:36% minmax(0,1fr);gap:10px;padding:5px 0}
+#voice-diagnostics-dialog #voice-diagnostics-facts dt {color:var(--oc-muted);font-weight:400}
+#voice-diagnostics-dialog #voice-diagnostics-facts dd {margin:0;color:var(--oc-text)}
+#voice-diagnostics-dialog #quality-details :is(p,.field-hint) {font-size:13px;line-height:1.45;color:var(--oc-muted);margin:10px 0}
+#voice-diagnostics-dialog #quality-details button {margin:4px 4px 0 0}
+@media (max-height:620px) {
+  body.discord-shell dialog:is(#voice-diagnostics-dialog,#join-voice):modal {--call-pad:16px}
+  #join-avatar {margin:10px auto 6px;width:54px;height:54px;font-size:20px}
+  #join-voice #join-status {margin-bottom:10px}
+  body.discord-shell :is(#voice-diagnostics-dialog,#join-voice) .dialog-actions {margin-top:12px;padding-block:10px}
+}
+@media (prefers-reduced-motion:reduce) {
+  #typing-status,#typing-status .typing-dots i,#toast .notification-card {transition:none!important;animation:none!important}
+}

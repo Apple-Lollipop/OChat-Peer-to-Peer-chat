@@ -11,5 +11,5 @@
   timeline.addEventListener('touchmove',()=>{following=false;cancelAnimationFrame(frame);},{passive:true});
   timeline.addEventListener('pointerdown',event=>{if(event.target===timeline){following=false;cancelAnimationFrame(frame);}});
   document.addEventListener('keydown',event=>{if(event.target.closest?.('dialog[open]')&&!timeline.contains(event.target))return;if(['PageUp','Home','ArrowUp'].includes(event.key)&&!event.target.closest?.('input,textarea,select,[contenteditable="true"]')){following=false;cancelAnimationFrame(frame);}});
-  window.OchatTimeline={appended(entry,bottom){if(bottom)following=true;observer?.observe(entry);settle();},pause(){following=false;cancelAnimationFrame(frame);},resume(){following=true;settle();},reset(){observer?.disconnect();cancelAnimationFrame(frame);following=true;},settle};
+  window.OchatTimeline={appended(entry,bottom){if(bottom)following=true;observer?.observe(entry);settle();},removed(entry){observer?.unobserve(entry);},pause(){following=false;cancelAnimationFrame(frame);},resume(){following=true;settle();},reset(){observer?.disconnect();cancelAnimationFrame(frame);following=true;},settle};
 })();

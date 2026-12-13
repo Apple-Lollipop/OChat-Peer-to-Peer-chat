@@ -61,6 +61,10 @@ async fn exercise(private: bool, controlled: bool) {
     a.attach_audio(room, media, AudioSession::test_receiver(), ax)
         .await
         .unwrap();
+    let tones = || a.audio.lock().unwrap().as_ref().unwrap().take_test_tones();
+    assert_eq!(tones(), vec![CallCue::Join.samples()]);
+    a.emit_state();
+    assert!(tones().is_empty());
     b.attach_audio(room, media, AudioSession::test_receiver(), bx)
         .await
         .unwrap();

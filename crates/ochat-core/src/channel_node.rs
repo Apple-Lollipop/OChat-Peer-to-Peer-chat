@@ -249,6 +249,14 @@ impl ChatNode {
         })
     }
     fn channel_unread_counts(&self, room: Uuid) -> Result<HashMap<Uuid, usize>> {
+        if let Some(vault) = &self.vault {
+            let markers = vault
+                .list::<crate::conversations::ReadMarker>("read/")?
+                .into_iter()
+                .map(|m| (m.room, m))
+                .collect();
+            return vault.timeline_unread(Some(room), &self.id(), &markers);
+        }
         let mut counts = HashMap::new();
         let mut markers = HashMap::new();
         for entry in self.history(room)? {
@@ -300,19 +308,10 @@ impl ChatNode {
         room: Uuid,
         channel: Option<Uuid>,
     ) -> Result<Vec<HistoryEntry>> {
-        let default = default_channel(room, ChannelKind::Text).id;
         Ok(self
             .history(room)?
             .into_iter()
-            .filter(|entry| {
-                channel.is_none_or(|id| {
-                    entry.event["channel"]
-                        .as_str()
-                        .and_then(|s| s.parse::<Uuid>().ok())
-                        .unwrap_or(default)
-                        == id
-                })
-            })
+            .filter(|entry| channel.is_none_or(|id| entry.text_scope() == id))
             .collect())
     }
 
@@ -526,7 +525,7 @@ impl ChatNode {
             if self.channels.lock().unwrap().voice == Some(id) {
                 // Fail closed immediately. The normal stop path owns device shutdown.
                 self.audio_generation.fetch_add(1, Ordering::SeqCst);
-                self.audio.lock().unwrap().take();
+                self.take_voice_audio();
                 self.clear_visual();
                 self.talk_gate.hold(false);
                 self.release_media(room);
@@ -557,15 +556,9 @@ impl ChatNode {
         tools
             .deliveries
             .retain(|_, delivery| delivery.room != room || !messages.contains(&delivery.message));
-        tools.messages.retain(|_, e| {
-            e.room != room
-                || e.event["channel"]
-                    .as_str()
-                    .or_else(|| e.event["offer"]["channel"].as_str())
-                    .and_then(|s| s.parse::<Uuid>().ok())
-                    .unwrap_or(default)
-                    != channel
-        });
+        tools
+            .messages
+            .retain(|_, e| e.room != room || e.text_scope() != channel);
         drop(tools);
         self.received
             .lock()
@@ -616,6 +609,44 @@ mod tests {
             .as_ref()
             .map_or(0, |a| a.buffered_samples(&peer.id()))
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn already_active_voice_participants_are_visible_before_joining_audio() {
+        let host = ChatNode::start("Alice", false).await.unwrap();
+        let guest = ChatNode::start("Bob", false).await.unwrap();
+        let invitation = host.create_room("Design", 0).await.unwrap();
+        let channel = host
+            .create_channel("Review", ChannelKind::Voice)
+            .await
+            .unwrap();
+        let session = join_fake_voice(&host, channel.id).await;
+        guest.join(&invitation).await.unwrap();
+        until(|| {
+            guest.snapshot().peers.iter().any(|peer| {
+                peer.id == host.id()
+                    && peer.name == "Alice"
+                    && peer.online
+                    && peer.voice
+                    && peer.voice_channel == Some(channel.id)
+                    && peer.voice_session == Some(session)
+            })
+        })
+        .await;
+        assert!(!guest.snapshot().voice);
+        assert!(guest.audio.lock().unwrap().is_none());
+        host.stop_voice().await;
+        until(|| {
+            guest
+                .snapshot()
+                .peers
+                .iter()
+                .any(|p| p.online && !p.voice && p.voice_channel.is_none())
+        })
+        .await;
+        assert!(guest.audio.lock().unwrap().is_none());
+        host.close().await;
+        guest.close().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn two_voice_channels_isolate_packets_visual_offers_and_old_join_sessions() {
         let alice = ChatNode::start("Alice", false).await.unwrap();

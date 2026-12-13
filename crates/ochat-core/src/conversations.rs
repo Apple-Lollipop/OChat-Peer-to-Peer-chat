@@ -72,6 +72,40 @@ pub struct SearchPage {
     pub offset: usize,
 }
 
+pub const HISTORY_PAGE_SIZE: usize = 100;
+
+/// Exclusive cursor. Same-millisecond events remain ordered across reconnects.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HistoryCursor {
+    pub timestamp: u64,
+    pub peer: String,
+    pub id: Uuid,
+    #[serde(default)]
+    pub notice: bool,
+}
+
+impl HistoryCursor {
+    pub(crate) fn key(&self, room: Uuid) -> String {
+        let prefix = if self.notice { "presence/" } else { "" };
+        format!("history/{room}/{prefix}{}/{}", self.peer, self.id)
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct HistoryPageRequest {
+    pub before: Option<HistoryCursor>,
+    pub after: Option<HistoryCursor>,
+    pub target: Option<MessageRef>,
+}
+
+#[derive(Default, Serialize)]
+pub struct HistoryPage {
+    pub entries: Vec<crate::network::HistoryEntry>,
+    pub decisions: Vec<crate::network::HistoryEntry>,
+    pub before: Option<HistoryCursor>,
+    pub after: Option<HistoryCursor>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Mention {
     pub peer: String,

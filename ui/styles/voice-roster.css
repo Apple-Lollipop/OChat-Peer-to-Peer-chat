@@ -1,0 +1,165 @@
+/* Keep the interactive roster in the conversation area. Other occupied
+   channels show a single compact line of names below the join action. */
+#room-channels .channel-entry:has(.channel-roster-button){
+  grid-template-columns:minmax(0,1fr) auto auto;
+  grid-template-rows:36px;
+  align-items:center;
+}
+#room-channels .channel-entry:has(.channel-roster-button) .channel-people{display:none}
+#room-channels .channel-glance {
+  grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:7px;
+  min-width:0;min-height:29px;height:29px;margin:-3px 4px 3px 26px;padding:3px 7px;
+  background:none;color:var(--oc-muted);box-shadow:none;border:0;border-radius:7px;
+  font:450 12.5px/18px "Segoe UI",system-ui,sans-serif;text-align:left;
+}
+#room-channels .channel-glance:is(:hover,[aria-expanded=true]) {background:var(--oc-selected);color:var(--oc-text)}
+#room-channels .channel-glance:focus-visible {outline:2px solid var(--oc-accent);outline-offset:-1px}
+#room-channels .glance-avatars {display:flex;flex:none;align-items:center;padding:1px}
+#room-channels .glance-avatars .avatar {
+  width:19px;height:19px;min-width:19px;flex:none;font-size:9px;
+  box-shadow:0 0 0 2px var(--oc-panel);
+}
+#room-channels .glance-avatars .avatar+.avatar {margin-left:-3px}
+#room-channels .glance-avatars .avatar[data-speaking=true] {outline:1.5px solid var(--oc-green);outline-offset:1px;z-index:1}
+#room-channels .glance-names {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#room-channels .glance-more {flex:none;font-variant-numeric:tabular-nums;font-weight:600}
+#room-channels .glance-more:empty {display:none}
+#room-channels .channel-roster-button ~ .channel-manage{position:static;background:transparent}
+#room-channels .channel-roster-button ~ .channel-manage:hover{background:var(--oc-surface)}
+#room-channels .channel-roster-button,
+#voice-roster-panel .roster-head button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:32px;min-width:32px;padding:4px 7px;
+  background:transparent;border:0;border-radius:8px;box-shadow:none;
+  color:var(--oc-muted);font-size:13px;font-weight:550;line-height:20px;
+}
+#room-channels .channel-roster-button{gap:4px;min-width:42px;font-variant-numeric:tabular-nums}
+#room-channels .channel-roster-button:not(.has-speaker) svg:nth-child(2),
+#room-channels .channel-roster-button.has-speaker svg:first-child{display:none}
+#room-channels .channel-roster-button.has-speaker{color:var(--oc-green)}
+#room-channels .channel-roster-button[aria-expanded=true]{background:var(--oc-surface)}
+#room-channels .channel-roster-button:is(:hover,:focus-visible){background:var(--oc-selected);color:var(--oc-accent)}
+#room-channels .channel-roster-button svg,#voice-roster-panel .roster-head svg{
+  width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+#voice-roster-panel{
+  --roster-inset:clamp(10px,2vw,24px);
+  --roster-rows:5;
+  display:flex;flex-direction:column;flex:none;min-width:0;min-height:0;
+  background:var(--oc-bg);border-bottom:1px solid var(--oc-line);text-align:left;
+  color:var(--oc-text);container:roster / inline-size;
+}
+#voice-roster-panel[hidden],#voice-roster-panel [hidden],
+body[data-home-open=true] #voice-roster-panel{display:none!important}
+#voice-roster-panel .roster-head{
+  display:flex;align-items:center;gap:8px;flex:none;min-height:44px;
+  padding:6px var(--roster-inset);
+}
+#voice-roster-panel .roster-head button:enabled:hover,
+#voice-roster-panel .channel-person:is(:hover,:focus-visible){background:var(--oc-hover);color:var(--oc-text)}
+#voice-roster-panel #roster-toggle{
+  color:var(--oc-text);min-width:0;max-width:50%;font-weight:600;
+  margin-left:-6px;margin-right:auto;gap:8px;
+}
+#voice-roster-panel #roster-toggle:disabled{opacity:1;cursor:default}
+#roster-toggle svg{color:var(--oc-muted)}
+#roster-toggle svg:last-child{width:14px;height:14px}
+#roster-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+#roster-toggle:disabled svg:last-child,.roster-preview #roster-toggle svg:last-child{display:none}
+#roster-size{font-size:12px;color:var(--oc-muted);font-variant-numeric:tabular-nums}
+#roster-name,#roster-speakers span,#voice-roster-panel .channel-person-name{
+  display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#roster-speakers{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:42%;
+  font-size:13px;color:var(--oc-green);font-weight:550;
+}
+#voice-roster-panel #roster-search{
+  min-width:0;flex:0 1 190px;height:32px;min-height:32px;padding:4px 10px;
+  font-size:13px;color:var(--oc-text);border:1px solid var(--oc-line);
+  border-radius:8px;background:var(--oc-surface);box-shadow:none;
+}
+#voice-roster-panel #roster-search::placeholder{color:var(--oc-muted);opacity:1}
+#voice-roster-panel #roster-join,#voice-roster-panel .roster-back{
+  flex:none;background:var(--oc-selected);color:var(--oc-accent);padding-inline:11px;
+}
+#voice-roster-panel .roster-back{order:1}
+#voice-roster-panel #roster-join:hover,#voice-roster-panel .roster-back:hover{background:var(--oc-hover)}
+#voice-roster-panel .roster-head button:not(#roster-toggle){flex:none}
+#voice-roster-panel .roster-scroll{
+  overflow-y:auto;overscroll-behavior:contain;min-height:0;max-height:calc(var(--roster-rows)*49px - 5px);
+  padding:0 var(--roster-inset);margin-bottom:10px;
+}
+#voice-roster-panel .channel-people{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));
+  gap:5px 8px;align-items:start;padding:0;
+}
+#voice-roster-panel .channel-person{
+  display:flex;flex-wrap:nowrap;align-items:center;gap:9px;
+  min-width:0;width:100%;height:44px;padding:6px 9px;
+  border-radius:9px;background:var(--oc-surface);color:var(--oc-text);
+  border:0;box-shadow:none;text-align:left;
+}
+#voice-roster-panel .channel-person-name{
+  flex:1;font-size:13px;font-weight:550;line-height:19px;
+}
+#voice-roster-panel .channel-person .avatar{
+  flex:none;width:26px;height:26px;min-width:26px;margin:0;font-size:12px;
+}
+#voice-roster-panel .channel-person .presence-dot,
+#voice-roster-panel .channel-person .voice-peer-ping{display:none}
+#voice-roster-panel .channel-person .voice-state-badges{padding:0;gap:2px;color:var(--oc-muted)}
+#voice-roster-panel .channel-person[data-voice-speaking=true]{
+  background:color-mix(in srgb,var(--oc-green) 10%,var(--oc-surface));
+}
+#voice-roster-panel .channel-person[data-voice-speaking=true] .avatar{
+  outline:2px solid var(--oc-green);outline-offset:1px;box-shadow:none;
+}
+#voice-roster-panel .channel-person[data-voice-speaking=true] .speaking-dot{color:var(--oc-green)}
+#voice-roster-panel .channel-person:not([data-voice-speaking=true]) .speaking-dot{display:none!important}
+#voice-roster-panel :is(button,input):focus-visible,#room-channels .channel-roster-button:focus-visible{
+  outline:2px solid var(--oc-accent);outline-offset:-2px;
+}
+#roster-empty{margin:0;padding:8px var(--roster-inset) 16px;color:var(--oc-muted);font-size:13px}
+body.discord-shell[data-voice-view=true] #voice-channel-view{
+  display:flex;flex-direction:column;align-items:stretch;gap:0;max-height:none;min-height:0;
+  flex:1 1 auto;padding:0;overflow:hidden;
+}
+body.discord-shell[data-voice-view=true] #voice-channel-view #voice-roster-panel{flex:1 1 auto;align-self:stretch;width:100%;border:0}
+#voice-channel-view #voice-roster-panel .roster-scroll{max-height:none;flex:1 1 auto}
+#voice-channel-view #voice-roster-panel .roster-head{padding-block:14px}
+body.discord-shell[data-voice-view=true][data-visual-active=true] #voice-channel-view{flex:0 0 auto;max-height:30vh}
+body[data-visual-active=true] #voice-roster-panel{--roster-rows:2}
+body[data-visual-active=true] #voice-channel-view #voice-roster-panel .roster-head{padding-block:5px}
+@container roster (max-width:650px){
+  #voice-roster-panel .roster-head{gap:5px}
+  #voice-channel-view #roster-toggle:disabled #roster-name{display:none}
+  #voice-roster-panel.roster-preview .roster-head:has(#roster-search:not([hidden])) #roster-speakers{display:none}
+  #voice-roster-panel #roster-search{flex-basis:112px}
+  #voice-roster-panel #roster-speakers{max-width:28%}
+  #voice-roster-panel .channel-people{grid-template-columns:repeat(auto-fill,minmax(min(100%,148px),1fr));gap:5px}
+}
+@container roster (max-width:450px){
+  #voice-roster-panel .roster-head:has(#roster-search:not([hidden])){flex-wrap:wrap}
+  #voice-roster-panel #roster-search{order:10;flex:1 1 100%}
+  #voice-roster-panel .channel-person{padding-inline:7px;gap:6px}
+}
+@media (max-height:740px) {
+  #voice-roster-panel{--roster-rows:4}
+}
+@media (max-height:649px) {
+  #voice-roster-panel{--roster-rows:3}
+  body:has(#voice-bar:not([hidden])) #voice-roster-panel{--roster-rows:2}
+  #voice-roster-panel .roster-scroll{margin-bottom:6px}
+  #voice-channel-view #voice-roster-panel .roster-head{padding-block:6px}
+}
+@media (max-height:559px) {
+  body[data-visual-active=true]:has(#voice-bar:not([hidden])) #voice-roster-panel{--roster-rows:1}
+  body.discord-shell[data-voice-view=true][data-visual-active=true] #voice-channel-view{max-height:102px}
+}
+@media(forced-colors:active){
+  #voice-roster-panel .channel-person{border:1px solid ButtonBorder}
+  #voice-roster-panel .channel-person[data-voice-speaking=true] .avatar{outline-color:Highlight}
+  #voice-roster-panel :is(button,input):focus-visible,#room-channels .channel-roster-button:focus-visible{outline-color:Highlight}
+}

@@ -1,9 +1,42 @@
 use super::*;
 use crate::visual::{
     MAX_PACKET, VisualCodec, VisualControl, VisualHeader, VisualKind, VisualProfile,
+    VisualSendStats,
+    transport::{Viewer, chunks},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+#[cfg(test)]
+#[path = "visual_transport_tests.rs"]
+mod visual_transport_tests;
 impl ChatNode {
+    /// Local only. A packet route or an audio subscription is not a viewer.
+    pub fn screen_audience(&self, session: Uuid) -> Result<(VisualControl, Vec<String>, bool)> {
+        let (screen, mut ids, audio) = {
+            let visual = self.visual.lock().unwrap();
+            let screen = visual
+                .local
+                .get(&VisualKind::Screen)
+                .filter(|s| s.session == session)
+                .context("This screen share has ended")?;
+            let ids = visual
+                .viewers
+                .iter()
+                .filter(|((_, kind), stream)| {
+                    *kind == VisualKind::Screen && stream.session == session
+                })
+                .map(|((id, _), _)| id.clone())
+                .collect::<Vec<_>>();
+            let audio = visual
+                .local
+                .get(&VisualKind::SystemAudio)
+                .is_some_and(|s| s.parent == Some(session));
+            (screen.clone(), ids, audio)
+        };
+        ids.retain(|id| self.media_peer_allowed(id, screen.media));
+        ids.sort_unstable();
+        Ok((screen, ids, audio))
+    }
+
     pub fn watch_visual(
         &self,
         peer: &str,
@@ -110,15 +143,31 @@ impl ChatNode {
                 .is_some_and(|c| c.session == control.session),
             "This stream has changed"
         );
-        if watching {
-            visual
+        let slot = (peer.into(), control.kind);
+        let changed = if watching {
+            if visual
                 .viewers
-                .insert((peer.into(), control.kind), control.session);
+                .get(&slot)
+                .is_some_and(|viewer| viewer.session == control.session)
+            {
+                false
+            } else {
+                visual.viewers.insert(slot, Viewer::new(control.session));
+                true
+            }
         } else {
-            visual.viewers.remove(&(peer.into(), control.kind));
-        }
+            visual.viewers.remove(&slot).is_some()
+        };
         drop(visual);
-        if watching {
+        if changed && control.kind == VisualKind::Screen {
+            if let Some(room) = self.snapshot().room {
+                self.emit(Event::ScreenViewersChanged {
+                    room: room.id,
+                    session: control.session,
+                });
+            }
+        }
+        if changed && watching {
             if let Some(room) = self.snapshot().room {
                 self.emit(Event::VisualKeyframe {
                     room: room.id,
@@ -136,7 +185,10 @@ impl ChatNode {
         let mut visual = self.visual.lock().unwrap();
         let slot = (peer.into(), control.kind);
         ensure!(
-            visual.viewers.get(&slot) == Some(&control.session),
+            visual
+                .viewers
+                .get(&slot)
+                .is_some_and(|viewer| viewer.session == control.session),
             "This peer is not watching"
         );
         if visual
@@ -163,41 +215,55 @@ impl ChatNode {
         visual.viewers.retain(|(id, _), _| id != peer);
         visual.key_requests.retain(|(id, _), _| id != peer);
     }
-    pub(super) fn tick_visual(&self) {
-        let due = {
-            let mut state = self.visual.lock().unwrap();
-            let fps = state
+    pub(super) async fn drive_visual_ticks(&self) {
+        let mut deadline = Instant::now();
+        loop {
+            let fps = self
+                .visual
+                .lock()
+                .unwrap()
                 .local
                 .values()
                 .filter(|c| c.kind != VisualKind::SystemAudio)
                 .map(|c| c.profile.fps)
                 .max();
-            if let Some(fps) = fps {
-                let now = Instant::now();
-                let period = Duration::from_micros(1_000_000 / u64::from(fps));
-                let deadline = state.tick_at.unwrap_or(now);
-                if now >= deadline {
-                    state.tick_at = Some(if now.duration_since(deadline) > period * 2 {
-                        now + period
-                    } else {
-                        deadline + period
-                    });
-                    true
-                } else {
-                    false
+            let Some(fps) = fps else {
+                self.visual_wakeup.notified().await;
+                deadline = Instant::now();
+                continue;
+            };
+            let period = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+            tokio::select! {
+                _ = self.visual_wakeup.notified() => {
+                    deadline = deadline.min(Instant::now() + period);
+                    continue;
                 }
-            } else {
-                false
+                _ = Self::wait_for_visual_tick(deadline) => {}
             }
-        };
-        if due {
-            if let (Ok(media), Some(room)) = (self.visual_media_id(), self.snapshot().room) {
-                self.emit(Event::VisualTick {
-                    room: room.id,
-                    media,
-                });
+            // Skip overdue ticks instead of trying to catch up with a burst.
+            let now = Instant::now();
+            deadline += period;
+            if deadline <= now {
+                deadline = now + period;
+            }
+            if let (Ok(media), Some(room)) = (self.visual_media_id(), self.room_id()) {
+                self.emit(Event::VisualTick { room, media });
             }
         }
+    }
+    async fn wait_for_visual_tick(deadline: Instant) {
+        // Tokio's timer can round waits up to the next ~16 ms on Windows.
+        // Rust's sleep uses the high-resolution waitable timer there. Keep
+        // it off async workers and never schedule a wait for idle rooms.
+        #[cfg(windows)]
+        if deadline > Instant::now() {
+            let _ = tokio::task::spawn_blocking(move || {
+                std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            })
+            .await;
+        }
+        #[cfg(not(windows))]
+        tokio::time::sleep_until(deadline.into()).await;
     }
     pub(super) fn visual_media_id(&self) -> Result<Uuid> {
         ensure!(
@@ -244,12 +310,16 @@ impl ChatNode {
             profile,
             parent: None,
         };
-        self.visual
-            .lock()
-            .unwrap()
-            .local
-            .insert(kind, control.clone());
+        let first = {
+            let mut visual = self.visual.lock().unwrap();
+            visual.viewers.retain(|(_, k), _| *k != kind);
+            visual.local.insert(kind, control.clone()).is_none()
+        };
+        self.visual_wakeup.notify_one();
         self.broadcast_visual(control.clone());
+        if first && kind == VisualKind::Screen {
+            self.notify_call(CallCue::Screen);
+        }
         Ok(control)
     }
     pub fn stop_visual(&self, control: VisualControl) {
@@ -268,6 +338,7 @@ impl ChatNode {
             }
         };
         if removed {
+            self.visual_wakeup.notify_one();
             if control.kind == VisualKind::Screen {
                 self.stop_system_audio(&control);
             }
@@ -313,6 +384,7 @@ impl ChatNode {
                 watched,
             )
         };
+        self.visual_wakeup.notify_one();
         for (peer, control) in watched {
             let _ = self.send_peer(
                 &peer,
@@ -361,98 +433,135 @@ impl ChatNode {
         key: bool,
         bytes: Vec<u8>,
     ) -> Result<usize> {
-        let Ok(_slot) = self.visual_sending.try_acquire() else {
-            return Ok(0);
-        };
+        Ok(self
+            .send_visual_variants(control, sequence, timestamp, key, bytes, None)
+            .await?
+            .sent)
+    }
+    pub(crate) async fn send_visual_variants(
+        &self,
+        control: VisualControl,
+        sequence: u64,
+        timestamp: u64,
+        key: bool,
+        bytes: Vec<u8>,
+        low: Option<Vec<u8>>,
+    ) -> Result<VisualSendStats> {
         ensure!(
             self.visual_media_id()? == control.media,
             "This call has ended"
         );
-        ensure!(
-            self.visual
-                .lock()
-                .unwrap()
-                .local
-                .get(&control.kind)
-                .is_some_and(|c| c.session == control.session
-                    && c.media == control.media
-                    && c.profile == control.profile),
-            "Capture has stopped"
-        );
         crate::visual::validate_packet(&control, &bytes, key)?;
-        if sequence % u64::from(control.profile.fps) == 0 {
-            self.broadcast_visual(control.clone());
+        if let Some(low) = &low {
+            ensure!(
+                control.kind == VisualKind::Screen && control.profile.codec == VisualCodec::Vp8,
+                "Secondary variant requires VP8 screen sharing"
+            );
+            crate::visual::validate_packet(&control, low, key)?;
         }
+        let viewers = {
+            let visual = self.visual.lock().unwrap();
+            ensure!(
+                visual
+                    .local
+                    .get(&control.kind)
+                    .is_some_and(|c| c.session == control.session
+                        && c.media == control.media
+                        && c.profile == control.profile
+                        && c.parent == control.parent
+                        && c.connection == control.connection
+                        && control.active),
+                "Capture has stopped"
+            );
+            let sound = control.kind == VisualKind::SystemAudio;
+            let watched = if sound {
+                VisualKind::Screen
+            } else {
+                control.kind
+            };
+            let session = control.parent.unwrap_or(control.session);
+            visual
+                .viewers
+                .iter()
+                .filter(|((_, kind), v)| *kind == watched && v.session == session)
+                .map(|((peer, _), v)| {
+                    (
+                        peer.clone(),
+                        if sound {
+                            v.sound.clone()
+                        } else {
+                            v.video.clone()
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
         ensure!(
             self.room_permissions(&self.id()).calls,
             "Your role cannot share media"
         );
-        let viewers = self.visual.lock().unwrap().viewers.clone();
+        if sequence % u64::from(control.profile.fps) == 0 {
+            self.broadcast_visual(control.clone());
+        }
+        let mut stats = VisualSendStats::default();
+        if viewers.is_empty() {
+            return Ok(stats);
+        }
         let (room, peers) = {
             let room = self.room.lock().unwrap();
             let r = room.as_ref().context("Room closed")?;
-            (
-                r.id,
-                r.peers
-                    .values()
-                    .filter(|p| {
-                        let (kind, session) = if control.kind == VisualKind::SystemAudio {
-                            (VisualKind::Screen, control.parent)
-                        } else {
-                            (control.kind, Some(control.session))
-                        };
-                        p.visual_revision >= 3
-                            && Self::peer_media_scope(p, control.media, r.capacity == 2)
-                            && viewers
-                                .get(&(p.member.address.id.to_string(), kind))
-                                .copied()
-                                == session
-                    })
-                    .map(|p| (p.member.address.id.to_string(), p.conn.clone()))
-                    .collect::<Vec<_>>(),
-            )
+            let peers = viewers
+                .into_iter()
+                .filter_map(|(id, lane)| {
+                    let p = r.peers.get(&id)?;
+                    (p.visual_revision >= 3
+                        && Self::peer_media_scope(p, control.media, r.capacity == 2))
+                    .then(|| (id, p.conn.clone(), lane))
+                })
+                .collect::<Vec<_>>();
+            (r.id, peers)
         };
-        let header = Arc::new(VisualHeader {
+        let mut header = VisualHeader {
             room,
             control,
             sequence,
             length: bytes.len(),
             timestamp,
             key,
-        });
-        let bytes = Arc::new(bytes);
-        let mut writes = tokio::task::JoinSet::new();
-        for (peer, conn) in peers {
-            if !self.media_peer_allowed(&peer, header.control.media) {
-                continue;
-            }
-            let header = header.clone();
-            let bytes = bytes.clone();
-            writes.spawn(async move {
-                timeout(Duration::from_millis(250), async {
-                    let mut stream = conn.open_uni().await?;
-                    let _ =
-                        stream.set_priority(if header.control.kind == VisualKind::SystemAudio {
-                            1
-                        } else {
-                            -10
-                        });
-                    write_frame(&mut stream, &*header).await?;
-                    stream.write_all(&bytes).await?;
-                    stream.finish()?;
-                    Ok::<_, anyhow::Error>(())
-                })
-                .await
-                .is_ok_and(|r| r.is_ok())
-            });
+        };
+        let primary = chunks(&header, bytes)?;
+        let secondary = if let Some(low) = low {
+            header.length = low.len();
+            let pair = chunks(&header, low)?;
+            header.length = primary[1].len();
+            Some(pair)
+        } else {
+            None
+        };
+        let routes = peers
+            .into_iter()
+            .filter(|(peer, _, _)| self.media_peer_allowed(peer, header.control.media))
+            .map(|(_, conn, lane)| {
+                let hint = lane.sample(&conn, &mut stats);
+                (conn, lane, hint)
+            })
+            .collect::<Vec<_>>();
+        // Even when every route has a recent lower-rate hint, keep the best
+        // viewer(s) on the primary. Equal links only need one encoder.
+        let best_hint = routes
+            .iter()
+            .try_fold(0, |best, (_, _, hint)| hint.map(|rate| best.max(rate)));
+        for (conn, lane, hint) in routes {
+            lane.submit(
+                conn,
+                &header,
+                &primary,
+                secondary.as_ref(),
+                hint.filter(|rate| best_hint.is_none_or(|best| *rate < best - best / 4)),
+                &mut stats,
+            );
         }
-        let mut sent = 0;
-        while let Some(result) = writes.join_next().await {
-            if matches!(result, Ok(true)) {
-                sent += 1
-            }
-        }
-        Ok(sent)
+        Ok(stats)
     }
     pub(super) fn receive_visual_control(
         &self,
@@ -529,7 +638,12 @@ impl ChatNode {
             }
             drop(visual);
             if control.kind != VisualKind::SystemAudio && changed {
-                if first && self.settings().message_sound {
+                if first && control.kind == VisualKind::Screen {
+                    self.notify_call(CallCue::Screen);
+                } else if first
+                    && control.kind == VisualKind::Camera
+                    && self.settings().message_sound
+                {
                     if let Some(audio) = self.audio.lock().unwrap().as_ref() {
                         audio.play_ping(self.settings().sound_volume);
                     }
@@ -595,12 +709,55 @@ impl ChatNode {
         }
         Ok(())
     }
+    // Independent QUIC streams can finish in a different order. A small delta
+    // must not advance the replay cursor past a larger key still arriving.
+    // Reserve at most two of this peer's four read slots for reordering.
+    async fn wait_for_predecessor(
+        &self,
+        peer: &str,
+        header: &VisualHeader,
+        reorder: &Semaphore,
+    ) -> Result<()> {
+        let slot = (peer.to_owned(), header.control.kind);
+        let limit = tokio::time::Instant::now() + Duration::from_millis(65);
+        let mut permit = None;
+        loop {
+            let progress = {
+                let visual = self.visual.lock().unwrap();
+                let (_, last) = visual
+                    .remote
+                    .get(&slot)
+                    .filter(|(control, _)| {
+                        control.session == header.control.session && visual.watching.contains(&slot)
+                    })
+                    .context("Capture stopped")?;
+                if let Some((previous, _)) = last {
+                    ensure!(header.sequence > *previous, "Stale visual packet");
+                    if header.sequence - *previous == 1 {
+                        return Ok(());
+                    }
+                }
+                visual.progress.clone().notified_owned()
+            };
+            if permit.is_none() {
+                permit = reorder.try_acquire().ok();
+            }
+            if permit.is_none() || tokio::time::timeout_at(limit, progress).await.is_err() {
+                if self.media_peer_allowed(peer, header.control.media) {
+                    let _ = self.request_visual_keyframe(peer, header.control.clone());
+                }
+                anyhow::bail!("Missing VP8 predecessor");
+            }
+        }
+    }
+
     pub(super) async fn receive_visual_frame(
         &self,
         room: Uuid,
         peer: &str,
         stable_id: usize,
         mut stream: RecvStream,
+        reorder: &Semaphore,
     ) -> Result<()> {
         ensure!(
             self.room_permissions(peer).calls && self.room_permissions(&self.id()).calls,
@@ -671,8 +828,26 @@ impl ChatNode {
             "Media permission was revoked"
         );
         let mut bytes = vec![0; header.length];
-        timeout(Duration::from_millis(500), stream.read_exact(&mut bytes)).await??;
+        timeout(Duration::from_millis(500), async {
+            stream.read_exact(&mut bytes).await?;
+            ensure!(
+                stream.read(&mut [0]).await?.is_none(),
+                "Trailing visual packet data"
+            );
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
         crate::visual::validate_packet(&header.control, &bytes, header.key)?;
+        let vp8 = header.control.profile.codec == VisualCodec::Vp8;
+        if vp8 && !header.key {
+            self.wait_for_predecessor(peer, &header, reorder).await?;
+        }
+        // Encode outside the lock shared with voice/watch control and other streams.
+        let encoded = if header.control.kind == VisualKind::SystemAudio {
+            String::new()
+        } else {
+            STANDARD.encode(&bytes)
+        };
         ensure!(
             self.visual_media_id()? == header.control.media,
             "Call ended"
@@ -718,7 +893,7 @@ impl ChatNode {
                 kind: header.control.kind,
                 session: header.control.session,
                 media: header.control.media,
-                data_url: format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)),
+                data_url: format!("data:image/jpeg;base64,{encoded}"),
             });
         } else {
             self.emit(Event::VisualPacket {
@@ -728,8 +903,11 @@ impl ChatNode {
                 sequence: header.sequence,
                 timestamp: header.timestamp,
                 key: header.key,
-                data: STANDARD.encode(bytes),
+                data: encoded,
             });
+            if vp8 {
+                visual.progress.notify_waiters();
+            }
         }
         Ok(())
     }
@@ -891,7 +1069,7 @@ mod tests {
                 .unwrap()
                 .viewers
                 .get(&(bob.id(), VisualKind::Camera))
-                != Some(&vp8.session)
+                .is_none_or(|viewer| viewer.session != vp8.session)
             {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -923,6 +1101,18 @@ mod tests {
         .await
         .unwrap();
         // Sound requires a current screen parent and never becomes a UI media payload.
+        let tones = |node: &Arc<ChatNode>| {
+            node.audio
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .take_test_tones()
+        };
+        for node in [&alice, &bob] {
+            assert!(!tones(node).contains(&CallCue::Screen.samples()));
+            node.settings.lock().unwrap().message_sound = false;
+        }
         let screen = alice.start_visual(VisualKind::Screen).await.unwrap();
         timeout(Duration::from_secs(5), async {
             while !bob
@@ -937,6 +1127,22 @@ mod tests {
         })
         .await
         .unwrap();
+        timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(events.recv().await.unwrap(), Event::VisualAvailable { control, .. } if control.session == screen.session) {
+                    break;
+                }
+            }
+        }).await.unwrap();
+        // A repeated announcement must not play another cue.
+        let room = bob.snapshot().room.unwrap().id;
+        bob.receive_visual_control(room, &alice.id(), screen.clone())
+            .unwrap();
+        for node in [&alice, &bob] {
+            assert_eq!(tones(node), vec![CallCue::Screen.samples()]);
+        }
+        assert!(alice.screen_audience(screen.session).unwrap().1.is_empty());
+        assert!(bob.screen_audience(screen.session).is_err());
         bob.watch_visual(&alice.id(), screen.clone(), true, 0.25)
             .unwrap();
         timeout(Duration::from_secs(5), async {
@@ -952,6 +1158,11 @@ mod tests {
         })
         .await
         .unwrap();
+        assert_eq!(
+            alice.screen_audience(screen.session).unwrap().1,
+            vec![bob.id()]
+        );
+        assert!(alice.screen_audience(Uuid::new_v4()).is_err());
         let sound = VisualControl {
             connection: None,
             profile: VisualProfile {
@@ -973,6 +1184,9 @@ mod tests {
             .local
             .insert(VisualKind::SystemAudio, sound.clone());
         alice.broadcast_visual(sound.clone());
+        let (_, viewers, audio) = alice.screen_audience(screen.session).unwrap();
+        assert!(audio);
+        assert_eq!(viewers, vec![bob.id()]);
         timeout(Duration::from_secs(5), async {
             while !bob
                 .visual
@@ -1016,6 +1230,7 @@ mod tests {
                 .unwrap(),
             0
         );
+        assert!(alice.screen_audience(screen.session).unwrap().1.is_empty());
         alice.stop_visual(screen);
         assert!(
             alice

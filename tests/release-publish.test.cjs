@@ -70,17 +70,48 @@ test('recovery preparation reads the original tag version rather than the automa
  const result=spawnSync(process.execPath,[path.resolve(__dirname,'../scripts/release/prepare.cjs'),f.input,f.output,TAG],{encoding:'utf8',env:{...process.env,RELEASE_SOURCE_DIR:source}});
  assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(fs.readFileSync(f.planFile)).version,VERSION);
 });
-test('recovery accepts only the original completed desktop run with three successful builders',()=>{
+function recoveryFixture(version){
  const run={repository:{full_name:'example/ochat'},head_sha:COMMIT,status:'completed',event:'push',path:'.github/workflows/build.yml'};
  const jobs=[{name:'desktop (windows-latest, nsis, windows)',conclusion:'success'},{name:'desktop (ubuntu-24.04, linux)',conclusion:'success'},{name:'macOS (Apple Silicon) / macos',conclusion:'success'},{name:'Publish GitHub release',conclusion:'failure'}];
- assert.equal(verifyBuildRun(run,jobs,{repository:'example/ochat',commit:COMMIT}),true);
+ const tests=[{name:'Linux tests',conclusion:'success'},{name:'Windows desktop tests',conclusion:'success'}];
+ return {run,jobs,tests,context:{repository:'example/ochat',commit:COMMIT,version}};
+}
+test('recovery accepts the original three successful builders for legacy release sources',()=>{
+ for(const version of ['0.0.1','0.0.7']){
+  const {run,jobs,context}=recoveryFixture(version);
+  assert.equal(verifyBuildRun(run,jobs,context),true);
+ }
+});
+test('recovery requires the Linux and Windows test jobs from 0.0.8 onwards',()=>{
+ for(const version of ['0.0.8-rc.1','0.0.8','0.0.10','0.1.0','1.0.0']){
+  const {run,jobs,tests,context}=recoveryFixture(version);
+  assert.throws(()=>verifyBuildRun(run,jobs,context),/Linux tests/);
+  assert.equal(verifyBuildRun({...run,event:'workflow_dispatch'},[...jobs,...tests],context),true);
+  for(const test of tests){
+   const others=[...jobs,...tests.filter(job=>job!==test)];
+   const reject=(...matches)=>assert.throws(()=>verifyBuildRun(run,[...others,...matches],context),new RegExp(test.name));
+   reject();
+   reject(test,test);
+   for(const conclusion of ['failure','cancelled','skipped','timed_out',null]){
+    reject({...test,conclusion});
+   }
+  }
+ }
+});
+test('missing or malformed source versions cannot enable legacy release recovery',()=>{
+ for(const version of [undefined,null,'','v0.0.7','0.0.07']){
+  const {run,jobs,context}=recoveryFixture(version);
+  assert.throws(()=>verifyBuildRun(run,jobs,context),/version/);
+ }
 });
 test('recovery rejects foreign, incomplete or pull-request artifacts and failed platform checks',()=>{
- const run={repository:{full_name:'example/ochat'},head_sha:COMMIT,status:'completed',event:'push',path:'.github/workflows/build.yml'};
- const jobs=[{name:'windows-latest',conclusion:'success'},{name:'ubuntu-24.04',conclusion:'success'},{name:'Apple Silicon',conclusion:'success'}],context={repository:'example/ochat',commit:COMMIT};
- for(const change of [{head_sha:'b'.repeat(40)},{repository:{full_name:'foreign/repo'}},{status:'in_progress'},{event:'pull_request'},{path:'.github/workflows/untrusted.yml'}])assert.throws(()=>verifyBuildRun({...run,...change},jobs,context));
- assert.throws(()=>verifyBuildRun(run,jobs.map((j,i)=>i===1?{...j,conclusion:'failure'}:j),context));
- assert.throws(()=>verifyBuildRun(run,[...jobs,{name:'Security audit',conclusion:'failure'}],context));
+ for(const version of ['0.0.7','0.0.8']){
+  const {run,jobs,tests,context}=recoveryFixture(version);
+  if(version==='0.0.8')jobs.push(...tests);
+  for(const change of [{head_sha:'b'.repeat(40)},{repository:{full_name:'foreign/repo'}},{status:'in_progress'},{event:'pull_request'},{path:'.github/workflows/untrusted.yml'}])assert.throws(()=>verifyBuildRun({...run,...change},jobs,context));
+  assert.throws(()=>verifyBuildRun(run,jobs.map((j,i)=>i===1?{...j,conclusion:'failure'}:j),context));
+  assert.throws(()=>verifyBuildRun(run,[...jobs,{name:'Security audit',conclusion:'failure'}],context));
+ }
 });
 test('preparation rejects a wrong tag, missing platform and damaged artifact before staging',t=>{
  for(const failure of ['tag','missing','hash']){

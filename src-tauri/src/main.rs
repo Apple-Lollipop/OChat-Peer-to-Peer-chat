@@ -40,11 +40,15 @@ use library_commands::*;
 use photo_commands::*;
 mod linux_screen;
 use linux_screen::*;
+mod screen_sources;
+use screen_sources::*;
 mod voice_message_commands;
 use voice_message_commands::*;
 mod chat_media_commands;
+mod share_toolbar;
 mod shortcut_keys;
 mod shortcuts;
+mod spellcheck;
 mod viewer;
 use chat_media_commands::*;
 use media_commands::*;
@@ -80,8 +84,10 @@ struct Effects {
     discord_gate: ochat_core::discord_webhook::Gate,
     discord_cancel: SyncMutex<tokio_util::sync::CancellationToken>,
     linux_screen: SyncMutex<Option<linux_screen::Capture>>,
+    screen_sources: screen_sources::Screens,
     capture_permissions: capture_permissions::CapturePermissions,
     viewer: viewer::Viewer,
+    toolbar: share_toolbar::Toolbar,
     preview_epoch: AtomicU64,
     image_epoch: AtomicU64,
     desktop_gate: SyncMutex<MessageSoundGate>,
@@ -89,6 +95,7 @@ struct Effects {
     ring: SyncMutex<Option<(Uuid, Uuid, Arc<AtomicBool>)>>,
     last_ping: SyncMutex<MessageSoundGate>,
     ping: SyncMutex<Option<Arc<AtomicBool>>>,
+    cue_preview: SyncMutex<Option<Arc<AtomicBool>>>,
     test: SyncMutex<Option<TestRun>>,
     recording: SyncMutex<Option<voice_message_commands::Recording>>,
     recording_epoch: AtomicU64,
@@ -107,6 +114,7 @@ impl Effects {
         }
     }
     fn stop_all(&self) {
+        self.screen_sources.clear();
         self.discord_cancel.lock().unwrap().cancel();
         if let Some(capture) = self.linux_screen.lock().unwrap().take() {
             capture.stop();
@@ -118,6 +126,9 @@ impl Effects {
         self.stop_ring();
         self.stop_test();
         if let Some(cancel) = self.ping.lock().unwrap().take() {
+            cancel.store(true, Ordering::Release);
+        }
+        if let Some(cancel) = self.cue_preview.lock().unwrap().take() {
             cancel.store(true, Ordering::Release);
         }
     }
@@ -327,8 +338,6 @@ fn output_sound(app: tauri::AppHandle, settings: Settings, cancel: Arc<AtomicBoo
 }
 #[derive(Default)]
 struct DesktopState {
-    tray_available: AtomicBool,
-    close_behavior: SyncMutex<String>,
     shortcut_transition: SyncMutex<()>,
     held_shortcuts: SyncMutex<std::collections::HashSet<u32>>,
     shortcuts: SyncMutex<Vec<(tauri_plugin_global_shortcut::Shortcut, bool)>>,
@@ -380,26 +389,37 @@ async fn attach(
     recovery_key: Option<String>,
 ) -> Reply<AccountReply> {
     let vault = Arc::new(vault);
-    let mut current = state.session.lock().await;
-    if current.is_some() {
+    // The caller holds account_guard for the whole transition. Never block
+    // session readers behind a cold vault scan or a native window operation.
+    if state.session.lock().await.is_some() {
         return Err("Lock the current account first".into());
     }
     let node = ChatNode::start_with_vault(vault.clone())
         .await
         .map_err(|e| format!("{e:#}"))?;
+    if recovery_key.is_none() {
+        unlock_progress(&app, "desktop");
+    }
     native_theme(&app, &node.settings().theme)?;
     let shortcut_error = shortcuts::install(&app, &node.settings()).err();
     let mut events = node.subscribe();
     let effects = state.effects.clone();
     let bridge_node = node.clone();
     let bridge_vault = vault.clone();
-    *state.close_behavior.lock().unwrap() = node.settings().workspace.close_behavior.clone();
     let bridge = tauri::async_runtime::spawn(async move {
         loop {
             match events.recv().await {
                 Ok(event) => {
-                    desktop::record(&bridge_vault, &event);
-                    effects.event(&event, &bridge_node, &app);
+                    match &event {
+                        Event::VisualTick { .. } | Event::VisualKeyframe { .. } => {}
+                        Event::VisualFrame { .. } | Event::VisualPacket { .. } => {
+                            effects.viewer.route(&app, &event)
+                        }
+                        _ => {
+                            desktop::record(&bridge_vault, &event);
+                            effects.event(&event, &bridge_node, &app);
+                        }
+                    }
                     let _ = app.emit_to("main", "ochat", event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
@@ -417,7 +437,7 @@ async fn attach(
         recovery_key,
     };
     *state.effects.discord_cancel.lock().unwrap() = tokio_util::sync::CancellationToken::new();
-    *current = Some(Session {
+    *state.session.lock().await = Some(Session {
         node,
         vault,
         bridge,
@@ -447,6 +467,14 @@ async fn create_account(
             .map_err(|e| format!("{e:#}"))?;
     attach(app, &state, vault, Some(key)).await
 }
+fn unlock_progress(app: &tauri::AppHandle, stage: &'static str) {
+    // Coarse stages only. No account information is sent to other windows.
+    let _ = app.emit_to(
+        "main",
+        "ochat",
+        serde_json::json!({"type":"unlock_progress", "stage":stage}),
+    );
+}
 #[tauri::command]
 async fn unlock_account(
     app: tauri::AppHandle,
@@ -454,16 +482,22 @@ async fn unlock_account(
     password: String,
 ) -> Reply<AccountReply> {
     let _guard = state.account_guard.lock().await;
+    if state.session.lock().await.is_some() {
+        return Err("Lock the current account first".into());
+    }
     let dir = directory(&app)?;
+    let password = zeroize::Zeroizing::new(password);
     let vault = tauri::async_runtime::spawn_blocking(move || Vault::unlock(&dir, &password))
         .await
         .map_err(error)?
         .map_err(|e| format!("{e:#}"))?;
+    unlock_progress(&app, "profile");
     attach(app, &state, vault, None).await
 }
 #[tauri::command]
 async fn lock_account(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<()> {
     state.effects.viewer.close(&app);
+    state.effects.toolbar.close(&app, None);
     shortcuts::clear(&app);
     state.shortcuts_paused.store(false, Ordering::Release);
     let _guard = state.account_guard.lock().await;
@@ -500,7 +534,7 @@ async fn change_password(
     .map_err(error)
 }
 #[tauri::command]
-async fn export_backup(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<bool> {
+async fn export_backup(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<Option<u8>> {
     let vault = vault(&state).await?;
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
@@ -514,13 +548,13 @@ async fn export_backup(app: tauri::AppHandle, state: State<'_, DesktopState>) ->
     .map_err(error)?;
     if let Some(path) = path {
         let path = path.into_path().map_err(error)?;
-        tauri::async_runtime::spawn_blocking(move || vault.export(&path))
+        let version = tauri::async_runtime::spawn_blocking(move || vault.export_versioned(&path))
             .await
             .map_err(error)?
             .map_err(|e| format!("{e:#}"))?;
-        Ok(true)
+        Ok(Some(version))
     } else {
-        Ok(false)
+        Ok(None)
     }
 }
 #[tauri::command]
@@ -598,11 +632,12 @@ async fn room_participants(
 }
 #[tauri::command]
 async fn create_room(state: State<'_, DesktopState>, name: String, direct: bool) -> Reply<String> {
-    node(&state)
-        .await?
+    let hub = node(&state).await?;
+    let value = hub
         .create_room(&name, if direct { 2 } else { 0 })
         .await
-        .map_err(error)
+        .map_err(error)?;
+    ochat_core::invitations::Code::from_legacy(&value, Some(&hub.snapshot())).map_err(error)
 }
 #[tauri::command]
 async fn join_room(state: State<'_, DesktopState>, invitation: String) -> Reply<()> {
@@ -617,10 +652,16 @@ async fn reopen_room(state: State<'_, DesktopState>, id: Uuid) -> Reply<()> {
     node(&state).await?.reopen_room(id).await.map_err(error)
 }
 #[tauri::command]
-async fn leave_room(state: State<'_, DesktopState>) -> Reply<()> {
-    state.effects.stop_all();
-    node(&state).await?.set_typing(false).await.map_err(error)?;
-    node(&state).await?.leave().await;
+async fn leave_room(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<()> {
+    let account = node(&state).await?;
+    account.set_typing(false).await.map_err(error)?;
+    // Leaving an unrelated group must not close another room's screen capture.
+    let active = account.snapshot();
+    if active.voice || active.call.is_some() {
+        state.effects.stop_all();
+        state.effects.toolbar.close(&app, None);
+    }
+    account.leave().await;
     Ok(())
 }
 #[tauri::command]
@@ -641,7 +682,8 @@ async fn add_friend(state: State<'_, DesktopState>, peer: String) -> Reply<bool>
 }
 #[tauri::command]
 async fn contact_id(state: State<'_, DesktopState>) -> Reply<String> {
-    node(&state).await?.contact_id().await.map_err(error)
+    let value = node(&state).await?.contact_id().await.map_err(error)?;
+    ochat_core::invitations::Code::from_legacy(&value, None).map_err(error)
 }
 #[tauri::command]
 async fn send_friend_request(
@@ -675,18 +717,31 @@ async fn respond_friend(state: State<'_, DesktopState>, peer: String, accept: bo
 }
 #[tauri::command]
 async fn open_direct(state: State<'_, DesktopState>, peer: String) -> Reply<Uuid> {
-    node(&state).await?.open_direct(&peer).await.map_err(error)
+    node(&state)
+        .await?
+        .direct_for_display(&peer)
+        .await
+        .map_err(error)
 }
 #[tauri::command]
 async fn history(
     state: State<'_, DesktopState>,
     room: Uuid,
     channel: Option<Uuid>,
-) -> Reply<Vec<ochat_core::network_exports::HistoryEntry>> {
-    node(&state)
-        .await?
-        .history_in_channel(room, channel)
+    page: Option<ochat_core::conversations::HistoryPageRequest>,
+) -> Reply<serde_json::Value> {
+    let node = node(&state).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        match page {
+            Some(request) => {
+                serde_json::to_value(node.history_page(room, channel, request).map_err(error)?)
+            }
+            None => serde_json::to_value(node.history_in_channel(room, channel).map_err(error)?),
+        }
         .map_err(error)
+    })
+    .await
+    .map_err(error)?
 }
 #[tauri::command]
 async fn message_updates(
@@ -712,8 +767,14 @@ async fn update_message(
 async fn message_deliveries(
     state: State<'_, DesktopState>,
     room: Uuid,
+    ids: Option<Vec<Uuid>>,
 ) -> Reply<Vec<serde_json::Value>> {
-    node(&state).await?.deliveries(room).map_err(error)
+    let node = node(&state).await?;
+    match ids {
+        Some(ids) => node.deliveries_for(room, &ids),
+        None => node.deliveries(room),
+    }
+    .map_err(error)
 }
 #[tauri::command]
 async fn retry_message(state: State<'_, DesktopState>, room: Uuid, id: Uuid) -> Reply<usize> {
@@ -785,7 +846,10 @@ async fn message_by_id(
     room: Uuid,
     reference: ochat_core::conversations::MessageRef,
 ) -> Reply<Option<ochat_core::network_exports::HistoryEntry>> {
-    node(&state).await?.message(room, &reference).map_err(error)
+    node(&state)
+        .await?
+        .timeline_item(room, &reference)
+        .map_err(error)
 }
 #[tauri::command]
 async fn hold_to_talk(
@@ -846,6 +910,43 @@ fn chat_view(
     *state.effects.view.lock().unwrap() = (room, channel, reading);
 }
 #[tauri::command]
+async fn preview_call_sound(
+    state: State<'_, DesktopState>,
+    cue: audio::CallCue,
+    volume: f32,
+) -> Reply<()> {
+    let node = node(&state).await?;
+    if !(0.0..=1.0).contains(&volume) {
+        return Err("Invalid preview volume".into());
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(old) = state
+        .effects
+        .cue_preview
+        .lock()
+        .unwrap()
+        .replace(cancel.clone())
+    {
+        old.store(true, Ordering::Release);
+    }
+    // Use the live mixer in voice. Outside voice, open only the output device.
+    // Explicit previews bypass the saved switches, never the listening volume.
+    if volume == 0.0 || node.preview_call_sound(cue, volume) {
+        return Ok(());
+    }
+    let device = node.settings().audio;
+    let gain = device.output_volume * volume;
+    if gain == 0.0 {
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        audio::play_output(cue.samples(), device, gain, cancel, false)
+    })
+    .await
+    .map_err(error)?
+    .map_err(error)
+}
+#[tauri::command]
 fn test_notification(app: tauri::AppHandle) -> Reply<()> {
     app.notification().request_permission().map_err(error)?;
     app.notification()
@@ -901,7 +1002,31 @@ async fn set_typing(
 }
 #[tauri::command]
 async fn get_invitation(state: State<'_, DesktopState>) -> Reply<String> {
-    node(&state).await?.invitation().await.map_err(error)
+    let hub = node(&state).await?;
+    let snapshot = hub.snapshot();
+    let value = hub.invitation().await.map_err(error)?;
+    ochat_core::invitations::Code::from_legacy(&value, Some(&snapshot)).map_err(error)
+}
+#[tauri::command]
+async fn inspect_invitation(
+    state: State<'_, DesktopState>,
+    code: String,
+) -> Reply<ochat_core::invitations::Preview> {
+    node(&state).await?;
+    ochat_core::invitations::Code::parse(&code)
+        .map(|code| code.preview)
+        .map_err(|_| "Invalid or unsupported invitation".to_owned())
+}
+#[tauri::command]
+async fn copy_legacy_invitation(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+    code: String,
+) -> Reply<()> {
+    let value = ochat_core::invitations::Code::parse(&code)
+        .map_err(|_| "Invalid or unsupported invitation".to_owned())?;
+    node(&state).await?;
+    app.clipboard().write_text(&value.legacy).map_err(error)
 }
 #[tauri::command]
 fn copy_text(app: tauri::AppHandle, text: String) -> Reply<()> {
@@ -921,31 +1046,67 @@ async fn send_file(
     app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     reply_to: Option<ochat_core::conversations::MessageRef>,
+    locale: Option<String>,
 ) -> Reply<bool> {
-    let node = node(&state).await?;
-    let snapshot = node.snapshot();
-    let room = snapshot
+    let sender = node(&state).await?;
+    let snapshot = sender.snapshot();
+    let conversation = snapshot
         .room
-        .ok_or_else(|| "Choose a conversation first".to_string())?
-        .id;
+        .ok_or_else(|| "Choose a conversation first".to_string())?;
+    let room = conversation.id;
     let channel = snapshot.text_channel;
-    let path = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
-            .file()
-            .set_title("Offer a file to this room")
-            .blocking_pick_file()
+    let destination = match snapshot.channels.iter().find(|c| Some(c.id) == channel) {
+        Some(c) => format!("{} / #{}", conversation.name, c.name),
+        None => conversation.name,
+    };
+    let path = tauri::async_runtime::spawn_blocking(move || -> Reply<Option<PathBuf>> {
+        let french = locale.as_deref().is_some_and(|lang| lang.starts_with("fr"));
+        let title = if french {
+            "Envoyer un fichier"
+        } else {
+            "Send a file"
+        };
+        let Some(file) = app.dialog().file().set_title(title).blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(error)?;
+        let bytes = path.metadata().map_err(error)?.len();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (question, send, cancel) = if french {
+            (
+                format!("Envoyer à {destination} ?\n\n{name}\n{bytes} octets"),
+                "Envoyer",
+                "Annuler",
+            )
+        } else {
+            (
+                format!("Send to {destination}?\n\n{name}\n{bytes} bytes"),
+                "Send",
+                "Cancel",
+            )
+        };
+        let accepted = app
+            .dialog()
+            .message(question)
+            .title(title)
+            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
+                send.into(),
+                cancel.into(),
+            ))
+            .blocking_show();
+        Ok(accepted.then_some(path))
     })
     .await
-    .map_err(error)?;
+    .map_err(error)??;
     if let Some(path) = path {
-        return send_chat_path(
-            &node,
-            room,
-            channel,
-            path.into_path().map_err(error)?,
-            reply_to,
-        )
-        .await;
+        let current = node(&state).await?;
+        let view = current.snapshot();
+        if Arc::ptr_eq(&sender, &current)
+            && view.room.is_some_and(|r| r.id == room)
+            && view.text_channel == channel
+        {
+            return send_chat_path(&sender, room, channel, path, reply_to).await;
+        }
     }
     Ok(false)
 }
@@ -953,39 +1114,36 @@ async fn send_file(
 async fn receive_file(
     app: tauri::AppHandle,
     state: State<'_, DesktopState>,
+    room: Uuid,
     peer: String,
     id: Uuid,
 ) -> Reply<bool> {
-    let node = node(&state).await?;
+    let node = node(&state).await?.room_node(room).map_err(error)?;
     let offer = node.incoming_offer(&peer, id).map_err(error)?;
     let transfer_vault = vault(&state).await?;
-    let transfer_room = node
-        .snapshots()
-        .into_iter()
-        .find_map(|s| {
-            let room = s.room?;
-            node.room_node(room.id)
-                .ok()
-                .filter(|n| n.incoming_offer(&peer, id).is_ok())
-                .map(|_| room.id)
-        })
-        .ok_or("This offer is no longer available")?;
+    let name = offer.name.clone();
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
             .set_title("Save received file — choose a new file name")
-            .set_file_name(&offer.name)
+            .set_file_name(&name)
             .blocking_save_file()
     })
     .await
     .map_err(error)?;
     if let Some(path) = path {
+        if !Arc::ptr_eq(&transfer_vault, &vault(&state).await?)
+            || node.snapshot().room.is_none_or(|r| r.id != room)
+            || node.incoming_offer(&peer, id).map_err(error)? != offer
+        {
+            return Err("The original offer is no longer available".into());
+        }
         node.receive_file(&peer, id, path.clone().into_path().map_err(error)?)
             .await
             .map_err(|e| format!("{e:#}"))?;
         transfer_vault
             .put(
-                &format!("desktop_download/{transfer_room}/{id}"),
+                &format!("desktop_download/{room}/{id}/{peer}"),
                 &path.into_path().map_err(error)?,
             )
             .map_err(error)?;
@@ -995,8 +1153,18 @@ async fn receive_file(
     }
 }
 #[tauri::command]
-async fn reject_file(state: State<'_, DesktopState>, peer: String, id: Uuid) -> Reply<()> {
-    node(&state).await?.reject_file(&peer, id).map_err(error)
+async fn reject_file(
+    state: State<'_, DesktopState>,
+    room: Uuid,
+    peer: String,
+    id: Uuid,
+) -> Reply<()> {
+    node(&state)
+        .await?
+        .room_node(room)
+        .map_err(error)?
+        .reject_file(&peer, id)
+        .map_err(error)
 }
 #[tauri::command]
 async fn get_settings(state: State<'_, DesktopState>) -> Reply<Settings> {
@@ -1117,6 +1285,7 @@ async fn save_settings(
         saved.put("profile/settings", &settings).map_err(error)?;
         state.effects.stop_all();
         state.effects.viewer.close(&app);
+        state.effects.toolbar.close(&app, None);
         shortcuts::clear(&app);
         state.shortcuts_paused.store(false, Ordering::Release);
         let _ = app.notification().remove_all_active();
@@ -1135,7 +1304,6 @@ async fn save_settings(
         let _ = shortcuts::install(&app, &old);
         return Err(format!("{e:#}"));
     }
-    *state.close_behavior.lock().unwrap() = account.settings().workspace.close_behavior.clone();
     Ok(false)
 }
 fn native_theme(app: &tauri::AppHandle, theme: &str) -> Reply<()> {
@@ -1242,17 +1410,25 @@ async fn set_muted(state: State<'_, DesktopState>, muted: bool, room: Option<Uui
     node(&state).await?.set_muted_in(room, muted).map_err(error)
 }
 #[tauri::command]
-async fn call_peer(state: State<'_, DesktopState>) -> Reply<()> {
+async fn call_peer(
+    state: State<'_, DesktopState>,
+    room: Option<Uuid>,
+    muted: Option<bool>,
+) -> Reply<()> {
     state.effects.stop_test();
-    node(&state).await?.call_peer().await.map_err(error)
+    node(&state)
+        .await?
+        .call_with_mic(room, muted)
+        .await
+        .map_err(error)
 }
 #[tauri::command]
-async fn accept_call(state: State<'_, DesktopState>, id: Uuid) -> Reply<()> {
+async fn accept_call(state: State<'_, DesktopState>, id: Uuid, muted: Option<bool>) -> Reply<()> {
     state.effects.stop_test();
     state.effects.stop_ring();
     node(&state)
         .await?
-        .accept_call(id)
+        .accept_with_mic(id, muted)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -1442,9 +1618,8 @@ fn main() {
                 notify_discord_online,
                 check_for_updates,
                 app_version,
-                desktop_quit,
                 save_workspace,
-                desktop_hide,
+                spellcheck::spellcheck,
                 transfer_history,
                 chat_media_info,
                 chat_media_chunk,
@@ -1466,7 +1641,12 @@ fn main() {
                 media_library,
                 network_privacy_status,
                 save_media_library,
+                share_toolbar::screen_audience,
+                share_toolbar::end_share_toolbar,
+                share_toolbar::share_toolbar_status,
+                share_toolbar::share_toolbar_action,
                 record_recent_emoji,
+                favorite_unicode_emoji,
                 favorite_risibank,
                 favorite_chat_image,
                 saved_image,
@@ -1478,6 +1658,10 @@ fn main() {
                 begin_message_images,
                 save_profile_bio,
                 screen_capture_capabilities,
+                list_screen_sources,
+                open_screen_source,
+                read_screen_source,
+                confirm_linux_screen,
                 start_linux_screen,
                 stop_linux_screen,
                 acknowledge_screen_preview,
@@ -1490,6 +1674,7 @@ fn main() {
                 create_channel,
                 edit_channel,
                 prepare_capture,
+                release_capture_permission,
                 save_video_preferences,
                 system_audio_capabilities,
                 send_visual_packet,
@@ -1558,11 +1743,14 @@ fn main() {
                 taskbar::set_taskbar_unread,
                 chat_view,
                 test_notification,
+                preview_call_sound,
                 delete_room,
                 forget_room,
                 send_text,
                 set_typing,
                 get_invitation,
+                inspect_invitation,
+                copy_legacy_invitation,
                 copy_text,
                 send_file,
                 receive_file,
@@ -1611,7 +1799,12 @@ fn main() {
         }
         if matches!(&event,tauri::RunEvent::WindowEvent{label,event:tauri::WindowEvent::Destroyed,..} if label=="visual-viewer") {app.state::<DesktopState>().effects.viewer.destroyed();}
         if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
-            if label == "main" { desktop::close(app, api); }
+            if label == "main" {
+                // A hidden share toolbar or a detached viewer keeps the event loop
+                // alive after the last visible window closes. Quit the whole app.
+                api.prevent_close();
+                app.exit(0);
+            }
         }
         if matches!(
             &event,
@@ -1633,9 +1826,12 @@ fn main() {
             tauri::async_runtime::block_on(async {
                 let state = app.state::<DesktopState>();
                 state.effects.stop_all();
-                if let Some(session) = state.session.lock().await.take() {
+                let session = state.session.lock().await.take();
+                if let Some(session) = session {
                     session.bridge.abort();
-                    session.node.close().await;
+                    // Signalling a disconnected peer must not hold the profile
+                    // open forever. Local effects have already been stopped.
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(4), session.node.close()).await;
                 }
             });
         }

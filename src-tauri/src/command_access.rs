@@ -4,6 +4,7 @@ pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
     super::capture_permissions::trusted_url(url)
         && match label {
             "main" => true,
+            "share-toolbar" => matches!(command, "share_toolbar_status" | "share_toolbar_action"),
             "visual-viewer" => {
                 matches!(command, "visual_viewer_status" | "request_visual_keyframe")
             }
@@ -43,6 +44,11 @@ mod tests {
             count += 1;
             assert!(allowed("main", &local, name));
             assert_eq!(
+                allowed("share-toolbar", &local, name),
+                matches!(name, "share_toolbar_status" | "share_toolbar_action")
+            );
+            assert!(!allowed("share-toolbar", &remote, name));
+            assert_eq!(
                 allowed("visual-viewer", &local, name),
                 matches!(name, "visual_viewer_status" | "request_visual_keyframe"),
                 "{name}"
@@ -51,7 +57,8 @@ mod tests {
             assert!(!allowed("main", &remote, name));
             assert!(!allowed("unrecognized-window", &local, name));
         }
-        assert_eq!(count, 161);
+        assert_eq!(count, 173);
+        assert!(!allowed("visual-viewer", &local, "preview_call_sound"));
         assert!(!allowed(
             "visual-viewer",
             &local,

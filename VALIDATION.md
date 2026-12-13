@@ -1,8 +1,10 @@
 # Ochat Studio validation
 
-## Current release: 0.11.2
+## Local validation of 0.0.8
 
-See [the current validation and delivery report](releases/reports/VALIDATION-0.11.2.md). This Windows EXE-only update covers native Twemoji fields, bio editing, floating room profiles and observed connection routes. Historical results below apply to their named versions, not automatically to 0.11.2. The earlier [0.11.1 report](releases/reports/VALIDATION-0.11.1.md) and [0.11 report](releases/reports/VALIDATION-0.11.md) remain available.
+See the [0.0.8 validation report in French](docs/VALIDATION-0.0.8.fr.md) for Windows results, benchmarks and checks still required before publication. Release numbering restarted at 0.0.1. Results below belong to the older numbering scheme.
+
+## Historical checks
 
 Checks performed on Windows x64 on October 24, 2026. This report distinguishes automated coverage from real-device verification. No independent security audit was performed.
 

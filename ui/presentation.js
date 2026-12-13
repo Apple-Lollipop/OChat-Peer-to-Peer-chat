@@ -39,7 +39,18 @@
           const label = button.textContent.trim();
           button.setAttribute('aria-label', label);
           const count = label.match(/\((\d+)\)/)?.[1];
-          if (count) button.dataset.count = Number(count)>99 ? '99+' : count; else delete button.dataset.count;
+          if (count) {
+            button.dataset.count = Number(count)>99 ? '99+' : count;
+            if(!button.querySelector('.nav-label')) {
+              const text = document.createElement('span');
+              text.className = 'nav-label';
+              text.textContent = label.replace(/\s*\(\d+\)$/,'');
+              const number = document.createElement('span');
+              number.className = 'visually-hidden';
+              number.textContent = ' ('+count+')';
+              button.replaceChildren(text, number);
+            }
+          } else delete button.dataset.count;
         };
         update();
         new MutationObserver(update).observe(button, { childList:true, characterData:true, subtree:true });

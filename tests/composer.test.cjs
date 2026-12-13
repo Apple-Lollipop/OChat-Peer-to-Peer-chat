@@ -16,7 +16,7 @@ test('macOS capture denial identifies the relevant privacy setting without retry
  }
  assert.equal(captures,2);assert.equal(a.calls.some(([command])=>command==='start_visual'),false);
 });
-const source = fs.readFileSync('ui/friend-recency.js','utf8')+'\n'+fs.readFileSync('ui/audio-waveform.js','utf8')+'\n'+fs.readFileSync('ui/chat-media.js','utf8')+'\n'+fs.readFileSync('ui/vendor/twemoji/twemoji.min.js','utf8')+'\n'+fs.readFileSync('ui/emoji-renderer.js','utf8')+'\n'+fs.readFileSync('ui/profiles.js','utf8')+'\n'+fs.readFileSync('ui/community.js','utf8')+'\n'+fs.readFileSync('ui/discord.js','utf8')+'\n'+fs.readFileSync('ui/presentation.js','utf8')+'\n'+fs.readFileSync('ui/video-renderer.js','utf8')+'\n'+fs.readFileSync('ui/media.js','utf8')+'\n'+fs.readFileSync('ui/features.js','utf8')+'\n'+fs.readFileSync('ui/meme-picker.js','utf8')+'\n'+fs.readFileSync('ui/personalization.js','utf8')+'\n'+fs.readFileSync('ui/passwords.js','utf8')+'\n'+fs.readFileSync('ui/timeline-scroll.js','utf8')+'\n'+fs.readFileSync('ui/photo-crop.js','utf8')+'\n'+fs.readFileSync('ui/emoji-popover.js','utf8')+'\n'+fs.readFileSync('ui/rich-text.js','utf8')+'\n'+fs.readFileSync('ui/message-media.js','utf8')+'\n'+fs.readFileSync('ui/app.js','utf8')+'\n'+fs.readFileSync('ui/organization.js','utf8')+'\n'+fs.readFileSync('ui/presence.js','utf8')+'\n'+fs.readFileSync('ui/account-menu.js','utf8')+'\n'+fs.readFileSync('ui/workspace.js','utf8')+'\n'+fs.readFileSync('ui/native-controls.js','utf8')+'\n'+fs.readFileSync('ui/conversation-create.js','utf8');
+const source = fs.readFileSync('ui/friend-recency.js','utf8')+'\n'+fs.readFileSync('ui/audio-waveform.js','utf8')+'\n'+fs.readFileSync('ui/chat-media.js','utf8')+'\n'+fs.readFileSync('ui/vendor/twemoji/twemoji.min.js','utf8')+'\n'+fs.readFileSync('ui/emoji-renderer.js','utf8')+'\n'+fs.readFileSync('ui/profiles.js','utf8')+'\n'+fs.readFileSync('ui/community.js','utf8')+'\n'+fs.readFileSync('ui/discord.js','utf8')+'\n'+fs.readFileSync('ui/presentation.js','utf8')+'\n'+fs.readFileSync('ui/video-renderer.js','utf8')+'\n'+fs.readFileSync('ui/media.js','utf8')+'\n'+fs.readFileSync('ui/features.js','utf8')+'\n'+fs.readFileSync('ui/meme-picker.js','utf8')+'\n'+fs.readFileSync('ui/personalization.js','utf8')+'\n'+fs.readFileSync('ui/passwords.js','utf8')+'\n'+fs.readFileSync('ui/timeline-scroll.js','utf8')+'\n'+fs.readFileSync('ui/photo-crop.js','utf8')+'\n'+fs.readFileSync('ui/emoji-popover.js','utf8')+'\n'+fs.readFileSync('ui/rich-text.js','utf8')+'\n'+fs.readFileSync('ui/message-media.js','utf8')+'\n'+fs.readFileSync('ui/app.js','utf8')+'\n'+fs.readFileSync('ui/organization.js','utf8')+'\n'+fs.readFileSync('ui/presence.js','utf8')+'\n'+fs.readFileSync('ui/account-menu.js','utf8')+'\n'+fs.readFileSync('ui/workspace.js','utf8')+'\n'+fs.readFileSync('ui/native-controls.js','utf8')+'\n'+fs.readFileSync('ui/conversation-create.js','utf8')+'\n'+fs.readFileSync('ui/call-preview.js','utf8');
 const html = fs.readFileSync('ui/index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,'');
 const settings = {theme:'system',audio:{input_device:null,output_device:null,input_volume:1,output_volume:1,noise_suppression:true,echo_cancellation:true,automatic_gain:true},message_sound:true,ringtone:true,sound_volume:0.35,relay_enabled:false};
 const base = {id:'self',name:'Test',room:null,peers:[],voice:false,muted:false,relay_enabled:false,call:null};
@@ -208,7 +208,7 @@ test('Friends separates contacts from requests without losing actions or search'
  a.get('friends-button').click();await flush();assert.equal(a.get('friends-all-count').textContent,'1');assert.equal(a.get('friends-requests-count').textContent,'2');assert.equal(a.get('accepted-friend-list').parentElement.hidden,false);assert.equal(a.get('received-friend-list').parentElement.hidden,true);assert.ok(a.get('accepted-friend-list').querySelector('.friend-more .danger'));
  a.window.document.querySelector('[data-friends-filter="requests"]').click();assert.equal(a.get('received-friend-list').parentElement.hidden,false);assert.equal(a.get('sent-friend-list').parentElement.hidden,false);assert.equal(a.get('accepted-friend-list').parentElement.hidden,true);a.get('friends-search').value='incoming';a.get('friends-search').dispatchEvent(new a.window.Event('input'));assert.equal(a.get('sent-friend-list').parentElement.hidden,true);const accept=[...a.get('received-friend-list').querySelectorAll('button')].find(b=>b.textContent==='Accept');accept.click();await flush();assert.ok(a.calls.some(([c,args])=>c==='respond_friend'&&args.peer==='incoming'&&args.accept));
 });
-async function setup(t,nativeWindow,captureCapabilities={native:false}) {
+async function setup(t,nativeWindow,captureCapabilities={native:false},withTransfers=false) {
   const {Window} = await import('happy-dom');
   let window = new Window({url:'http://tauri.localhost',settings:{enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});
   let app,fixture;
@@ -227,7 +227,8 @@ async function setup(t,nativeWindow,captureCapabilities={native:false}) {
   window.document.write(html);
   window.__TAURI__ = {event:{listen:async()=>()=>{}},core:{invoke:async(command,args)=>{calls.push([command,args]);if(command==='account_status')return false;if(command==='media_library')return {recent:[],favorites:[]};if(command==='record_recent_emoji')return {recent:[args.value],favorites:[]};if(command==='screen_capture_capabilities')return captureCapabilities;if(command==='read_clipboard_image')return null;if(['message_updates','message_deliveries','activity_items','history','room_emojis','list_rooms','audio_devices','room_participants','room_snapshots','personal_emojis'].includes(command))return [];if(command==='select_room')return connected;if(command==='get_conversation_layout')return {order:[],pinned:[]};if(command==='save_conversation_layout')return args.layout;if(command==='get_settings')return settings;if(command==='emoji_asset')return null;return 1;}}};
   if(nativeWindow)window.__TAURI__.window={getCurrentWindow:()=>nativeWindow};
-  app = window.eval(source + '\n;({completeAccount,openEmojis,render,applyTheme,accentTokens,parseColor,contrast,mixColor,handleEvent,loadRoom,refreshMessageTools,openMessageTools,openReactions,openCollection,refreshActivity,refreshDiagnostics,showRecovery,lockAccount,renderEmojiLibrary,normalizeLayout,saveLayout,allRooms,acknowledgeConversation,messageLinks,hydrateRoomMembers,archive(value){rooms=value;roomMembers.clear();roomSnapshots.clear();render();},session(value,config){unlocked=true;state=value;settings=config;selectedRoom=value.room?.id||null;rooms=value.room?[value.room]:[];if(value.room)roomSnapshots.set(value.room.id,value);document.getElementById("auth-dialog").close();render();}})');
+  const extra=withTransfers?'\n'+fs.readFileSync('ui/productivity.js','utf8'):'';
+  app = window.eval(source + extra + '\n;({completeAccount,openEmojis,render,applyTheme,accentTokens,parseColor,contrast,mixColor,handleEvent,loadRoom,selectRoom,selectTextChannel,draftKeys:()=>[drafts,replyDrafts,selectedMentions,chosenDraftEmojis].flatMap(m=>[...m.keys()]),refreshMessageTools,openMessageTools,openReactions,openCollection,refreshActivity,refreshDiagnostics,showRecovery,lockAccount,renderEmojiLibrary,normalizeLayout,saveLayout,allRooms,acknowledgeConversation,messageLinks,hydrateRoomMembers,archive(value){rooms=value;roomMembers.clear();roomSnapshots.clear();render();},session(value,config){unlocked=true;state=value;settings=config;selectedRoom=value.room?.id||null;rooms=value.room?[value.room]:[];if(value.room)roomSnapshots.set(value.room.id,value);document.getElementById("auth-dialog").close();render();}})');
   await flush();
   const get=id=>window.document.getElementById(id);
   const session=value=>app.session(value,structuredClone(settings));
@@ -253,7 +254,7 @@ test('profile route follows observed paths, independently of the peer Tor report
 
 test('bio emoji selection replaces only its selection and saves Unicode separately from chat',async t=>{
  const a=await setup(t);a.session({...connected,bio:'Hello'});a.input('Chat draft stays');const original=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>c==='snapshot'?{...connected,bio:'Hello 😀'}:original(c,args);
- a.get('settings-button').click();await flush();a.window.document.querySelector('[data-settings-tab="account"]').click();const input=a.get('profile-bio-input');input.value='Hello world';input.setSelectionRange(6,11);a.get('bio-emoji-button').click();await flush();const emoji=[...a.get('bio-emoji-grid').children].find(b=>b.getAttribute('aria-label')==='😀');assert.ok(emoji.querySelector('img.twemoji'));emoji.click();await flush();assert.equal(input.value,'Hello 😀');assert.equal(a.get('bio-preview-text').textContent,'Hello 😀');assert.equal(a.get('message').value,'Chat draft stays');assert.equal(a.get('bio-emoji-picker').hidden,true);
+ a.get('settings-button').click();await flush();a.window.document.querySelector('[data-settings-tab="profile"]').click();const input=a.get('profile-bio-input');input.value='Hello world';input.setSelectionRange(6,11);a.get('bio-emoji-button').click();await flush();const emoji=[...a.get('bio-emoji-grid').children].find(b=>b.getAttribute('aria-label')==='😀');assert.ok(emoji.querySelector('img.twemoji'));emoji.click();await flush();assert.equal(input.value,'Hello 😀');assert.equal(a.get('bio-preview-text').textContent,'Hello 😀');assert.equal(a.get('message').value,'Chat draft stays');assert.equal(a.get('bio-emoji-picker').hidden,true);
  a.get('save-bio').click();await flush();assert.ok(a.calls.some(([c,args])=>c==='save_profile_bio'&&args.bio==='Hello 😀'));assert.equal(a.calls.some(([c])=>c==='send_text'),false);
  input.value='x'.repeat(300);input.setSelectionRange(300,300);a.get('bio-emoji-button').click();[...a.get('bio-emoji-grid').children].find(b=>b.getAttribute('aria-label')==='😀').click();assert.equal([...input.value].length,300);assert.match(a.get('toast').textContent,/300/);
  await a.app.lockAccount();assert.equal(a.get('bio-preview-text').textContent,'');assert.equal(a.get('bio-preview-name').textContent,'');assert.equal(a.get('bio-emoji-grid').children.length,0);
@@ -268,7 +269,7 @@ test('offline conversations queue messages while a missing conversation retains 
   a.input('Another draft');a.session(connected);assert.equal(a.get('message').value,'Another draft');a.session({...connected,peers:[]});assert.equal(a.get('send-button').disabled,false);
 });
 test('group conversations show no recipient label under the composer',async t=>{
-  const a=await setup(t);a.session({...connected,room:{id:'group',name:'Team',capacity:8}});assert.equal(a.get('conversation-kind').textContent,'Group conversation');assert.equal(a.get('composer-status').textContent,'');assert.equal(a.get('send-button').title,'Send to Team');
+  const a=await setup(t);a.session({...connected,room:{id:'group',name:'Team',capacity:8}});assert.equal(a.get('conversation-kind').textContent,'Team');assert.equal(a.get('composer-status').textContent,'');assert.equal(a.get('send-button').title,'Send to Team');
 });
 test('empty drafts are blocked and successful sends clear the composer',async t=>{
   const a=await setup(t);a.session(connected);assert.equal(a.get('send-button').disabled,true);a.submit();assert.equal(a.calls.filter(([c])=>c==='send_text').length,0);
@@ -336,6 +337,139 @@ test('switching connected rooms keeps separate drafts without leaving either roo
   assert.equal([...a.get('room-list').querySelectorAll('small')].filter(s=>s.textContent.includes('online')).length,2);
 });
 
+const projectRoom={...channelRoom,room:{...channelRoom.room,id:'group'},channels:channelRoom.channels.map(c=>({...c,room:'group'})),text_channel:'projects'};
+async function preparePrivateDraft(a){
+  a.session(connected);
+  const invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='personal_emojis')return [{id:'cat',name:'cat',hash:'a'.repeat(64)}];
+    if(c==='list_rooms')return [connected.room,projectRoom.room];
+    if(c==='snapshot')return projectRoom;
+    if(c==='select_room')return args.id==='group'?projectRoom:connected;
+    if(c==='select_text_channel')return {...projectRoom,text_channel:args.channel};
+    return invoke(c,args);
+  };
+  await a.app.handleEvent({type:'message',room:'room',peer:'peer',name:'Peer',id:'original',text:'Question',emojis:[],timestamp:1});
+  a.get('timeline').querySelector('.reply-action').click();
+  a.input('Hi @Pe');a.get('mention-picker').querySelector('button').click();
+  await a.app.openEmojis(true,'personal');a.get('custom-grid').querySelector('.emoji-library-choose').click();
+  a.get('emoji-dialog').close();
+  assert.match(a.get('message').value,/Hi @Peer .*:cat:/);
+  return a.get('message').value;
+}
+for(const mode of ['create','join'])for(const order of ['state first','command first']){
+  test('draft isolation on '+mode+' with '+order,async t=>{
+    const a=await setup(t),text=await preparePrivateDraft(a),invoke=a.window.__TAURI__.core.invoke;
+    const change=()=>a.app.handleEvent({type:'state',snapshot:projectRoom});
+    a.window.__TAURI__.core.invoke=async(c,args)=>{
+      if(c===mode+'_room'){if(order==='state first')await change();return 'ochat3:invite';}
+      return invoke(c,args);
+    };
+    a.get(mode==='join'?'join-button':'new-room').click();
+    if(mode==='join')a.get('invitation-input').value='ochat3:invite';
+    a.get(mode+'-form').dispatchEvent(new a.window.Event('submit',{cancelable:true}));
+    await flush();await flush();
+    if(mode==='create')a.get('invite-dialog').close();
+    assert.equal(a.get('room-title').textContent,'# projects');
+    assert.equal(a.get('message').value,'');
+    assert.equal(a.get('reply-draft').hidden,true);
+    a.input('Group notes');
+    if(order==='command first')await change();
+    assert.equal(a.get('message').value,'Group notes');
+    await a.app.selectRoom('room');
+    assert.equal(a.get('message').value,text);assert.equal(a.get('reply-excerpt').textContent,'Question');
+    assert.equal(a.calls.some(([c])=>c==='send_text'),false);
+    a.submit();await flush();
+    const payload=a.calls.find(([c])=>c==='send_text')[1];
+    assert.equal(payload.text,text);assert.equal(payload.room,'room');assert.equal(payload.replyTo.id,'original');
+    assert.equal(payload.emojis[0].name,'cat');assert.equal(payload.mentions[0].peer,'peer');
+    await a.app.selectRoom('group');assert.equal(a.get('message').value,'Group notes');
+  });
+}
+test('draft isolation on unsolicited state, failed join, room removal and lock',async t=>{
+  const a=await setup(t),text=await preparePrivateDraft(a),invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{if(c==='join_room')throw Error('Invitation expired');return invoke(c,args);};
+  a.get('join-button').click();a.get('invitation-input').value='ochat3:invite';
+  a.get('join-form').dispatchEvent(new a.window.Event('submit',{cancelable:true}));await flush();
+  assert.match(a.get('join-form').textContent,/Invitation expired/);a.get('join-dialog').close();
+  assert.equal(a.get('message').value,text);assert.equal(a.get('reply-excerpt').textContent,'Question');
+  await a.app.handleEvent({type:'state',snapshot:projectRoom});
+  assert.equal(a.get('message').value,'');a.input('Project notes');
+  await a.app.selectTextChannel('general');a.input('General notes');
+  await a.app.selectRoom('room');assert.equal(a.get('message').value,text);
+  await a.app.handleEvent({type:'room_forgotten',room:'group'});
+  assert.ok(a.app.draftKeys().every(key=>!key.startsWith('group/')));
+  assert.equal(a.get('message').value,text);await a.app.lockAccount();
+  assert.equal(a.app.draftKeys().length,0);assert.equal(a.get('message').value,'');
+});
+test('draft isolation ignores late room and channel selections after navigation or lock',async t=>{
+  const a=await setup(t),text=await preparePrivateDraft(a),invoke=a.window.__TAURI__.core.invoke;
+  const slow=Promise.withResolvers(),channel=Promise.withResolvers(),last=Promise.withResolvers();
+  let deferred=slow;
+  a.window.__TAURI__.core.invoke=(c,args)=>{
+    if(c==='select_room'&&args.id==='group'&&deferred)return deferred.promise;
+    if(c==='select_text_channel')return channel.promise;
+    return invoke(c,args);
+  };
+  const pending=a.app.selectRoom('group');await flush();await a.app.selectRoom('room');
+  slow.resolve(projectRoom);await pending;
+  assert.equal(a.get('message').value,text);
+  deferred=null;await a.app.selectRoom('group');a.input('Group notes');
+  const switching=a.app.selectTextChannel('general');await flush();await a.app.selectRoom('room');
+  channel.resolve({...projectRoom,text_channel:'general'});await switching;
+  assert.equal(a.get('message').value,text);assert.equal(a.get('reply-excerpt').textContent,'Question');
+  deferred=last;const late=a.app.selectRoom('group');await flush();await a.app.lockAccount();
+  last.resolve(projectRoom);await late;
+  assert.equal(a.get('message').value,'');assert.equal(a.app.draftKeys().length,0);
+});
+test('draft isolation keeps newer edits when a send resolves after switching rooms',async t=>{
+  const a=await setup(t),text=await preparePrivateDraft(a),invoke=a.window.__TAURI__.core.invoke;
+  const sent=Promise.withResolvers();
+  a.window.__TAURI__.core.invoke=(c,args)=>c==='send_text'?sent.promise:invoke(c,args);
+  a.submit();a.input(text+' More');await a.app.selectRoom('group');a.input('In progress');
+  sent.resolve(1);await flush();
+  assert.equal(a.get('message').value,'In progress');
+  await a.app.selectRoom('room');assert.equal(a.get('message').value,text+' More');
+  a.window.__TAURI__.core.invoke=invoke;a.submit();await flush();
+  assert.equal(a.calls.find(([c])=>c==='send_text')[1].emojis[0].name,'cat');
+});
+
+test('draft isolation retains the existing destination draft through a delayed join, then ignores stale state',async t=>{
+  const a=await setup(t),text=await preparePrivateDraft(a),invoke=a.window.__TAURI__.core.invoke;
+  await a.app.selectRoom('group');a.input('Group notes');await a.app.selectRoom('room');
+  const result=Promise.withResolvers();
+  a.window.__TAURI__.core.invoke=(c,args)=>c==='join_room'?result.promise:invoke(c,args);
+  a.get('join-button').click();a.get('invitation-input').value='ochat3:invite';
+  a.get('join-form').dispatchEvent(new a.window.Event('submit',{cancelable:true}));
+  await a.app.handleEvent({type:'state',snapshot:projectRoom});
+  result.resolve();await flush();await flush();
+  assert.equal(a.get('message').value,'Group notes');
+  await a.app.selectRoom('room');a.window.__TAURI__.core.invoke=async(c,args)=>c==='snapshot'?connected:invoke(c,args);
+  await a.app.handleEvent({type:'state',snapshot:projectRoom});
+  assert.equal(a.get('message').value,text);assert.equal(a.get('reply-excerpt').textContent,'Question');
+});
+test('draft isolation restores offline channel drafts when reconnecting and clears a deleted reply in the background',async t=>{
+  const a=await setup(t);a.session(projectRoom);
+  const invoke=a.window.__TAURI__.core.invoke;
+  let selected='projects';
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='list_rooms')return [projectRoom.room];
+    if(c==='channel_view')return {selected,channels:projectRoom.channels,unread:{}};
+    if(c==='select_text_channel'){selected=args.channel;return null;}
+    if(c==='snapshot')return {...projectRoom,text_channel:selected};
+    return invoke(c,args);
+  };
+  await a.app.handleEvent({type:'message',room:'group',channel:'projects',id:'old',peer:'peer',name:'Peer',text:'Question',emojis:[],timestamp:1});
+  a.get('timeline').querySelector('.reply-action').click();a.input('Project notes');
+  await a.app.handleEvent({type:'room_disconnected',room:'group'});await a.app.handleEvent({type:'state',snapshot:base});
+  await a.app.selectTextChannel('general');assert.equal(a.get('message').value,'');a.input('General notes');
+  await a.app.handleEvent({type:'message_updated',room:'group',update:{room:'group',channel:'projects',message:{peer:'peer',id:'old'},revision:1,actor:'peer',change:{kind:'edit',text:null}}});
+  await a.app.selectTextChannel('projects');assert.equal(a.get('message').value,'Project notes');
+  assert.equal(a.get('reply-draft').hidden,true);
+  a.get('reconnect-button').click();await flush();await flush();
+  assert.equal(a.get('message').value,'Project notes');assert.equal(a.get('room-title').textContent,'# projects');
+});
+
 test('presence dots, shared voice duration and speaking names remain visible before joining',async t=>{
   const a=await setup(t);const started=Date.now()-65000;
   a.session({...connected,voice_started_at:started,peers:[{...connected.peers[0],voice:true,speaking:true}],members:[{...connected.peers[0],online:true,voice:true,speaking:true},{id:'offline',name:'Away',online:false,voice:false}]});
@@ -352,6 +486,176 @@ test('attachment decisions identify each recipient separately',async t=>{
   await a.app.handleEvent({type:'file_decision',room:'room',id:'attachment',peer:'peer',name:'Alice',accepted:true});
   await a.app.handleEvent({type:'file_decision',room:'room',id:'attachment',peer:'other',name:'Bob',accepted:false});
   assert.match(a.get('timeline').textContent,/Alice · Accepted/);assert.match(a.get('timeline').textContent,/Bob · Declined/);
+});
+
+function fileEntry(id,options={}){
+  const {outgoing=false,voice=false,channel='projects',room='group',resolved}=options;
+  const event={type:'file_offered',room,peer:outgoing?'self':'peer',name:outgoing?'Test':'Peer',outgoing,resolved,
+    offer:{id,channel,name:voice?'Voice message.wav':'notes.pdf',size:96044,hash:'a'.repeat(64)}};
+  return {room,timestamp:1,event};
+}
+test('attachment history keeps resolved decisions and only offers playback for received voice notes',async t=>{
+  const a=await setup(t);a.session(projectRoom);
+  const entries=[fileEntry('declined',{voice:true,resolved:'declined'}),fileEntry('received',{voice:true,resolved:'received'}),fileEntry('pending')];
+  const invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>c==='history'?entries:c==='chat_media_info'?null:invoke(c,args);
+  await a.app.loadRoom('group');await flush();
+  const row=id=>a.get('timeline').querySelector('.message[data-file-id="'+id+'"]');
+  assert.ok(!row('declined').querySelector('.file-actions,.voice-play'));
+  assert.match(row('declined').textContent,/declined/i);
+  assert.ok(!row('received').querySelector('.file-actions'));
+  assert.ok(row('received').querySelector('.voice-play'));
+  assert.ok(row('pending').querySelector('.file-actions'));
+  assert.equal(a.calls.some(([c])=>['receive_file','receive_chat_media','resume_transfer'].includes(c)),false);
+});
+test('attachment decisions pass the room, peer and file id to native commands',async t=>{
+  const a=await setup(t);a.session(projectRoom);const invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>c==='resume_transfer'?false:invoke(c,args);
+  for(const [command,button] of [['receive_file','.primary'],['reject_file','.secondary:not(.restart-download)']]){
+    await a.app.handleEvent(fileEntry(command).event);
+    a.get('timeline').querySelector('.message[data-file-id="'+command+'"] .file-actions '+button).click();await flush();
+    assert.deepEqual({...a.calls.find(([c])=>c===command)[1]},{room:'group',peer:'peer',id:command});
+  }
+});
+for(const outgoing of [false,true])test('transfer navigation opens an older '+(outgoing?'outgoing file':'incoming voice note')+' in its own channel without downloading it',async t=>{
+  const a=await setup(t,undefined,undefined,true);a.session(connected);a.input('Unsent');
+  const entry=fileEntry('old',{outgoing,voice:!outgoing,resolved:outgoing?undefined:'received'});
+  const record={room:'group',channel:'projects',id:'old',peer:'peer',outgoing,status:outgoing?'sent':'received',file_name:entry.event.offer.name};
+  const history=[entry,...Array.from({length:451},(_,i)=>({room:'group',timestamp:i+2,event:{type:'message',room:'group',channel:'projects',id:'next-'+i,peer:'peer',name:'Peer',text:'Later',timestamp:i+2,emojis:[]}}))];
+  const invoke=a.window.__TAURI__.core.invoke,lookups=[],queries=[];
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='transfer_history')return [record];
+    if(c==='select_room')return args.id==='group'?{...projectRoom,text_channel:'general'}:connected;
+    if(c==='select_text_channel')return {...projectRoom,text_channel:args.channel};
+    if(c==='history'){
+      if(args.room!=='group')return [];
+      queries.push(args);
+      if(args.channel!=='projects')return [];
+      const target=args.page?.target;
+      const entries=target?.id==='old' && target.peer===entry.event.peer?history.slice(0,100):history.slice(-100);
+      return {entries,decisions:[],before:null,after:null};
+    }
+    if(c==='message_by_id'){lookups.push(args);return entry;}
+    if(c==='chat_media_info')return null;
+    return invoke(c,args);
+  };
+  await a.window.OchatProductivity.openTransfers();
+  if(!outgoing){
+    const reveal=[...a.get('transfer-center').querySelectorAll('.transfer-actions button')].find(item=>item.textContent==='Show in folder');
+    await reveal.onclick();
+    assert.deepEqual({...a.calls.find(([command])=>command==='reveal_download')[1]},{room:'group',id:'old',peer:'peer'});
+  }
+  const button=a.get('transfer-center').querySelector('.transfer-actions button');
+  assert.equal(button.textContent,'View message');await button.onclick();
+  assert.equal(a.get('room-title').textContent,'# projects');
+  assert.equal(lookups.length,1);assert.deepEqual({...lookups[0].reference},{id:'old',peer:entry.event.peer});
+  assert.equal(queries.length,1);assert.equal(queries[0].channel,'projects');
+  assert.deepEqual({...queries[0].page.target},{id:'old',peer:entry.event.peer});
+  const target=a.get('timeline').querySelector('.message.message-target');
+  assert.ok(target);assert.equal(target.dataset.fileId,'old');assert.equal(target.dataset.peer,entry.event.peer);
+  if(!outgoing)assert.ok(target.querySelector('.voice-play'));
+  assert.equal(a.calls.some(([c])=>['receive_file','receive_chat_media','resume_transfer','send_text'].includes(c)),false);
+  await a.app.selectRoom('room');assert.equal(a.get('message').value,'Unsent');
+});
+test('transfer navigation reports deleted attachments without switching conversations',async t=>{
+  const a=await setup(t,undefined,undefined,true);a.session(connected);a.input('Unsent');
+  const invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='transfer_history')return [{room:'group',channel:'projects',id:'gone',peer:'peer',outgoing:false,status:'received'}];
+    if(c==='message_by_id')return null;
+    return invoke(c,args);
+  };
+  await a.window.OchatProductivity.openTransfers();
+  await a.get('transfer-center').querySelector('.transfer-actions button').onclick();
+  assert.match(a.get('toast').textContent,/deleted|unavailable/);
+  assert.equal(a.get('message').value,'Unsent');assert.equal(a.calls.some(([c])=>c==='select_room'),false);
+});
+test('transfer navigation respects restored default channels and private files without a channel',async t=>{
+  const a=await setup(t,undefined,undefined,true);a.session(projectRoom);
+  const invoke=a.window.__TAURI__.core.invoke,queries=[];
+  const group=fileEntry('old',{channel:null}),direct=fileEntry('dm',{room:'room',channel:null});
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='transfer_history')return [group,direct].map(entry=>({room:entry.room,channel:null,id:entry.event.offer.id,peer:'peer',status:'received'}));
+    if(c==='select_room')return args.id==='group'?projectRoom:connected;
+    if(c==='select_text_channel')return {...projectRoom,text_channel:args.channel};
+    if(c==='message_by_id')return args.room==='group'?{...group,event:{...group.event,channel:'general'}}:direct;
+    if(c==='history'){queries.push([args.room,args.channel]);return [args.room==='group'?group:direct];}
+    return invoke(c,args);
+  };
+  for(const [index,id] of ['old','dm'].entries()){
+    await a.window.OchatProductivity.openTransfers();
+    await a.get('transfer-center').querySelectorAll('.transfer-actions button:first-child')[index].onclick();
+    assert.equal(a.get('timeline').querySelector('.message-target').dataset.fileId,id);
+  }
+  assert.deepEqual(queries,[['group','general'],['room',null]]);
+});
+test('declined transfers stay closed even after a delayed pause notification',async t=>{
+  const a=await setup(t,undefined,undefined,true);a.session(projectRoom);
+  const invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>c==='transfer_history'?[]:invoke(c,args);
+  await a.app.handleEvent(fileEntry('local').event);
+  a.get('timeline').querySelector('.file-actions .secondary:not(.restart-download)').click();await flush();
+  await a.app.handleEvent({type:'transfer',room:'group',channel:'projects',id:'local',peer:'peer',name:'Peer',status:'paused',bytes:12,total:100});
+  await a.app.handleEvent(fileEntry('out',{outgoing:true}).event);
+  await a.app.handleEvent({type:'file_decision',room:'group',channel:'projects',id:'out',peer:'peer',name:'Peer',accepted:false});
+  await a.window.OchatProductivity.openTransfers();
+  assert.equal(a.get('transfer-center').querySelectorAll('.transfer-center-item').length,2);
+  for(const record of a.get('transfer-center').querySelectorAll('.transfer-center-item')){
+    assert.match(record.textContent,/declined/);assert.doesNotMatch(record.textContent,/Resume/);
+  }
+});
+test('attachment startup, navigation and reconnect keep one card per offer without reopening resolved files',async t=>{
+  const a=await setup(t,undefined,undefined,true),invoke=a.window.__TAURI__.core.invoke;
+  const entries=[fileEntry('pending'),fileEntry('done',{resolved:'received'}),fileEntry('refused',{resolved:'declined'})];
+  const lookup=Promise.withResolvers(),started=Promise.withResolvers();
+  let delayed=false;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='list_friends' || c==='transfer_history')return [];
+    if(c==='snapshot')return projectRoom;
+    if(c==='room_snapshots')return [projectRoom,connected];
+    if(c==='list_rooms')return [projectRoom.room,connected.room];
+    if(c==='select_room')return args.id==='group'?projectRoom:connected;
+    if(c==='history'){
+      if(args.room!=='group' || args.channel!=='projects')return [];
+      if(delayed){started.resolve();await lookup.promise;}
+      return {entries,decisions:[],before:null,after:null};
+    }
+    return invoke(c,args);
+  };
+  await a.app.completeAccount({snapshot:projectRoom,settings:structuredClone(settings),rooms:[projectRoom.room,connected.room]});
+  const pending=()=>a.get('timeline').querySelectorAll('.message[data-file-id="pending"]');
+  assert.equal(pending().length,1);assert.equal(a.window.document.body.dataset.homeOpen,'true');
+  await a.app.selectRoom('room');a.input('Keep this');
+  await a.app.handleEvent(entries[0].event);assert.equal(pending().length,0);
+  delayed=true;
+  const opening=a.app.selectRoom('group');await started.promise;
+  await a.app.handleEvent(entries[0].event);lookup.resolve();await opening;
+  assert.equal(pending().length,1);
+  await a.app.handleEvent({type:'room_disconnected',room:'group'});await a.app.handleEvent({type:'state',snapshot:base});
+  await a.app.handleEvent({type:'room_state',snapshot:projectRoom});await a.app.handleEvent({type:'state',snapshot:projectRoom});
+  await a.app.handleEvent(entries[0].event);
+  assert.equal(pending().length,1);assert.ok(pending()[0].querySelector('.file-actions'));
+  assert.equal(a.get('timeline').querySelectorAll('.file-actions').length,1);
+  assert.equal(a.get('timeline').querySelectorAll('.message[data-file-id]').length,3);
+  await a.app.selectRoom('room');assert.equal(a.get('message').value,'Keep this');
+  assert.equal(a.calls.some(([c])=>['receive_file','receive_chat_media','resume_transfer','reject_file'].includes(c)),false);
+});
+test('attachment search navigates by nested file id and channel',async t=>{
+  const a=await setup(t);a.session({...projectRoom,text_channel:'general'});
+  const entry=fileEntry('notes'),invoke=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='search_history')return {entries:[entry],offset:0,total:1};
+    if(c==='message_by_id')return args.reference.id==='notes'?entry:null;
+    if(c==='select_room')return {...projectRoom,text_channel:'general'};
+    if(c==='select_text_channel')return {...projectRoom,text_channel:args.channel};
+    if(c==='history')return args.channel==='projects'?[entry]:[];
+    return invoke(c,args);
+  };
+  a.get('search-button').click();a.get('search-query').value='notes';
+  a.get('search-form').dispatchEvent(new a.window.Event('submit',{cancelable:true}));await flush();
+  const result=a.get('search-results').querySelector('.search-result');
+  assert.match(result.textContent,/notes\.pdf/);assert.match(result.textContent,/#projects/);
+  await result.onclick();assert.equal(a.get('timeline').querySelector('.message-target').dataset.fileId,'notes');
 });
 
 test('only the owner sees room deletion and deleted rooms cannot return through stale events',async t=>{
@@ -926,6 +1230,46 @@ test('only your messages expose editing and deletion, with confirmation before d
  a.get('edit-message-text').value='edited';a.get('edit-message-form').dispatchEvent(new a.window.Event('submit',{cancelable:true}));await flush();assert.ok(a.calls.some(([c,args])=>c==='update_message'&&args.change.text==='edited'));
  a.app.openMessageTools({room:'room',id:'own',peer:'self',name:'Test',text:'mine',timestamp:1});[...a.get('message-tools-actions').querySelectorAll('button')].find(b=>b.textContent==='Delete message…').click();await flush();assert.equal(a.get('confirm-dialog').open,true);assert.equal(a.calls.some(([c,args])=>c==='update_message'&&args.change.text===null),false);
 });
+test('delivery queries load only mounted outgoing messages, then just the adjacent page',async t=>{
+  const a=await setup(t);a.session(connected);
+  const original=a.window.__TAURI__.core.invoke,queries=[];
+  const entry=(id,peer,timestamp)=>({room:'room',timestamp,event:{type:'message',room:'room',id,peer,name:peer,text:id,emojis:[],timestamp}});
+  const recent=[entry('mine','self',4),entry('theirs','peer',5),fileEntry('voice',{room:'room',channel:null,outgoing:true,voice:true})];
+  const earlier=[entry('earlier','self',2),entry('other','peer',3)];
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='history')return args.page.before?{entries:earlier}:{entries:recent,before:{id:'mine',peer:'self',timestamp:4,notice:false}};
+    if(c==='message_deliveries'){
+      queries.push(Array.from(args.ids||[]));
+      return (args.ids||[]).map(id=>({id,status:'delivered',received:['peer'],expected:['peer']}));
+    }
+    return original(c,args);
+  };
+  await a.app.loadRoom('room');await flush();
+  assert.deepEqual(queries,[['mine']]);
+  const timeline=a.get('timeline');
+  Object.defineProperty(timeline,'clientHeight',{value:450,configurable:true});
+  timeline.scrollTop=0;timeline.dispatchEvent(new a.window.Event('scroll'));await flush();await flush();
+  assert.deepEqual(queries,[['mine'],['earlier']]);
+  assert.equal(timeline.querySelector('[data-message-id="earlier"] .message-delivery').textContent,'Delivered');
+  await a.app.handleEvent({type:'delivery_changed',room:'room'});await flush();
+  assert.deepEqual(queries[2],['earlier','mine']);
+  await a.app.handleEvent({type:'delivery_changed',room:'other'});assert.equal(queries.length,3);
+});
+test('delivery queries skip received-only pages and ignore superseded replies',async t=>{
+  const a=await setup(t);a.session(connected);const original=a.window.__TAURI__.core.invoke;
+  const first=Promise.withResolvers();let requests=0;
+  a.window.__TAURI__.core.invoke=async(c,args)=>{
+    if(c==='message_deliveries')return ++requests===1?first.promise:[{id:'mine',status:'delivered',expected:['peer'],received:['peer']}];
+    return original(c,args);
+  };
+  const event={type:'message',room:'room',id:'theirs',peer:'peer',name:'Peer',text:'Hi',emojis:[],timestamp:1};
+  await a.app.handleEvent(event);await a.app.handleEvent({type:'delivery_changed',room:'room'});
+  assert.equal(requests,0);
+  await a.app.handleEvent({...event,id:'mine',peer:'self',timestamp:2});
+  const stale=a.app.refreshMessageTools('room');await a.app.refreshMessageTools('room');
+  first.resolve([{id:'mine',status:'pending',expected:['peer'],received:[]}]);await stale;
+  assert.equal(a.get('timeline').querySelector('[data-message-id="mine"] .message-delivery').textContent,'Delivered');
+});
 test('delivery confirmation is distinct from read and failed delivery retries the original id',async t=>{
  const a=await setup(t);a.session(connected);await a.app.handleEvent({type:'message',room:'room',id:'d',peer:'self',name:'Test',text:'test',emojis:[],timestamp:1});const previous=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>c==='message_deliveries'?[{id:'d',status:'failed',expected:['peer'],received:[]}]:previous(c,args);
  await a.app.refreshMessageTools('room');const node=a.get('timeline').querySelector('.message-delivery');assert.match(node.textContent,/Not confirmed/);node.querySelector('button').click();await flush();assert.ok(a.calls.some(([c,args])=>c==='retry_message'&&args.id==='d'&&args.room==='room'));
@@ -973,9 +1317,12 @@ test('Discord rail and dock move as existing nodes across responsive layouts',as
   const a=await setup(t);Object.defineProperty(a.window,'innerWidth',{value:1180,configurable:true});
   a.session({...connected,voice:true});a.input('Keep this draft');a.get('message').focus();
   const dock=a.get('voice-bar'),speaker=a.get('voice-roster').firstElementChild,tab=a.get('conversation-tabs').firstElementChild;
-  assert.equal(dock.parentElement.id,'sidebar-footer');assert.equal(a.get('conversation-tabs').parentElement.id,'conversation-rail');
+  assert.equal(dock.parentElement.id,'sidebar-footer');
+  assert.equal(a.get('conversation-tabs').parentElement.id,'navigation-rooms');
+  a.window.document.body.dataset.roomRail='true';a.window.OchatDiscord.layout();
+  assert.equal(a.get('conversation-tabs').parentElement.id,'conversation-rail');
   Object.defineProperty(a.window,'innerWidth',{value:480,configurable:true});a.window.dispatchEvent(new a.window.Event('resize'));await flush();
-  assert.equal(dock.parentElement.id,'conversation-panel');assert.equal(a.get('conversation-tabs').parentElement.id,'navigation-rail-slot');assert.equal(a.get('voice-roster').firstElementChild,speaker);assert.equal(a.get('conversation-tabs').firstElementChild,tab);assert.equal(a.get('message').value,'Keep this draft');assert.equal(a.window.document.activeElement,a.get('message'));
+  assert.equal(dock.parentElement.id,'conversation-panel');assert.equal(a.get('conversation-tabs').parentElement.id,'navigation-rooms');assert.equal(a.get('voice-roster').firstElementChild,speaker);assert.equal(a.get('conversation-tabs').firstElementChild,tab);assert.equal(a.get('message').value,'Keep this draft');assert.equal(a.window.document.activeElement,a.get('message'));
   Object.defineProperty(a.window,'innerWidth',{value:1180,configurable:true});a.window.dispatchEvent(new a.window.Event('resize'));await flush();assert.equal(dock.parentElement.id,'sidebar-footer');assert.equal(a.get('voice-roster').firstElementChild,speaker);assert.equal(a.calls.some(([c])=>['start_voice','stop_voice','select_room'].includes(c)),false);
 });
 
@@ -1019,6 +1366,107 @@ test('a failed Friends refresh after Lock does not display private connection er
   const a=await setup(t);a.session(connected);const previous=a.window.__TAURI__.core.invoke;let rejectRefresh;
   a.window.__TAURI__.core.invoke=(command,args)=>command==='list_friends'?new Promise((_,reject)=>{rejectRefresh=reject;}):previous(command,args);
   a.get('friends-button').click();await flush();await a.app.lockAccount();rejectRefresh(Error('PRIVATE CONNECTION DETAIL'));await flush();assert.equal(a.get('toast').hidden,true);assert.equal(a.window.document.body.textContent.includes('PRIVATE CONNECTION DETAIL'),false);
+});
+
+test('social home keeps first actions visible and recognizes group invitations without sending a contact request',async t=>{
+  const a=await setup(t);a.session({...base,channels:[]});a.get('friends-button').click();await flush();
+  assert.equal(a.get('friends-start').hidden,false);
+  assert.equal(a.get('add-friend-form').hidden,true);
+  assert.equal(a.get('friends-search').closest('.friends-toolbar').hidden,true);
+  a.get('friends-create').click();assert.ok(a.get('create-dialog').open);a.get('create-dialog').close();
+  a.get('friends-join').click();assert.ok(a.get('join-dialog').open);a.get('join-dialog').close();
+  a.get('add-friend-toggle').click();assert.equal(a.window.document.activeElement,a.get('friend-contact-id'));
+  const input=a.get('friend-contact-id');input.value='  ochat-invite:group  ';input.dispatchEvent(new a.window.Event('input'));
+  assert.ok(a.get('send-friend-request').disabled);assert.equal(a.get('friend-use-invitation').hidden,false);
+  a.get('friend-use-invitation').click();assert.ok(a.get('join-dialog').open);
+  assert.equal(a.get('invitation-input').value,'ochat-invite:group');assert.equal(input.value,'');
+  assert.equal(a.calls.some(([command])=>['send_friend_request','join_room'].includes(command)),false);
+  await a.app.lockAccount();
+  assert.equal(a.get('invitation-input').value,'');assert.equal(a.get('add-friend-toggle').getAttribute('aria-expanded'),'false');
+});
+
+test('activity targets the exact incoming request and removes stale Friends filters on small screens',async t=>{
+  const a=await setup(t);a.window.innerWidth=480;a.session(channelRoom);
+  const original=a.window.__TAURI__.core.invoke;
+  const records=[{peer:'a',name:'Existing',status:'accepted'},...['b','c'].map(peer=>({peer,name:'Same name',status:'incoming'}))];
+  a.window.__TAURI__.core.invoke=async(command,args)=>command==='list_friends'?records:original(command,args);
+  await a.app.handleEvent({type:'friends_changed'});
+  a.window.document.querySelector('[data-friends-filter="online"]').click();
+  const search=a.get('friends-search');search.value='unrelated';search.dispatchEvent(new a.window.Event('input'));
+  a.get('activity-button').click();await flush();a.get('activity-results').querySelectorAll('button')[1].click();await flush();
+  const row=a.get('received-friend-list').querySelector('[data-peer="c"]');
+  assert.equal(search.value,'');assert.equal(row.hidden,false);assert.equal(a.get('navigation-dialog').open,false);
+  assert.equal(a.window.document.activeElement,row.querySelector('.friend-heading'));
+  assert.equal(a.window.document.querySelector('[data-friends-filter="requests"]').getAttribute('aria-pressed'),'true');
+  assert.equal(a.calls.some(([command])=>command==='respond_friend'),false);
+});
+
+test('a contact pasted in Join can move to Friends, while a private recovery key is never submitted',async t=>{
+  const a=await setup(t);a.session({...base,channels:[]});
+  const invite=a.get('invitation-input'),contact=a.get('friend-contact-id');
+  a.get('join-button').click();invite.value='ochat-contact2:contact';invite.dispatchEvent(new a.window.Event('input'));
+  assert.equal(a.get('join-use-contact').hidden,false);a.get('join-use-contact').click();await flush();
+  assert.equal(a.get('join-dialog').open,false);assert.equal(invite.value,'');
+  assert.equal(contact.value,'ochat-contact2:contact');assert.equal(a.get('add-friend-form').hidden,false);
+  for(const field of [contact,invite]){
+    field.value='ochat-recovery1:synthetic';field.dispatchEvent(new a.window.Event('input'));
+    assert.equal(field.value,'');assert.match(field.form.querySelector('.form-error').textContent,/recovery key private/);
+  }
+  assert.equal(a.calls.some(([command])=>['send_friend_request','join_room'].includes(command)),false);
+});
+
+test('a failed first conversation never falls back to another room or announces a queued message',async t=>{
+  const a=await setup(t);a.session(channelRoom);
+  const original=a.window.__TAURI__.core.invoke;
+  a.window.__TAURI__.core.invoke=async(command,args)=>{
+    if(command==='list_friends')return [{peer:'new',name:'Friend',status:'accepted',direct_room:null}];
+    if(command==='open_direct')throw Error('Connection timed out');
+    return original(command,args);
+  };
+  await a.app.handleEvent({type:'friends_changed'});
+  a.get('friend-list').querySelector('.friend-message').click();await flush();
+  assert.match(a.get('toast').textContent,/first conversation.*No message was queued/);
+  assert.equal(a.calls.some(([c])=>['select_room','send_text'].includes(c)),false);
+});
+
+test('first backup is optional, requires key confirmation and clears the key before exporting',async t=>{
+  const a=await setup(t);a.session(base);
+  const original=a.window.__TAURI__.core.invoke;
+  let atExport;
+  a.window.__TAURI__.core.invoke=async(command,args)=>{
+    if(command==='export_backup')atExport=a.get('recovery-value').value;
+    return original(command,args);
+  };
+  a.app.showRecovery('private-key',true);
+  assert.equal(a.get('recovery-backup').hidden,false);
+  assert.ok(a.get('recovery-backup').disabled);assert.ok(a.get('recovery-done').disabled);
+  a.get('recovery-confirm').click();a.get('recovery-backup').click();await flush();
+  assert.equal(a.get('recovery-dialog').open,false);assert.equal(atExport,'');
+  a.app.showRecovery('another-key',true);a.get('recovery-confirm').click();a.get('recovery-done').click();
+  assert.equal(a.calls.filter(([command])=>command==='export_backup').length,1);
+  a.app.showRecovery('again',false);assert.equal(a.get('recovery-backup').hidden,true);
+});
+
+test('group codes and revocable invitations present separate choices and enforce the available role',async t=>{
+  const a=await setup(t);a.session(channelRoom);
+  const original=a.window.__TAURI__.core.invoke;
+  let restricted=false;
+  a.window.__TAURI__.core.invoke=async(command,args)=>{
+    if(command==='room_management')return {owner:restricted?'other':'self',policy:restricted?{}:null,members:[],invitations:[],permissions:{invitations:false}};
+    if(command==='get_invitation')return 'ochat3:reusable';
+    return original(command,args);
+  };
+  a.get('invite-button').click();await flush();
+  assert.equal(a.get('access-invites').getAttribute('aria-pressed'),'true');
+  assert.equal(a.get('show-group-code').hidden,false);
+  assert.match(a.get('invitation-rights').textContent,/enables role permissions/);
+  a.get('show-group-code').click();await flush();
+  assert.equal(a.get('invitation-output').value,'ochat3:reusable');
+  assert.match(a.get('invite-dialog').textContent,/no expiry/);
+  restricted=true;a.get('invite-with-limits').click();await flush();
+  assert.equal(a.get('invitation-output').value,'');assert.ok(a.get('room-management').open);
+  assert.ok(a.get('show-group-code').hidden);assert.ok(a.get('create-controlled-invite').disabled);
+  assert.equal(a.calls.some(([command])=>command==='create_controlled_invitation'),false);
 });
 
 test('a failed resend is not presented as successful because of an older receipt',async t=>{
@@ -1222,7 +1670,11 @@ test('voice channel rows keep speaking elements stable and join the explicit tar
  const a=await setup(t);const snapshot={...structuredClone(channelRoom),peers:[{...connected.peers[0],voice:true,voice_channel:'voice-lounge',speaking:true}]};a.session(snapshot);
  const person=a.get('room-channels').querySelector('[data-channel="voice-lounge"] [data-peer="peer"]');assert.ok(person);const dot=person.querySelector('.speaking-dot');assert.ok(dot.classList.contains('speaking'));
  a.app.render({...snapshot,peers:[{...snapshot.peers[0],speaking:false}]});assert.equal(a.get('room-channels').querySelector('[data-peer="peer"]'),person);assert.equal(dot.classList.contains('speaking'),false);
- a.get('room-channels').querySelector('[data-channel="voice-lounge"] .channel-select').click();await flush();assert.ok(a.calls.some(([command,args])=>command==='join_voice_channel' && args.room==='room' && args.channel==='voice-lounge'));
+ a.get('room-channels').querySelector('[data-channel="voice-lounge"] .channel-select').click();await flush();
+ assert.equal(a.get('join-voice').open,true);
+ assert.equal(a.calls.some(([command])=>command==='join_voice_channel'),false);
+ a.get('join-muted').checked=true;a.get('join-confirm').click();await flush();await flush();
+ assert.ok(a.calls.some(([command,args])=>command==='join_voice_channel' && args.muted===true && args.room==='room' && args.channel==='voice-lounge'));
 });
 test('channel management belongs to the owner and is cleared on Lock',async t=>{
  const a=await setup(t);a.session(structuredClone(channelRoom));a.get('room-channels').querySelector('.channel-manage').click();assert.equal(a.get('channel-editor-dialog').open,true);
@@ -1316,7 +1768,10 @@ test('channel notification overrides preserve the parent room preference',async 
 test('joining voice keeps the selected text channel and its draft',async t=>{
  const a=await setup(t);let current=structuredClone(channelRoom);a.session(current);a.input('Keep my general draft');const previous=a.window.__TAURI__.core.invoke;
  a.window.__TAURI__.core.invoke=async(command,args)=>{if(command==='join_voice_channel'){current={...current,voice:true,voice_channel:args.channel,voice_session:'new-join'};return current;}if(command==='snapshot')return current;if(command==='room_snapshots')return [current];return previous(command,args);};
- a.get('room-channels').querySelector('[data-channel="voice-general"] .channel-select').click();await flush();assert.notEqual(a.window.document.body.dataset.voiceView,'true');assert.equal(a.get('message').value,'Keep my general draft');assert.equal(a.get('room-title').textContent,'# general');
+ a.get('room-channels').querySelector('[data-channel="voice-general"] .channel-select').click();await flush();
+ assert.equal(a.get('join-voice').open,true);assert.equal(current.voice,false);
+ a.get('join-muted').checked=true;a.get('join-confirm').click();await flush();await flush();
+ assert.notEqual(a.window.document.body.dataset.voiceView,'true');assert.equal(a.get('message').value,'Keep my general draft');assert.equal(a.get('room-title').textContent,'# general');
  a.get('room-channels').querySelector('[data-channel="voice-general"] .channel-select').click();await flush();assert.equal(a.window.document.body.dataset.voiceView,'true');assert.equal(a.get('voice-channel-view').hidden,false);
 });
 test('recent emojis appear first and survive reopening the picker',async t=>{
@@ -1408,6 +1863,119 @@ test('account button shows availability and opens the status menu',async t=>{
  toggle.click();a.get('copy-my-contact-id').click();await flush();await flush();assert.equal(menu.hidden,true);assert.ok(a.calls.some(([c])=>c==='contact_id'));
  toggle.click();await a.app.lockAccount();assert.equal(menu.hidden,true);assert.equal(toggle.disabled,true);assert.equal(a.get('profile-status').textContent,'Private peer-to-peer messaging');
 });
+test('settings preserve a private bio draft on Save, Cancel and failed publication, including deletions',async t=>{
+ const a=await setup(t,null,undefined,true),view=a.window.OchatSettings;
+ a.session({...connected,bio:'Initial'});
+ const original=a.window.__TAURI__.core.invoke;
+ let fail=true;
+ a.window.__TAURI__.core.invoke=async(command,args)=>{
+   if(command==='save_profile_bio'&&fail){fail=false;throw Error('Storage unavailable');}
+   if(command==='snapshot')return {...connected,bio:''};
+   return original(command,args);
+ };
+ await view.open('profile');
+ const input=a.get('profile-bio-input');
+ const edit=value=>{input.value=value;input.dispatchEvent(new a.window.Event('input',{bubbles:true}));};
+ edit('Unpublished');assert.equal(a.get('settings-dirty').textContent,'');
+ a.get('settings-save').click();await flush();
+ assert.equal(a.calls.some(([cmd])=>cmd==='save_profile_bio'),false);
+ await view.open('profile');assert.equal(input.value,'Unpublished');
+ edit('');a.get('settings-cancel').click();await flush();
+ await view.open('profile');assert.equal(input.value,'');
+ a.get('save-bio').click();await flush();assert.equal(a.get('save-bio').textContent,'Retry');
+ assert.equal(input.value,'');assert.equal(a.get('save-bio').disabled,false);
+ a.get('save-bio').click();await flush();
+ assert.equal(a.calls.filter(([cmd,args])=>cmd==='save_profile_bio'&&args.bio==='').length,1);
+ assert.equal(a.get('save-bio').disabled,true);
+ edit('Private again');await a.app.lockAccount();
+ assert.equal(input.value,'');assert.equal(a.get('bio-preview-text').textContent,'');
+ a.session({...connected,bio:'Another account'});await view.open('profile');assert.equal(input.value,'Another account');
+});
+
+test('a late bio publication cannot replace a newer draft or cross an account lock',async t=>{
+ const a=await setup(t);a.session({...connected,bio:'Before'});await a.window.OchatSettings.open('profile');
+ const input=a.get('profile-bio-input');
+ const edit=value=>{input.value=value;input.dispatchEvent(new a.window.Event('input',{bubbles:true}));};
+ let resolve;
+ const original=a.window.__TAURI__.core.invoke;
+ a.window.__TAURI__.core.invoke=(cmd,args)=>{
+   if(cmd==='save_profile_bio')return new Promise(done=>{resolve=done;});
+   if(cmd==='snapshot')return Promise.resolve({...connected,bio:'Published'});
+   return original(cmd,args);
+ };
+ edit('Published');a.get('save-bio').click();edit('Still editing');
+ resolve();await flush();
+ assert.equal(input.value,'Still editing');assert.equal(a.get('save-bio').disabled,false);
+ a.get('save-bio').click();await a.app.lockAccount();
+ a.session({...connected,bio:'Other'});await a.window.OchatSettings.open('profile');resolve();await flush();
+ assert.equal(input.value,'Other');assert.equal(a.get('bio-save-status').textContent,'');
+});
+
+test('a change that reconnects cannot silently erase a bio and never publishes it',async t=>{
+ const a=await setup(t);a.session({...connected,bio:'Original'});await a.window.OchatSettings.open('profile');
+ const input=a.get('profile-bio-input');input.value='Private';input.dispatchEvent(new a.window.Event('input',{bubbles:true}));
+ a.window.OchatSettings.select('privacy');a.get('relay-only').click();a.get('settings-save').click();await flush();
+ assert.equal(a.get('settings-section').value,'profile');assert.match(a.get('settings-error').textContent,/Publish or discard/);
+ assert.equal(a.calls.some(([cmd])=>cmd==='save_settings'||cmd==='save_profile_bio'),false);
+ a.get('discard-bio').click();assert.equal(input.value,'Original');assert.equal(a.get('settings-error').textContent,'');
+ a.get('settings-save').click();await flush();assert.ok(a.calls.some(([cmd])=>cmd==='save_settings'));
+});
+
+test('settings navigation and search keep the form clean and appearance reset preserves the selected language',async t=>{
+ const a=await setup(t,null,undefined,true);a.session(connected);await a.window.OchatSettings.open('shortcuts');
+ assert.equal(a.get('settings-section').value,'shortcuts');
+ assert.ok(a.get('settings-panel-shortcuts').contains(a.get('microphone-shortcut-input')));
+ const event=name=>new a.window.Event(name,{bubbles:true});
+ const section=a.get('settings-section');section.value='workspace';section.dispatchEvent(event('change'));
+ assert.equal(a.get('settings-tab-workspace').getAttribute('aria-current'),'true');
+ const search=a.get('settings-search');search.value='Microphone keyboard';search.dispatchEvent(event('input'));
+ search.dispatchEvent(new a.window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ assert.equal(section.value,'shortcuts');assert.equal(a.get('audio-shortcuts').open,true);
+ assert.equal(a.window.document.activeElement,a.get('microphone-shortcut-input'));
+ assert.equal(a.get('settings-dirty').textContent,'');
+ const language=a.get('language-select');language.value='fr';language.dispatchEvent(event('change'));
+ assert.equal(a.get('settings-dirty').textContent,'Unsaved changes');
+ a.window.OchatSettings.select('appearance');
+ a.get('message-font-size').value='20';a.get('message-font-size').dispatchEvent(event('input'));
+ assert.equal(a.get('settings-dirty').textContent,'Unsaved changes');
+ a.get('settings-panel-appearance').lastElementChild.click();
+ assert.equal(language.value,'fr');assert.equal(a.get('message-font-size-value').textContent,'15 px');
+ a.get('settings-save').click();await flush();
+ assert.equal(a.calls.find(([cmd])=>cmd==='save_settings')[1].settings.workspace.language,'fr');
+});
+
+test('audio device changes can be cancelled and reloading the device list respects the system choice',async t=>{
+ const a=await setup(t,null,undefined,true);a.session(connected);
+ const previous=a.window.__TAURI__.core.invoke;
+ a.window.__TAURI__.core.invoke=(cmd,args)=>{
+   if(cmd==='get_settings')return Promise.resolve({...settings,audio:{...settings.audio,input_device:'saved'}});
+   if(cmd==='audio_devices')return Promise.resolve([{input:true,id:'saved',name:'First'},{input:true,id:'other',name:'Second'}]);
+   return previous(cmd,args);
+ };
+ await a.window.OchatSettings.open('audio');const mic=a.get('input-device');
+ assert.equal(mic.value,'saved');
+ mic.value='other';a.get('settings-cancel').click();await flush();
+ await a.window.OchatSettings.open('audio');assert.equal(mic.value,'saved');
+ mic.value='';a.get('refresh-devices').click();await flush();assert.equal(mic.value,'');
+});
+
+test('privacy shows local identity and observed route separately from pending mode changes',async t=>{
+ const a=await setup(t);a.session(connected);
+ const previous=a.window.__TAURI__.core.invoke;
+ a.window.__TAURI__.core.invoke=async(c,args)=>{
+   if(c==='privacy_dashboard')return {tor_enabled:false,relay_enabled:true,sessions:[{room:connected.room,peers:connected.peers}]};
+   if(c==='peer_verification')return {peer:'peer',fingerprint:'AAAA BBBB',verified:false};
+   return previous(c,args);
+ };
+ a.get('privacy-button').click();await flush();
+ assert.equal(a.get('settings-section').value,'privacy');assert.equal(a.get('privacy-mode').textContent,'Automatic');
+ const rows=a.get('privacy-peers');
+ assert.match(rows.textContent,/Identity not verified/);assert.match(rows.textContent,/This peer can see your IP/);
+ a.get('tor-enabled').click();assert.equal(a.get('tor-pending-change').hidden,false);
+ assert.equal(a.get('privacy-mode').textContent,'Automatic');assert.match(rows.textContent,/Direct/);
+ await a.app.lockAccount();assert.equal(rows.textContent,'');assert.equal(a.get('privacy-room-title').textContent,'');
+});
+
 test('privacy dashboard and availability controls stay local and clear on lock',async t=>{
  const a=await setup(t);a.session(connected);const previous=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>c==='privacy_dashboard'?{tor_enabled:true,tor_ready:true,relay_enabled:true,external_previews:false,sessions:[{room:{name:'Group'},peers:[{id:'peer',name:'Peer',route:'relay',latency_ms:50}]}],blocked:['blocked-id']}:previous(c,args);
  await a.window.OchatWorkspace.openDashboard();assert.match(a.get('privacy-summary').textContent,/direct fallback disabled/);assert.match(a.get('blocked-contacts').textContent,/blocked-id/);a.get('account-menu-toggle').click();a.get('account-status-menu').querySelector('[data-availability="busy"]').click();await flush();assert.ok(a.calls.some(([c,args])=>c==='set_availability'&&args.status==='busy'));await a.app.lockAccount();assert.equal(a.get('privacy-dashboard').open,false);assert.equal(a.get('privacy-connections').textContent,'');assert.equal(a.get('blocked-contacts').textContent,'');

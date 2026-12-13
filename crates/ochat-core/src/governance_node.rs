@@ -120,22 +120,24 @@ impl ChatNode {
         self.governance.lock().unwrap().policies.get(&room).cloned()
     }
     pub fn room_permissions(&self, peer: &str) -> Permissions {
-        if let Some(policy) = self.room_policy() {
-            policy.access(peer)
-        } else {
-            let owner = self
-                .room
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|r| r.ownership.as_ref())
-                .is_some_and(|o| o.owner == peer);
-            Permissions {
-                invitations: true,
-                channels: owner,
-                calls: true,
-                pins: true,
+        // Audio and video recheck current permissions for every packet. Read
+        // the policy in place instead of cloning every role and member.
+        let room = self
+            .room
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|r| (r.id, r.ownership.as_ref().is_some_and(|o| o.owner == peer)));
+        if let Some((id, _)) = room {
+            if let Some(policy) = self.governance.lock().unwrap().policies.get(&id) {
+                return policy.access(peer);
             }
+        }
+        Permissions {
+            invitations: true,
+            channels: room.is_some_and(|(_, owner)| owner),
+            calls: true,
+            pins: true,
         }
     }
     pub async fn set_room_roles(

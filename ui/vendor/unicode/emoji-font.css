@@ -1,0 +1,14 @@
+/* Supplemental Ochat artwork for the native editor. macOS uses Apple Color Emoji. */
+@font-face {
+  font-family: "Ochat Supplement";
+  src: url("OchatSupplement.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+1F6D9, U+1FA8B-1FA8D, U+1FACC, U+1FADD, U+1FAEB, U+1FAF9-1FAFA, U+1F3FB-1F3FF;
+}
+html:not(.apple-emoji) body.discord-shell :is(#message,#profile-bio-input,#thread-message,#edit-message-text) {
+  font-family: "Ochat Input Text","Ochat Twemoji","Ochat Supplement",sans-serif;
+  font-variant-emoji: normal;
+  font-feature-settings: "ccmp" 1,"rlig" 1;
+}

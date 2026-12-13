@@ -12,7 +12,7 @@
    const library=await api.invoke('media_library');window.OchatPersonalization?.setLibrary(library);favorites=library?.favorites||[];savedImages=library?.saved_images||[];
    const result=mode==='favorites'?{medias:[...savedImages.map(image=>({...image,id:image.hash,slug:image.name,saved:true})),...favorites].filter(m=>m.slug.toLowerCase().includes(text.toLowerCase())),has_more:false}:await api.invoke('risibank_browse',{query:text,page});
    if(!valid(generation)||request!==sequence||!dialog.open)return;
-   const medias=result.medias||[];grid.setAttribute('aria-busy','false');status.textContent=medias.length?(mode==='favorites'?'Favorites':text?'Search results':'Latest memes')+' · '+medias.length+' images':mode==='favorites'?'No favorites yet. Save a meme with its star.':'No matching memes.';
+   const medias=result.medias||[],label=mode==='favorites'?'Favorites':text?'Search results':'Latest memes';grid.setAttribute('aria-busy','false');status.textContent=medias.length?(window.OchatI18n?.t(label) || label)+' · '+medias.length+' images':mode==='favorites'?'No favorites yet. Save a meme with its star.':'No matching memes.';
    $('risibank-next').disabled=!result.has_more;$('risibank-previous').disabled=mode==='favorites'||page<=1;
    const queue=[];
    for(const media of medias){
@@ -22,7 +22,7 @@
      sending=true;item.disabled=true;status.textContent='Sending image…';
      try{await api.invoke(media.saved?'send_saved_image':'send_risibank_image',media.saved?{room:origin.room,channel:origin.channel,replyTo:origin.replyTo,hash:media.hash}:{room:origin.room,channel:origin.channel,replyTo:origin.replyTo,url:media.cache_url});if(valid(generation)&&request===sequence){dialog.close();$('message').focus({preventScroll:true});api.toast('Image sent.');}}
      catch(error){if(valid(generation)&&request===sequence){status.textContent=String(error);item.disabled=false;}}finally{sending=false;}
-    },'risibank-item');item.setAttribute('aria-label','Send '+media.slug.replaceAll('-',' '));
+    },'risibank-item');item.setAttribute('aria-label',(window.OchatI18n?.t('Send') || 'Send')+' '+media.slug.replaceAll('-',' '));
     const image=node('img');image.alt=media.slug.replaceAll('-',' ');image.loading='lazy';image.decoding='async';const loader=node('span','meme-loading','Loading preview');loader.setAttribute('role','status');item.classList.add('is-loading');item.setAttribute('aria-busy','true');
     function settlePreview(failed=false){loader.remove();item.classList.remove('is-loading');item.setAttribute('aria-busy','false');if(failed){image.hidden=true;const unavailable=node('span','meme-unavailable','Preview unavailable');item.prepend(unavailable);item.title='Preview unavailable. Select to retry sending.';}}
     let animated=false;
@@ -43,7 +43,7 @@
   const label=node('label','','Search memes');label.htmlFor='risibank-search';query=node('input');query.id='risibank-search';query.type='search';query.maxLength=120;query.placeholder='Search Risibank';query.oninput=()=>{clearTimeout(timer);++sequence;timer=setTimeout(()=>{page=1;load();},350);};query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);page=1;load();}};
   status=node('p','field-hint');status.id='risibank-results-status';status.setAttribute('role','status');grid=node('div','risibank-grid');grid.id='risibank-grid';const actions=node('div','dialog-actions'),previous=control('Previous',()=>{if(page>1){page--;load();}}),next=control('Next',()=>{page++;load();});previous.id='risibank-previous';next.id='risibank-next';actions.append(previous,next);
   query.title='Select a meme to send immediately. Your draft stays unchanged. Previews contact Risibank; favorites stay encrypted on this device.';dialog.append(header,tabs,label,query,status,grid,actions);document.body.append(dialog);
-  dialog.addEventListener('close',()=>{button.setAttribute('aria-expanded','false');++sequence;clearTimeout(timer);grid.replaceChildren();query.value='';origin=null;status.textContent='';if(api.context().unlocked)button.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{button.setAttribute('aria-expanded','false');++sequence;clearTimeout(timer);grid.replaceChildren();query.value='';origin=null;status.textContent='';if(api.context().unlocked && (document.activeElement===document.body || dialog.contains(document.activeElement)))button.focus({preventScroll:true});});
  }
  function place(){if(!dialog?.open)return;const anchor=button.getBoundingClientRect(),rect=dialog.getBoundingClientRect();dialog.style.left=Math.max(12,Math.min(innerWidth-rect.width-12,anchor.right-rect.width))+'px';dialog.style.top=Math.max(12,Math.min(innerHeight-rect.height-12,anchor.top-rect.height-8))+'px';}
  document.addEventListener('pointerdown',event=>{if(dialog?.open&&!dialog.contains(event.target)&&!button.contains(event.target))dialog.close();},true);

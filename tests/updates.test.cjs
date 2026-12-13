@@ -11,6 +11,63 @@ async function setup(t,check){
 }
 const newer=()=>({available:true,current:'0.0.2',latest:'0.0.3',url:'https://evil.example'});
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('a slow Tor startup allows one delayed retry and never repeats indefinitely',async t=>{
+ const a=await setup(t,()=>{throw Error('Starting Tor');});
+ const retries=[];
+ const original=a.w.setTimeout.bind(a.w);
+ a.w.setTimeout=(fn,ms,...args)=>ms===30000?retries.push(fn):original(fn,ms,...args);
+ a.context.settings.tor_enabled=true;
+ await a.w.OchatUpdates.accountOpened();
+ assert.equal(a.calls(),1);assert.equal(retries.length,1);
+ retries.shift()();await flush();
+ assert.equal(a.calls(),2);assert.equal(retries.length,0);
+ assert.equal(a.get('check-for-updates').disabled,false);
+});
+test('opting out during Tor startup cancels the queued check but leaves the manual action usable',async t=>{
+ let n=0,retry;
+ const a=await setup(t,()=>{if(!n++)throw Error('Starting Tor');return newer();});
+ const original=a.w.setTimeout.bind(a.w);
+ a.w.setTimeout=(fn,ms,...args)=>{if(ms!==30000)return original(fn,ms,...args);retry=fn;};
+ a.context.settings.tor_enabled=true;
+ await a.w.OchatUpdates.accountOpened();
+ a.context.settings.automatic_update_checks=false;
+ retry();await flush();
+ assert.equal(a.calls(),1);
+ a.get('check-for-updates').click();await flush();
+ assert.equal(a.calls(),2);assert.equal(a.get('update-notice').open,true);
+});
+test('manual checks put the release dialog above Settings and keep Settings open when dismissed',async t=>{
+ const a=await setup(t,newer);
+ const settings=a.w.document.createElement('dialog');settings.id='settings-dialog';
+ a.w.document.body.append(settings);settings.append(a.get('update-settings'));settings.showModal();
+ a.get('check-for-updates').click();await flush();
+ const prompt=a.get('update-notice');
+ assert.equal(prompt.open,true);assert.equal(settings.open,true);
+ assert.match(prompt.textContent,/0\.0\.3/);
+ prompt.querySelector('.secondary').click();
+ assert.equal(prompt.open,false);assert.equal(settings.open,true);assert.equal(a.opened.length,0);
+ a.get('check-for-updates').click();await flush();
+ assert.equal(prompt.open,true);assert.equal(a.calls(),2);
+});
+test('relocking permits a fresh automatic check and an opted-out account stays quiet',async t=>{
+ const a=await setup(t,newer);
+ await a.w.OchatUpdates.accountOpened();
+ a.context.generation++;a.w.OchatUpdates.reset();
+ a.context.settings.automatic_update_checks=false;await a.w.OchatUpdates.accountOpened();
+ assert.equal(a.calls(),1);assert.equal(a.get('update-notice').open,false);
+ a.context.generation++;a.w.OchatUpdates.reset();a.context.settings.automatic_update_checks=true;
+ await a.w.OchatUpdates.accountOpened();assert.equal(a.calls(),2);assert.equal(a.get('update-notice').open,true);
+});
+test('a failed manual retry hides the previous release and re-enables the button',async t=>{
+ let n=0;const a=await setup(t,()=>{if(n++)throw Error('GitHub rate limit reached.');return newer();});
+ await a.w.OchatUpdates.accountOpened();
+ a.get('update-notice').querySelector('.secondary').click();
+ a.get('check-for-updates').click();await flush();
+ assert.equal(a.get('update-notice').open,false);
+ assert.equal(a.get('update-settings').querySelector('.text-button').hidden,true);
+ assert.match(a.get('update-status').textContent,/limit reached/);
+ assert.equal(a.get('check-for-updates').disabled,false);
+});
 test('new stable releases offer a choice once and open only the fixed GitHub page through the Tor-aware opener',async t=>{
  const a=await setup(t,newer);
  await a.w.OchatUpdates.accountOpened();assert.equal(a.get('update-notice').hidden,false);assert.match(a.get('update-status').textContent,/0.0.3/);

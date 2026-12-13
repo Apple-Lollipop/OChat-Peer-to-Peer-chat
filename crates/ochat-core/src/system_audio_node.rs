@@ -109,6 +109,11 @@ impl ChatNode {
                 .get(&VisualKind::SystemAudio)
                 .is_some_and(|c| c.parent == Some(parent.session) && c.media == parent.media)
             {
+                for ((_, kind), viewer) in &mut visual.viewers {
+                    if *kind == VisualKind::Screen {
+                        viewer.stop_sound();
+                    }
+                }
                 visual.local.remove(&VisualKind::SystemAudio)
             } else {
                 None

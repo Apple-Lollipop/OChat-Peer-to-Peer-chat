@@ -1,0 +1,267 @@
+/* Floating commands. Reserve the real window bar, including its compact size. */
+body.discord-shell :is(#conversation-create-menu,#account-status-menu,#composer-add-menu,#message-tools-dialog,
+  #peer-card .profile-more-menu,#navigation-friends .friend-more-content),
+body.discord-shell dialog:is(#conversation-options,#room-actions-dialog):modal {
+  --menu-bg:color-mix(in srgb,var(--oc-bg) 96%,var(--oc-text));
+  box-sizing:border-box;padding:6px;border:1px solid var(--oc-line);border-radius:13px;
+  background:var(--menu-bg);color:var(--oc-text);font:14px/1.35 "Segoe UI","Ochat Sans",system-ui,sans-serif;
+  box-shadow:0 10px 32px #0002,0 2px 6px #0001;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+}
+body.discord-shell dialog:is(#room-actions-dialog,#conversation-options):modal {
+  position:fixed;inset:auto;width:min(304px,calc(100vw - 16px));max-width:none;
+  height:auto;max-height:calc(100dvh - var(--inspector-chrome,35px) - 16px);
+  margin:0;animation:none;scroll-padding-block:6px;
+}
+body.discord-shell dialog#conversation-options:modal {width:min(270px,calc(100vw - 16px))}
+body.discord-shell dialog:is(#room-actions-dialog,#conversation-options):modal::backdrop {
+  background:transparent;backdrop-filter:none;
+}
+body.discord-shell #room-actions-toggle[aria-expanded=true],
+body.discord-shell .conversation-tab-entry .tab-more[aria-expanded=true] {
+  background:var(--oc-selected);color:var(--oc-accent);opacity:1;
+}
+body.discord-shell .conversation-tab-entry .tab-more {z-index:2}
+body.discord-shell .conversation-tab-entry:is(:hover,:focus-within,:has(.tab-more[aria-expanded=true])) .unread-badge {
+  visibility:hidden;
+}
+#room-actions-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.menu-caption {display:flex;align-items:center;gap:8px;padding:3px 4px 8px 10px;margin-bottom:4px;border-bottom:1px solid var(--oc-line)}
+body.discord-shell :is(#conversation-options-title,#room-actions-name) {
+  flex:1;min-width:0;margin:0;padding:0;line-height:1.35;font-size:15px;letter-spacing:-.2px;font-weight:650;
+  white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--oc-text);
+}
+body.discord-shell #room-actions-dialog #room-actions-name::before {display:inline-block;vertical-align:-3px;margin-right:10px;color:var(--oc-accent)}
+.menu-section:not(:has(>button:not([hidden]))) {display:none}
+.menu-section:has(>button:not([hidden]))+.menu-section {
+  border-top:1px solid var(--oc-line);padding-top:5px;margin-top:5px;
+}
+body.discord-shell #navigation-dialog .panel-heading {position:relative;overflow:visible;z-index:8}
+body.discord-shell #navigation-dialog .conversation-create {position:static}
+body.discord-shell #navigation-dialog #conversation-create-menu {
+  top:calc(100% - 3px);right:7px;max-width:calc(100% - 14px);width:264px;max-height:calc(100dvh - 106px);
+}
+body.discord-shell #navigation-dialog #account-status-menu {--presence-cutout:var(--menu-bg);inset:auto auto calc(100% + 6px) 0;width:min(100%,264px)}
+#account-status-menu .account-status-heading {text-transform:none;letter-spacing:0;font-size:13px;font-weight:600}
+body.discord-shell #account-status-menu [aria-checked=true] {background:var(--oc-selected)}
+body.discord-shell #message-tools-dialog {
+  width:250px;max-height:calc(100dvh - var(--inspector-chrome,35px) - 16px);animation:none;
+}
+body.discord-shell #message-tools-context {padding:7px 10px 10px;font-size:12px;line-height:1.35;color:var(--oc-muted);margin:0}
+body.discord-shell #message-tools-actions {gap:0;padding:5px 0 0;margin:0}
+body.discord-shell #navigation-friends .friend-more-content {width:224px;max-width:calc(100vw - 56px)}
+body.discord-shell :is(.friend-more-content,#profile-more-menu).open-above {top:auto;bottom:calc(100% + 5px)}
+body.discord-shell #navigation-friends .friend-more-content.open-above {top:auto}
+body.discord-shell #navigation-friends .friend-more-content button.text-button,
+body.discord-shell :is(#room-actions-dialog,#conversation-options) .menu-section button,
+body.discord-shell #navigation-dialog #conversation-create-menu button.sidebar-action,
+body.discord-shell :is(#message-tools-actions,#composer-add-menu,#account-status-menu,#peer-card .profile-more-menu) button,
+body.discord-shell #channel-editor-dialog .channel-tools button {
+  box-sizing:border-box;display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;margin:0;
+  min-height:38px;height:auto;white-space:normal;text-align:left;overflow-wrap:anywhere;
+  border:0!important;padding:8px 10px!important;border-radius:8px!important;box-shadow:none;
+  color:var(--oc-text)!important;background:transparent!important;
+  font:450 14px/1.35 "Segoe UI","Ochat Sans",system-ui,sans-serif;letter-spacing:normal;
+}
+body.discord-shell :is(#room-actions-dialog,#conversation-options,#emoji-dialog,#reaction-dialog) .menu-caption .menu-dismiss,
+body.discord-shell :is(.productivity-heading,#room-management>.workspace-heading,#conversation-organization form header) .menu-dismiss {
+  display:grid;place-items:center;flex:none;width:30px;height:30px;min-width:0;min-height:0;
+  margin:0;padding:0;border:0!important;border-radius:8px!important;box-shadow:none;font-size:0;
+  background:transparent!important;color:var(--oc-muted)!important;
+}
+body.discord-shell .menu-dismiss.menu-symbol::before,
+body.discord-shell :is(#conversation-create-menu,#room-actions-dialog,#conversation-options,#message-tools-actions,#navigation-friends .friend-more-content,
+  #composer-add-menu,#account-status-menu,#peer-card .profile-more-menu,#channel-editor-dialog) .menu-symbol::before {
+  content:"";display:block;width:17px;height:17px;flex:0 0 17px;pointer-events:none;
+  color:var(--oc-muted);background:currentColor;mask:var(--menu-symbol) no-repeat center/contain;
+}
+body.discord-shell :is(#room-actions-dialog,#conversation-options,#message-tools-actions,#channel-editor-dialog .channel-tools,
+  #navigation-friends .friend-more-content,#profile-more-menu) button.danger.menu-symbol {
+  color:var(--oc-danger)!important;
+}
+body.discord-shell :is(#room-actions-dialog,#conversation-options,#message-tools-actions,#channel-editor-dialog,
+  #navigation-friends .friend-more-content,#profile-more-menu) .danger.menu-symbol::before,
+body.discord-shell #room-actions-dialog .menu-back.menu-symbol::before {color:inherit}
+body.discord-shell #room-actions-dialog .menu-back.menu-symbol {color:var(--oc-accent)!important}
+body.discord-shell #room-actions-dialog #room-actions-risk::after {
+  content:'';margin-left:auto;margin-right:4px;width:6px;height:6px;transform:rotate(45deg);
+  border:solid var(--oc-muted);border-width:1.5px 1.5px 0 0;
+}
+body.discord-shell :is(#room-actions-dialog,#conversation-options,#navigation-dialog #conversation-create-menu,
+  #account-status-menu,#message-tools-actions,#composer-add-menu,#peer-card .profile-more-menu,#channel-editor-dialog .channel-tools,
+  #navigation-friends .friend-more-content)
+  button:is(:hover,:focus-visible):not(:disabled,.app-header *) {
+  background:var(--oc-hover)!important;color:var(--oc-text)!important;outline-offset:-2px;
+}
+body.discord-shell :is(#room-actions-dialog,#conversation-options,#message-tools-actions,#channel-editor-dialog .channel-tools,
+  #navigation-friends .friend-more-content,#profile-more-menu)
+  button.danger.menu-symbol:is(:hover,:focus-visible):not(:disabled) {
+  background:color-mix(in srgb,var(--oc-danger) 11%,transparent)!important;color:var(--oc-danger)!important;
+}
+body.discord-shell #message-tools-actions .message-menu-item.danger:not(:first-child) {margin-top:5px}
+body.discord-shell #room-actions-dialog .menu-section button:disabled {opacity:.5}
+body.discord-shell #message-tools-actions .message-menu-item:focus-visible {outline-offset:-2px}
+
+/* Dialogs reached from a command share the layout and controls used in settings. */
+body.discord-shell dialog:is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog,#emoji-dialog,#emoji-edit-dialog,
+  #command-palette,#transfer-center,#archived-conversations,#history-calendar,#quick-audio,#edit-message-dialog,#reaction-dialog,
+  #peer-volume-dialog,#capture-options-dialog,#voice-diagnostics-dialog):modal {
+  box-sizing:border-box;inset-block:var(--inspector-chrome,35px) 0;
+  max-height:calc(100dvh - var(--inspector-chrome,35px) - 20px);max-width:calc(100vw - 24px);
+  background:var(--oc-bg);color:var(--oc-text);border-radius:16px;scrollbar-width:thin;overflow:auto;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog) {
+  --menu-pad:22px;padding:var(--menu-pad);font-size:14px;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog) h2 {
+  margin:0;color:var(--oc-text);font-size:20px;letter-spacing:-.5px;line-height:1.25;overflow-wrap:anywhere;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog)
+  :is(.dialog-actions,footer) {
+  display:flex;gap:8px;align-items:center;justify-content:flex-end;
+  position:sticky;bottom:calc(0px - var(--menu-pad));z-index:1;
+  background:var(--oc-bg);margin:4px calc(0px - var(--menu-pad)) calc(0px - var(--menu-pad));
+  padding:13px var(--menu-pad);border-top:1px solid var(--oc-line);
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog)
+  :is(.dialog-actions,footer) button {
+  min-height:35px;width:auto;min-width:78px;margin:0;border-radius:8px!important;font:550 13px/1.3 "Segoe UI",system-ui,sans-serif;
+  padding:8px 13px;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog)
+  :is(.dialog-actions,footer) button:not(.primary) {
+  border:1px solid var(--oc-line)!important;background:var(--oc-surface)!important;color:var(--oc-text)!important;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog)
+  :is(.dialog-actions,footer) button:hover:not(:disabled) {box-shadow:inset 0 0 0 1px var(--oc-accent)}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#room-management)
+  :is(input:not([type=checkbox],[type=color]),select,textarea) {
+  margin:0;box-sizing:border-box;border:1px solid var(--oc-line)!important;border-radius:8px!important;
+  font:400 13px/1.35 "Segoe UI",system-ui,sans-serif;color:var(--oc-text)!important;
+  min-height:36px;padding:8px 10px;background:var(--oc-surface)!important;box-shadow:none;
+}
+body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#room-management)
+  :is(select,input,textarea):focus-visible {outline:2px solid var(--oc-accent);outline-offset:1px}
+body.discord-shell #channel-editor-dialog {width:min(454px,calc(100vw - 24px))}
+body.discord-shell #channel-editor-form {display:grid;grid-template-columns:1fr;gap:8px}
+body.discord-shell #channel-editor-form label {margin:9px 0 0;line-height:1.4}
+body.discord-shell #channel-editor-form select:disabled {opacity:.74;cursor:default}
+body.discord-shell #channel-editor-form .channel-tools {
+  display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:3px -6px;
+}
+#channel-editor-form .channel-tools:not(:has(button:not([hidden]))) {display:none}
+body.discord-shell #channel-editor-dialog .channel-tools button.menu-symbol {
+  width:auto;gap:5px;font-size:13px;padding:7px 8px!important;
+}
+body.discord-shell #channel-editor-dialog #channel-delete {margin-left:auto}
+body.discord-shell #room-notifications-dialog {width:558px;scroll-padding-bottom:72px}
+body.discord-shell #room-notifications-name {color:var(--oc-muted);margin:5px 0 17px;overflow-wrap:anywhere}
+body.discord-shell #room-notifications-dialog .notice-row {
+  display:grid;grid-template-columns:minmax(0,1fr) min(60%,260px);align-items:center;gap:12px;
+  padding:6px 0;margin:0;font-size:13px;font-weight:500;
+}
+body.discord-shell #room-notifications-dialog .notice-row label {margin:0;padding:0;font:inherit}
+body.discord-shell #room-notifications-dialog .notice-row select {width:100%;min-width:0}
+body.discord-shell #room-notifications-dialog .field-hint {font-size:12px;line-height:1.5;color:var(--oc-muted);margin:6px 0 12px}
+body.discord-shell #room-notifications-dialog .notice-fields+.field-hint {padding:12px 0 3px;border-top:1px solid var(--oc-line)}
+body.discord-shell :is(#room-notifications-dialog,#channel-editor-form,#conversation-organization) :is(.form-error,.field-error,.error):empty {display:none}
+#conversation-organization form {gap:14px}
+#conversation-organization form :is(p,label){margin:0}
+#conversation-organization #organization-reset {margin-right:auto}
+#conversation-organization #organization-color {border-radius:8px;border:1px solid var(--oc-line);background:var(--oc-surface)}
+#conversation-organization #organization-use-color {accent-color:var(--oc-accent);width:16px;height:16px}
+#conversation-organization #organization-original {overflow-wrap:anywhere;color:var(--oc-muted)}
+#confirm-dialog #confirm-description {color:var(--oc-muted);font-size:14px;margin:12px 0 22px;line-height:1.6;overflow-wrap:anywhere}
+body.discord-shell #room-management .invite-controls {align-items:end}
+body.discord-shell #room-management .invite-controls label {display:grid;align-content:end;margin:0;gap:6px}
+body.discord-shell #room-management #role-members .workspace-member>span {min-width:0}
+body.discord-shell #room-management #role-members select {width:min(100%,165px)}
+body.discord-shell .menu-dismiss.menu-symbol:hover {background:var(--oc-hover)!important;color:var(--oc-text)!important}
+
+/* Keyboard palette, transfer list and emoji pickers. */
+body.discord-shell .productivity-dialog .productivity-heading {align-items:center;margin-bottom:16px}
+body.discord-shell .productivity-dialog .productivity-heading h2 {
+  font-size:19px;line-height:1.25;color:var(--oc-text);letter-spacing:-.4px;
+}
+body.discord-shell #command-palette>input {
+  box-sizing:border-box;min-height:40px;padding:8px 12px 8px 38px;border:1px solid var(--oc-line);
+  border-radius:9px;color:var(--oc-text);font-size:14px;background:var(--oc-surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c8ba1' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") no-repeat 12px center/16px;
+}
+#command-palette .command-results {scrollbar-width:thin;max-height:min(400px,calc(100dvh - 263px))}
+@supports (height:round(down,80px,40px)) {
+  #command-palette .command-results {max-height:clamp(80px,round(down,100dvh - 263px,40px),400px)}
+}
+body.discord-shell #command-palette .command-result {
+  flex-direction:row;align-items:center;justify-content:space-between;gap:16px;min-height:40px;
+  background:transparent;border:0;border-radius:8px;margin:0;padding:9px 12px;
+}
+body.discord-shell #command-palette .command-result strong {min-width:0;overflow-wrap:anywhere;font-weight:500;line-height:1.35}
+body.discord-shell #command-palette .command-result small {min-width:0;max-width:48%;text-align:right;overflow-wrap:anywhere;color:var(--oc-muted);font-size:12px}
+body.discord-shell #command-palette .command-result:hover {background:var(--oc-hover)}
+body.discord-shell #command-palette .command-result[aria-selected=true] {background:var(--oc-selected);color:var(--oc-accent);outline:none;box-shadow:none}
+body.discord-shell :is(#command-palette,#archived-conversations,#transfer-center)>.field-hint {
+  margin:12px 0 0;padding-top:12px;border-top:1px solid var(--oc-line);font-size:12px;color:var(--oc-muted);
+}
+body.discord-shell :is(#archived-conversations,#transfer-center) .field-hint:only-child {color:var(--oc-muted);padding:16px 0;margin:0}
+body.discord-shell #transfer-center .productivity-field {display:flex;flex-direction:row;align-items:center;gap:14px;justify-content:space-between;font-size:13px}
+body.discord-shell #transfer-center .productivity-field select {width:min(245px,60%);margin:0;border-radius:8px;min-height:36px;background:var(--oc-surface)}
+body.discord-shell #emoji-dialog.emoji-popover {
+  max-height:min(390px,calc(100dvh - var(--inspector-chrome,35px) - 16px));padding:12px;
+  border-radius:13px;background:var(--oc-bg);border:1px solid var(--oc-line);animation:none;scrollbar-width:thin;
+}
+body.discord-shell :is(#emoji-dialog,#reaction-dialog) .menu-caption {
+  justify-content:space-between;padding:0 0 10px 4px;margin:0;border:0;
+}
+body.discord-shell :is(#emoji-dialog,#reaction-dialog) .menu-caption h2 {margin:0;font-size:17px}
+body.discord-shell #emoji-dialog .segmented {gap:3px;padding:3px;border:0;border-radius:9px;background:var(--oc-panel);margin:0 0 12px}
+body.discord-shell #emoji-dialog .segmented button {
+  min-width:0;background:transparent;border:0;padding:7px 8px;min-height:34px;
+  color:var(--oc-muted);border-radius:7px;font-size:13px;font-weight:550;
+}
+body.discord-shell #emoji-dialog .segmented button.selected {background:var(--oc-selected);color:var(--oc-accent)}
+body.discord-shell #emoji-dialog.emoji-popover #unicode-grid {
+  max-height:clamp(80px,calc(100dvh - 298px),206px);grid-auto-rows:38px;gap:4px;padding-block:0;
+}
+body.discord-shell #emoji-dialog.emoji-popover .emoji-credit {margin:9px 0 0;font-size:11px;line-height:1.45}
+body.discord-shell #reaction-dialog #reaction-unicode {grid-auto-rows:38px;max-height:clamp(80px,calc(100dvh - 310px),206px)}
+body.discord-shell #reaction-dialog h3 {margin:14px 0 6px;font-size:14px}
+body.discord-shell :is(#emoji-dialog,#reaction-dialog) .emoji-grid {scrollbar-width:thin;overscroll-behavior:contain}
+body.discord-shell :is(#emoji-dialog,#reaction-dialog) .emoji-grid button:is(:hover,:focus-visible) {
+  border-radius:8px;background:var(--oc-hover);outline-offset:-2px;
+}
+body.discord-shell #emoji-dialog #custom-grid .empty-small {font-size:13px;margin:6px 0 12px;color:var(--oc-muted)}
+@supports (appearance:base-select) {
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select,
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select::picker(select) {appearance:base-select}
+  body.discord-shell :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select {
+    padding-right:11px!important;align-items:center;gap:5px;
+  }
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select::picker(select) {
+    padding:5px;background:var(--oc-bg);color:var(--oc-text);border:1px solid var(--oc-line);border-radius:11px;
+    box-shadow:0 8px 24px #0002;max-height:min(310px,60dvh);max-width:calc(100vw - 24px);scrollbar-width:thin;
+  }
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) option {
+    font-size:13px;min-height:35px;padding:7px 10px;border-radius:7px;cursor:pointer;white-space:normal;overflow-wrap:anywhere;
+  }
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) option:checked {background:var(--oc-selected);color:var(--oc-accent)}
+  :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) option:hover {background:var(--oc-hover)}
+}
+@media (max-height:600px),(max-width:540px) {
+  body.discord-shell :is(#channel-editor-dialog,#room-notifications-dialog,#conversation-organization,#confirm-dialog) {--menu-pad:16px}
+  body.discord-shell #room-notifications-dialog .notice-row {padding:4px 0;line-height:1.25}
+  body.discord-shell #room-notifications-name {margin-bottom:8px}
+  body.discord-shell #room-management #role-members select {width:100%}
+  body.discord-shell #room-management .invite-controls {margin-block:12px}
+  body.discord-shell #room-management #invitation-rights {margin:6px 0}
+  body.discord-shell #room-management #room-management-name {margin:8px 0}
+  body.discord-shell #room-management .access-tabs {margin:8px 0}
+  body.discord-shell #room-actions-dialog .menu-section button {min-height:36px;padding-block:6px!important}
+}
+@media (pointer:coarse) {
+  body.discord-shell :is(#room-actions-dialog,#conversation-options) .menu-section button,
+  body.discord-shell :is(#message-tools-actions,#composer-add-menu) button {min-height:44px}
+}
+@media (forced-colors:active) {
+  body.discord-shell .menu-symbol::before {forced-color-adjust:none;background:ButtonText!important}
+  body.discord-shell .menu-section button:focus-visible {outline-color:Highlight}
+}

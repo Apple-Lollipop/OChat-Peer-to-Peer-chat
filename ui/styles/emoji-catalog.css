@@ -1,0 +1,55 @@
+/* The picker is anchored to the composer and keeps the conversation visible. */
+body.discord-shell #emoji-dialog.emoji-popover {
+  width:min(430px,calc(100vw - 24px));max-height:calc(100dvh - var(--inspector-chrome,35px) - 24px);
+  padding:15px 16px 10px;border-radius:16px;box-shadow:0 12px 40px #0003;
+}
+body.discord-shell #emoji-dialog .menu-caption {padding:0 0 8px}
+body.discord-shell #emoji-dialog .segmented {margin:0 0 10px}
+#unicode-panel {min-height:0}
+#unicode-panel svg {width:18px;height:18px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#unicode-panel .catalog-search {position:relative;margin:0 0 7px}
+#unicode-panel .catalog-search svg {position:absolute;left:11px;top:10px;color:var(--oc-muted)}
+body.discord-shell #emoji-dialog #emoji-find {
+  font:inherit;font-size:13px;border-radius:10px;margin:0;height:38px;min-height:0;width:100%;
+  color:var(--oc-text);border:1px solid var(--oc-line);padding:0 10px 0 37px;background:var(--oc-panel);
+}
+#emoji-dialog #emoji-find:focus {outline:2px solid var(--oc-accent);outline-offset:-1px}
+#unicode-panel .catalog-tabs {display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:2px}
+body.discord-shell #unicode-panel :is(.catalog-tabs,.catalog-footer,.catalog-meta) button {
+  display:grid;place-items:center;min-height:30px;min-width:0;background:none;color:var(--oc-muted);
+  border:0;border-radius:8px;box-shadow:none;padding:0 5px;margin:0;font:inherit;font-size:12px;
+}
+body.discord-shell #unicode-panel :is(.catalog-tabs,.catalog-footer,.catalog-meta) button:is(:hover,:focus-visible,[aria-pressed=true]){
+  color:var(--oc-accent);background:var(--oc-selected)
+}
+#unicode-panel button.catalog-star[aria-pressed=true] svg {fill:currentColor}
+#unicode-panel .catalog-meta {display:flex;align-items:center;font-size:13px;color:var(--oc-text);font-weight:600;min-height:29px;gap:6px;padding:2px}
+body.discord-shell #emoji-dialog #unicode-panel #unicode-grid {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(37px,1fr));gap:4px;
+  max-height:218px;height:clamp(100px,calc(100dvh - 337px),218px);
+  grid-auto-rows:39px;align-content:start;margin:0;padding:0;scrollbar-width:thin;overflow:auto;scrollbar-gutter:stable
+}
+body.discord-shell #emoji-dialog #unicode-panel .unicode-emoji {
+  position:relative;display:grid;place-items:center;font-size:24px;padding:3px;min-width:0;min-height:0;
+  background:transparent;border:none;border-radius:9px;box-shadow:none;margin:0;line-height:1;
+}
+body.discord-shell #emoji-dialog #unicode-panel .unicode-emoji:is(:hover,:focus-visible) {background:var(--oc-selected)}
+#emoji-dialog .unicode-emoji.has-variants::after {
+  content:"";position:absolute;bottom:2px;right:2px;border:3px solid transparent;
+  border-bottom-color:var(--oc-muted);transform:rotate(135deg)
+}
+#unicode-panel .catalog-empty {grid-column:1/-1;color:var(--oc-muted);font-size:13px;line-height:1.5;margin:12px 4px}
+#unicode-panel .catalog-footer {
+  display:flex;align-items:center;gap:5px;border-top:1px solid var(--oc-line);padding-top:7px;
+  margin-top:7px;min-height:35px;font-size:13px;color:var(--oc-muted)
+}
+#unicode-panel .catalog-footer span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+body.discord-shell #emoji-dialog.emoji-popover .emoji-credit {margin:7px 0 0;font-size:11px;line-height:1.35}
+.apple-emoji body.discord-shell :is(#message,#profile-bio-input,#thread-message) {font-family:"Ochat Input Text","Apple Color Emoji",sans-serif}
+.apple-emoji #emoji-dialog .unicode-emoji {font-family:"Apple Color Emoji",sans-serif}
+@media(max-height:610px){
+  body.discord-shell #emoji-dialog.emoji-popover {padding-block:10px}
+  body.discord-shell #emoji-dialog.emoji-popover .menu-caption {padding-block:0 5px}
+  body.discord-shell #emoji-dialog.emoji-popover .segmented {margin-bottom:6px}
+  body.discord-shell #emoji-dialog #unicode-panel #unicode-grid {height:clamp(85px,calc(100dvh - 365px),207px)}
+}

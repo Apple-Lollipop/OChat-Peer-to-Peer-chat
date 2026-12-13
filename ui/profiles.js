@@ -30,14 +30,15 @@
   }
   function bioChanged(){
     const input=$('profile-bio-input'),preview=$('bio-preview-text');preview.textContent=input.value||'Your bio will appear here.';preview.classList.toggle('empty',!input.value);
-    $('bio-save-status').textContent='';window.OchatEmoji?.render(preview);
+    window.OchatEmoji?.render(preview);
   }
   function setupBio(){
     const field=$('profile-bio-input').closest('fieldset'),input=$('profile-bio-input'),save=field.querySelector('button');save.id='save-bio';
     field.classList.add('bio-editor');field.querySelector('legend').textContent='Your profile';
-    const intro=node('p','field-hint','Introduce yourself with words and emojis. Choose Save bio to share your changes with connected peers.');
+    const intro=node('p','field-hint','Publishing shares your bio with connected peers. Saving settings keeps it private as a draft.');
+    intro.id='bio-audience';save.className='primary';
     const preview=node('div','bio-preview'),banner=node('div','bio-preview-banner'),identity=node('div','bio-preview-identity'),avatar=node('span','avatar'),name=node('strong');avatar.id='bio-preview-avatar';name.id='bio-preview-name';identity.append(avatar,name);const text=node('p');text.id='bio-preview-text';preview.append(banner,identity,text);
-    const controls=document.querySelector('.profile-photo-controls'),photoHint=controls.nextElementSibling;field.querySelector('legend').after(intro,preview,controls,photoHint);
+    const controls=document.querySelector('.profile-photo-controls'),photoHint=controls.nextElementSibling;field.querySelector('legend').after(preview);input.closest('label').after(intro);
     const tools=node('div','bio-tools'),choose=node('button','secondary','Add emoji');choose.id='bio-emoji-button';choose.type='button';choose.setAttribute('aria-expanded','false');choose.setAttribute('aria-controls','bio-emoji-picker');tools.append(choose,$('profile-bio-count'));input.closest('label').after(tools);
     const picker=node('section','bio-emoji-picker');picker.id='bio-emoji-picker';picker.hidden=true;picker.setAttribute('aria-label','Choose an emoji for your bio');
     const head=node('div','bio-picker-heading'),title=node('strong','','Choose emoji'),done=node('button','text-button','Close');done.type='button';done.onclick=()=>hideBioPicker(true);head.append(title,done);const grid=node('div','emoji-grid');grid.id='bio-emoji-grid';picker.append(head,grid);tools.after(picker);
@@ -46,7 +47,7 @@
       picker.hidden=false;choose.setAttribute('aria-expanded','true');window.OchatEmoji?.render(picker);grid.querySelector('button')?.focus({preventScroll:true});picker.scrollIntoView?.({block:'nearest'});
     };
     picker.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();hideBioPicker(true);}});
-    const status=node('span','bio-save-status');status.id='bio-save-status';status.setAttribute('role','status');const actions=node('div','bio-actions');actions.append(status,save);field.append(actions);
+    const status=node('span','bio-save-status');status.id='bio-save-status';status.setAttribute('role','status');const actions=node('div','bio-actions');actions.append(status,$('discard-bio'),save);field.append(actions,controls,photoHint);
     input.addEventListener('input',bioChanged);
     $('settings-dialog').addEventListener('close',()=>hideBioPicker(false));
     const account=document.querySelector('[data-settings-panel="account"]');account.prepend(field);account.querySelector('h3').textContent='Account & backup';

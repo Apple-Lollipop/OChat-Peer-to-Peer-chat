@@ -1,0 +1,57 @@
+body.discord-shell #voice-bar{
+  padding:10px;gap:7px;margin:6px 10px 10px;border-radius:12px;
+  background:var(--oc-surface);border:1px solid var(--oc-line);
+}
+body.discord-shell #voice-bar .dock-heading{gap:5px;padding:0;grid-template-columns:auto minmax(0,1fr) auto auto}
+body.discord-shell #voice-bar #dock-audio-settings{display:grid;place-items:center;min-width:30px;width:30px;height:34px;padding:4px;font-size:0;background:transparent;color:var(--oc-muted)}
+body.discord-shell #voice-bar #dock-audio-settings::before{display:block;content:'';width:18px;height:18px;background:currentColor;mask:var(--control-icon) center/contain no-repeat}
+body.discord-shell #voice-bar #dock-audio-settings:hover{background:var(--oc-hover)}
+body.discord-shell #voice-bar #voice-state{font-size:13px;font-weight:600;line-height:18px}
+body.discord-shell #voice-bar .dock-status-line{flex-wrap:wrap;row-gap:0}
+body.discord-shell #voice-bar :is(#voice-label,#voice-elapsed){font-size:12px;line-height:17px}
+body.discord-shell #voice-bar #voice-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.discord-shell #voice-bar #voice-hint{display:block;margin:0;font-size:12px;color:var(--oc-muted);line-height:17px}
+body.discord-shell #voice-bar:has(#mute-button[aria-pressed=true]) #voice-hint{color:var(--oc-danger)}
+body.discord-shell #voice-bar #stop-voice{background:#bc263b;color:white;border-radius:10px}
+body.discord-shell #voice-bar .visual-controls{grid-template-columns:1.6fr 1.6fr 1fr 1fr}
+body.discord-shell #voice-bar .visual-controls .dock-split .quick-device-menu{width:20px;min-width:20px!important;font-size:11px}
+body.discord-shell #voice-bar .visual-controls :is(#mute-button,#deafen-button){min-width:28px}
+body.discord-shell #screen-stop-now{background:#ba2539;color:white;font-size:13px;border:0;border-radius:8px;min-height:34px}
+body.discord-shell #voice-channel-view{padding:clamp(16px,3vw,36px);background:var(--oc-bg);text-align:center;overflow:auto}
+body.discord-shell #voice-channel-title{font-size:22px;letter-spacing:-.4px;margin:0 0 6px}
+body.discord-shell:not([data-visual-active=true]) .voice-channel-participants{grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:16px;justify-content:center;max-width:980px;margin:24px auto}
+body.discord-shell:not([data-visual-active=true]) .voice-channel-person{position:relative;min-height:165px;justify-content:center;min-width:0;background:var(--oc-surface);border:1px solid var(--oc-line);border-radius:16px;color:var(--oc-text);overflow-wrap:anywhere;box-shadow:none}
+body.discord-shell:not([data-visual-active=true]) .voice-channel-person[data-voice-speaking=true]{border-color:var(--oc-green);background:color-mix(in srgb,var(--oc-green) 7%,var(--oc-surface))}
+body.discord-shell:not([data-visual-active=true]) .voice-channel-person .avatar{width:64px;height:64px;font-size:24px}
+body.discord-shell #voice-channel-view .voice-peer-ping{display:none}
+#voice-channel-view .voice-channel-person .speaking-dot.speaking{position:absolute;right:12px;top:12px;width:26px;height:26px;padding:4px;background:var(--oc-green);color:var(--oc-bg);border-radius:50%}
+#voice-channel-view .voice-channel-person .speaking-dot svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75}
+#voice-channel-view .voice-channel-person .voice-state-badges{position:absolute;top:14px;right:14px}
+body.discord-shell #voice-channel-view>button{min-height:36px;border-radius:9px;padding:6px 16px;color:var(--oc-accent);background:var(--oc-selected)}
+body.discord-shell #join-voice,body.discord-shell #call-dialog{width:min(380px,94vw);padding:24px}
+body.discord-shell #join-voice h2,body.discord-shell #call-dialog h2{font-size:20px;margin-bottom:8px}
+#join-target{font-size:16px;color:var(--oc-accent);overflow-wrap:anywhere}
+:is(#join-voice,#call-dialog) .checkbox-row{display:flex;gap:9px;min-height:42px;align-items:center;font-size:14px}
+#join-audio{margin-block:8px}
+#screen-preview{width:min(660px,92vw);max-height:90vh;overflow:auto}
+#screen-preview .preview-slot video{width:100%;height:auto;max-height:50vh;object-fit:contain;background:#111419;border-radius:10px}
+body.discord-shell #conversation-panel>#voice-bar{margin:6px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,1fr);align-items:center;gap:6px 12px;max-height:33vh;overflow-y:auto}
+#conversation-panel>#voice-bar .visual-controls{grid-row:1;grid-column:2}
+#conversation-panel>#voice-bar #voice-hint{grid-row:2;grid-column:1}
+@media(max-width:550px){
+  body.discord-shell #conversation-panel>#voice-bar{grid-template-columns:1fr;gap:4px;padding:7px 10px}
+  #conversation-panel>#voice-bar .visual-controls{grid-row:auto;grid-column:auto}
+  body.discord-shell #conversation-panel>#voice-bar .dock-status{display:flex;align-items:baseline;gap:8px}
+  body.discord-shell #conversation-panel>#voice-bar .dock-status-line{flex:none}
+  body.discord-shell #conversation-panel>#voice-bar #voice-hint{font-size:11px;line-height:15px}
+}
+/* A focused video takes precedence over scrollback on a short screen. */
+@media(max-height:650px) and (max-width:899px){
+  body.discord-shell[data-stream-focused=true] #conversation-panel>#timeline{min-height:0;padding:0;flex-basis:0}
+  body.discord-shell[data-stream-focused=true] #conversation-panel>#visual-stage{flex-shrink:0}
+  body.discord-shell[data-stream-focused=true] #conversation-panel>#voice-bar{margin:3px 8px;gap:3px;padding:4px 8px}
+  body.discord-shell[data-stream-focused=true] #conversation-panel>#composer{margin-block:4px;min-height:40px}
+  body.discord-shell[data-stream-focused=true] #conversation-panel>.topbar{height:46px;min-height:46px}
+  body.discord-shell[data-stream-focused=true] #conversation-panel>.visual-stage{padding-block:3px}
+}
+@media(max-height:640px){body.discord-shell #sidebar-footer #voice-bar{max-height:30vh;overflow-y:auto}}

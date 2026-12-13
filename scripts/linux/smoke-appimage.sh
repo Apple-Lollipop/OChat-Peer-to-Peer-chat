@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 image=$(realpath "${1:?Pass the AppImage path}")
-output_dir=$(realpath "${2:?Pass the report directory}")
+output_dir=${2:?Pass the report directory}
 version=${3:?Pass the expected version}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 test -f "$image"
 file "$image"
 chmod +x "$image"
+mkdir -p /opt/ochat-smoke "$output_dir"
+output_dir=$(realpath "$output_dir")
 work=$(mktemp -d "/opt/ochat-smoke/appimage-$version-XXXXXX")
 mkdir -p "$work/data" "$work/config" "$work/cache" "$work/runtime"
 chmod 700 "$work/runtime"

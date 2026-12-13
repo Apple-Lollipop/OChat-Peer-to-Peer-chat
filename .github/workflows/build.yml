@@ -25,6 +25,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    # Recovery verifies both job names against the original build run.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: Linux tests
+          - os: windows-latest
+            name: Windows desktop tests
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci
+      - name: Check formatting and JavaScript tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          npm test
+      - name: Test the Rust core and Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake libssl-dev libasound2-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-pipewire gstreamer1.0-plugins-good xvfb xauth
+          xvfb-run -a cargo test --workspace --locked --no-fail-fast
+      - name: Check the workspace and test the Windows desktop
+        if: runner.os == 'Windows'
+        run: |
+          cargo check --workspace --locked
+          cargo test -p ochat --locked
+          npm run test:workspace
+          node scripts/qa/spelling.cjs
+          node scripts/qa/photo-viewer.cjs
+          node scripts/qa/sources.cjs
+          node scripts/qa/viewer-0124.cjs
   desktop:
     strategy:
       fail-fast: false
@@ -88,6 +139,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential cmake libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev patchelf libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-pipewire gstreamer1.0-plugins-good
+          sudo apt-get install -y xvfb xauth xdotool imagemagick dbus-x11
       - run: npm ci
       - name: Verify vendored security patch integrity
         run: node scripts/security/verify-vendored-glib.cjs
@@ -113,6 +165,9 @@ jobs:
         continue-on-error: true
         run: sccache --show-stats
       - run: node scripts/release/collect.cjs ${{ matrix.platform }}
+      - name: Check DEB dependencies and launch both Linux packages
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash scripts/ci/smoke-linux.sh
       - uses: actions/upload-artifact@v7
         with:
           name: Ochat-${{ matrix.os }}
@@ -126,6 +181,7 @@ jobs:
           name: Ochat-${{ matrix.os }}-logs
           path: |
             desktop-build.log
+            smoke-results/
           if-no-files-found: ignore
           retention-days: 7
   macos:
@@ -136,7 +192,7 @@ jobs:
   release:
     name: Publish GitHub release
     timeout-minutes: 20
-    needs: [desktop, macos]
+    needs: [tests, desktop, macos]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
     runs-on: ubuntu-24.04
     permissions:

@@ -7,6 +7,7 @@ description = "Private peer-to-peer messaging"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 ochat-core = { path = "../crates/ochat-core" }
@@ -14,12 +15,14 @@ serde_json = "1"
 anyhow = "1"
 base64 = "0.22"
 zeroize = "1"
+spellbook = "0.4.2"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-global-shortcut = "2"
+tempfile = "3"
 tokio = { version = "1", features = ["sync"] }
 uuid = "1"
 serde = { version = "1", features = ["derive"] }

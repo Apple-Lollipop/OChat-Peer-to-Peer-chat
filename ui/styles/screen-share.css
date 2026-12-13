@@ -1,0 +1,180 @@
+/* Notification controls are separate from recording and playback tests. */
+#settings-dialog .call-tone-row {display:flex;gap:12px;align-items:center}
+#settings-dialog .call-tone-row label.checkbox-row {display:contents}
+#settings-dialog .call-tone-row .checkbox-row span {flex:1}
+#settings-dialog .call-tone-row input[type=checkbox] {order:2}
+#settings-dialog .call-tone-row {min-height:46px}
+#settings-dialog .call-tone-row button {
+  order:1;display:grid;place-items:center;flex:none;width:30px;height:30px;min-height:0;
+  border:1px solid var(--oc-line);padding:0;background:transparent;color:var(--oc-muted);border-radius:50%;
+}
+#settings-dialog .call-tone-row button svg {width:15px;height:15px;fill:currentColor}
+#settings-dialog .call-tone-row button:is(:hover,:focus-visible) {color:var(--oc-accent);background:var(--oc-selected)}
+#settings-dialog .call-tone-row+.field-hint {margin-top:0!important}
+
+/* Options and the private preview use the same destination header and footer. */
+body.discord-shell dialog:is(#capture-options-dialog,#screen-preview):modal:not(#navigation-dialog) {
+  --cast-pad:24px;
+  --cast-quiet:color-mix(in srgb,var(--oc-surface) 56%,var(--oc-bg));
+  position:fixed;inset:var(--inspector-chrome,35px) 0 0;
+  margin:auto;display:flex;flex-direction:column;gap:0;box-sizing:border-box;
+  width:574px;max-width:calc(100vw - 24px);max-height:calc(100dvh - var(--inspector-chrome,35px) - 22px);
+  overflow:hidden;padding:0;border:1px solid var(--oc-line);border-radius:16px;
+  color:var(--oc-text);background:var(--oc-bg);font:14px/1.45 "Segoe UI","Ochat Sans",system-ui,sans-serif;
+}
+body.discord-shell dialog#screen-preview:modal:not(#navigation-dialog) {width:700px}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .cast-heading {
+  display:flex;gap:13px;flex:none;align-items:center;
+  margin:0;padding:var(--cast-pad) var(--cast-pad) 0;
+}
+.cast-heading-text {min-width:0;flex:1}
+.cast-heading .cast-icon {
+  width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:12px;
+  background:var(--oc-selected);color:var(--oc-accent);
+}
+.cast-heading .cast-icon svg,#capture-options-form svg {
+  display:block;flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .cast-heading h2 {
+  margin:0;font:650 21px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--oc-text);letter-spacing:-.4px;
+}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .cast-heading p {
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:13px;margin:3px 0 0;color:var(--oc-muted);line-height:1.4;
+}
+body.discord-shell #capture-options-form {
+  flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:0;margin:0;
+}
+#capture-options-form .cast-body {
+  overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+  padding:13px var(--cast-pad) 6px;min-height:0;
+}
+body.discord-shell #capture-options-form .field-hint,body.discord-shell #screen-preview>p.field-hint {
+  margin:0 0 16px;font-size:13px;line-height:1.5;color:var(--oc-muted);
+}
+#capture-presets {display:grid;gap:9px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:6px}
+body.discord-shell #capture-presets button.cast-preset {
+  display:flex;gap:0;flex-direction:column;align-items:flex-start;justify-content:center;position:relative;
+  padding:13px 15px;min-width:0;text-align:left;white-space:normal;height:auto;min-height:100px;
+  margin:0;border:1px solid var(--oc-line);border-radius:12px;box-shadow:none;
+  color:var(--oc-text);background:var(--cast-quiet);line-height:1.35;
+}
+body.discord-shell #capture-presets button.cast-preset:hover {border-color:var(--oc-muted)}
+body.discord-shell #capture-presets button.cast-preset[aria-pressed=true] {
+  background:var(--oc-selected);box-shadow:inset 0 0 0 1px var(--oc-accent);border-color:var(--oc-accent);
+}
+#capture-presets .cast-preset>svg {margin-bottom:10px;color:var(--oc-muted)}
+#capture-presets .cast-preset[aria-pressed=true]>svg {color:var(--oc-accent)}
+#capture-presets .cast-preset strong {font-weight:600;font-size:14px}
+#capture-presets .cast-preset small {font-size:12px;color:var(--oc-muted);font-weight:400;margin:3px 0 0}
+.cast-preset .cast-check {
+  position:absolute;right:11px;top:11px;background:var(--oc-accent);color:var(--oc-bg);
+  width:17px;height:17px;display:grid;place-items:center;border-radius:50%;
+}
+#capture-options-form .cast-check svg {width:13px;height:13px;stroke-width:2.5}
+.cast-preset[aria-pressed=false] .cast-check {visibility:hidden}
+body.discord-shell #capture-custom {margin:0;padding:0;border:0;border-radius:0;background:transparent}
+body.discord-shell #capture-custom summary {
+  display:flex;align-items:center;cursor:pointer;gap:10px;padding:12px 0;
+  list-style:none;line-height:1.4;font-size:13px;font-weight:550;color:var(--oc-text);
+}
+#capture-custom summary::-webkit-details-marker {display:none}
+#capture-custom summary:hover {color:var(--oc-accent)}
+#capture-custom summary::after {
+  content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg);margin:0 5px 3px 0;
+}
+#capture-custom[open] summary::after {transform:rotate(225deg);margin-block:4px 0}
+#capture-custom summary .cast-summary {margin-left:auto;font-size:12px;color:var(--oc-muted);font-weight:400}
+#capture-custom .cast-fields {display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:9px;align-items:end;padding:2px 0 15px}
+#capture-custom .cast-field {min-width:0}
+body.discord-shell #capture-custom label {display:block;margin:0 0 6px;color:var(--oc-muted);font-size:12px}
+body.discord-shell #capture-custom select {
+  box-sizing:border-box;display:block;width:100%;margin:0;min-height:37px;
+  background:var(--oc-surface);border:1px solid var(--oc-line);border-radius:8px;
+  padding:6px 8px;cursor:pointer;font:inherit;font-size:13px;color:var(--oc-text);
+}
+body.discord-shell #capture-options-form .cast-option {
+  display:flex;align-items:center;gap:12px;min-height:0;padding:14px 0;
+  margin:0;cursor:pointer;border:0;border-top:1px solid var(--oc-line);border-radius:0;background:none;
+}
+#capture-options-form .cast-option>svg {width:19px;height:19px;color:var(--oc-muted)}
+#capture-options-form .cast-option>span {flex:1;min-width:0}
+#capture-options-form .cast-option strong {font-size:14px;font-weight:550}
+#capture-options-form .cast-option small {display:block;font:400 12.5px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--oc-muted);margin:2px 0 0}
+#capture-options-form .cast-option:has(:disabled) {cursor:default}
+body.discord-shell #capture-options-form .cast-option input[type=checkbox] {
+  appearance:none;box-sizing:border-box;position:relative;flex:0 0 36px;order:2;width:36px;height:21px;
+  min-height:0;cursor:pointer;border-radius:20px;margin:0;padding:0;border:0;
+  background:color-mix(in srgb,var(--oc-muted) 65%,var(--oc-panel));box-shadow:none;
+}
+body.discord-shell #capture-options-form .cast-option input[type=checkbox]::before {
+  display:block;content:'';position:absolute;inset:3px auto auto 3px;width:15px;height:15px;
+  border-radius:50%;background:white;box-shadow:0 1px 3px #0003;
+}
+body.discord-shell #capture-options-form .cast-option input[type=checkbox]:checked {
+  background:var(--accent);
+}
+body.discord-shell #capture-options-form .cast-option input[type=checkbox]:checked::before {
+  transform:translateX(15px);background:var(--accent-foreground);
+}
+#capture-options-form .cast-option input:disabled {opacity:.5;cursor:default}
+#capture-options-form #capture-options-error {
+  flex:none;max-height:18dvh;overflow:auto;margin:5px var(--cast-pad) 10px;
+  color:var(--oc-danger);font-size:13px;overflow-wrap:anywhere;
+}
+#capture-options-error:empty {display:none}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions {
+  flex:none;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;
+  padding:15px var(--cast-pad);margin:0;border-top:1px solid var(--oc-line);background:var(--oc-bg);
+}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions button {
+  width:auto;min-height:37px;height:auto;white-space:normal;line-height:1.3;
+  margin:0;padding:9px 16px;border:0;border-radius:9px;font-size:14px;font-weight:550;
+  background:var(--oc-surface);color:var(--oc-text);
+}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions button.primary {
+  background:var(--accent);color:var(--accent-foreground);
+}
+body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions button:hover:not(:disabled) {
+  filter:brightness(1.09);box-shadow:inset 0 0 0 1px var(--oc-muted);
+}
+body.discord-shell #screen-preview>p.field-hint {padding-inline:var(--cast-pad);margin:12px 0}
+body.discord-shell #screen-preview .preview-slot {
+  margin-inline:var(--cast-pad);border-radius:10px;overflow:hidden;min-height:70px;
+  display:flex;align-items:center;justify-content:center;background:#101217;aspect-ratio:16/9;
+}
+body.discord-shell #screen-preview .preview-slot video {height:100%;width:100%;max-height:100%;object-fit:contain}
+#screen-preview .cast-facts {
+  flex:none;margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-start;
+  font-size:12px;font-weight:500;color:var(--oc-muted);padding:13px var(--cast-pad);
+}
+#screen-preview .cast-facts span+span::before {content:'·';margin-right:8px}
+#screen-preview .cast-facts span.has-audio {color:var(--oc-accent)}
+body.discord-shell #screen-preview #preview-audio {margin:0 0 10px;font-size:12px;color:var(--oc-text)}
+@media(max-height:650px),(max-width:550px){
+  body.discord-shell dialog:is(#capture-options-dialog,#screen-preview):modal:not(#navigation-dialog) {--cast-pad:16px}
+  body.discord-shell :is(#capture-options-dialog,#screen-preview) .cast-heading h2 {font-size:18px}
+  #capture-options-form .cast-body {padding-block:8px 0}
+  body.discord-shell #capture-options-form .field-hint {margin-bottom:9px}
+  #capture-presets {gap:6px;margin-bottom:0}
+  body.discord-shell #capture-presets button.cast-preset {padding:9px 10px;min-height:80px}
+  #capture-presets .cast-preset>svg {margin-bottom:4px;height:18px;width:18px}
+  #capture-presets .cast-preset strong {font-size:13px}
+  body.discord-shell #capture-custom summary {padding-block:9px}
+  body.discord-shell #capture-options-form .cast-option {padding-block:10px}
+  body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions {padding-block:11px}
+  #screen-preview .cast-facts {gap:5px;padding-block:9px}
+}
+@media(max-width:415px){
+  #capture-presets .cast-preset small {font-size:11px}
+  #capture-custom .cast-fields {grid-template-columns:1fr 1fr}
+  #capture-custom .cast-field:last-child {grid-column:1/-1}
+  #capture-custom summary .cast-summary {max-width:42%;text-align:right}
+}
+@media(forced-colors:active){
+  body.discord-shell #capture-options-form .cast-option input[type=checkbox] {appearance:auto}
+  body.discord-shell #capture-options-form .cast-option input[type=checkbox]::before {display:none}
+  body.discord-shell #capture-presets button.cast-preset[aria-pressed=true] {border:2px solid Highlight}
+}

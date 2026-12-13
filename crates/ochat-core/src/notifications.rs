@@ -9,14 +9,20 @@ use uuid::Uuid;
 #[derive(Default)]
 pub struct VoiceMembershipGate {
     active: Option<(Uuid, HashSet<String>)>,
+    local_session: Option<Uuid>,
 }
 impl VoiceMembershipGate {
+    /// Restarting the device or changing its volume keeps the same logical session.
+    pub fn connected(&mut self, session: Uuid) -> bool {
+        self.local_session.replace(session) != Some(session)
+    }
     pub fn clear(&mut self) {
         self.active = None;
+        self.local_session = None;
     }
     pub fn remove(&mut self, room: Uuid) {
         if self.active.as_ref().is_some_and(|(id, _)| *id == room) {
-            self.clear();
+            self.active = None;
         }
     }
     pub fn consider(
@@ -128,7 +134,8 @@ pub fn notification_body(text: &str, preview: bool, mentioned: bool) -> String {
         }
         // Revealing a message preview must not implicitly reveal a spoiler.
         let mut visible = String::new();
-        let mut remaining = text;
+        let safe_text = crate::invitations::summary(text);
+        let mut remaining = safe_text.as_str();
         while let Some(start) = remaining.find("||") {
             let Some(end) = remaining[start + 2..].find("||") else {
                 break;
@@ -211,6 +218,42 @@ impl MessageSoundGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn call_cues_deduplicate_device_restarts_and_keep_independent_preferences() {
+        use crate::audio::CallCue;
+        let session = Uuid::new_v4();
+        let mut gate = VoiceMembershipGate::default();
+        assert!(gate.connected(session));
+        gate.consider(session, true, std::iter::empty());
+        gate.consider(session, false, std::iter::empty());
+        assert!(!gate.connected(session));
+        gate.clear();
+        assert!(gate.connected(session));
+        let mut settings: crate::settings::Settings =
+            serde_json::from_str(r#"{"message_sound":false,"voice_join_sound":false}"#).unwrap();
+        assert!(CallCue::Screen.enabled(&settings));
+        assert!(!CallCue::Join.enabled(&settings));
+        assert!(CallCue::Leave.enabled(&settings));
+        settings.screen_share_sound = false;
+        assert!(!CallCue::Screen.enabled(&settings));
+        settings.sound_volume = 0.0;
+        assert!(!CallCue::Leave.enabled(&settings));
+        settings.sound_volume = 1.0;
+        settings.availability = "busy".into();
+        assert!(!CallCue::Leave.enabled(&settings));
+        let screen = CallCue::Screen.samples();
+        assert_ne!(screen, CallCue::Join.samples());
+        assert_ne!(screen, CallCue::Leave.samples());
+        assert_ne!(screen, crate::audio::notification_samples(false));
+        for cue in [CallCue::Join, CallCue::Leave, CallCue::Screen] {
+            let samples = cue.samples();
+            assert!((12000..24000).contains(&samples.len()));
+            let peak = samples.iter().map(|s| s.abs()).fold(0.0, f32::max);
+            assert!((0.1..0.3).contains(&peak));
+            assert_eq!(samples.first(), Some(&0.0));
+            assert_eq!(samples.last(), Some(&0.0));
+        }
+    }
     #[test]
     fn voice_cues_track_remote_members_without_replaying_on_refresh_or_self_join() {
         let mut gate = VoiceMembershipGate::default();

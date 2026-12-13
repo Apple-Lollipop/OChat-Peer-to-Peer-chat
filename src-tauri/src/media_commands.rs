@@ -7,7 +7,7 @@ pub async fn prepare_capture(
     room: Uuid,
     media: Uuid,
     kind: String,
-) -> Reply<()> {
+) -> Reply<Uuid> {
     if webview.label() != "main"
         || !webview
             .url()
@@ -41,6 +41,10 @@ pub async fn prepare_capture(
         .prepare(&kind, room, media, lease)
 }
 #[tauri::command]
+pub fn release_capture_permission(state: State<'_, DesktopState>, token: Uuid) {
+    state.effects.capture_permissions.release(token);
+}
+#[tauri::command]
 pub async fn save_video_preferences(
     state: State<'_, DesktopState>,
     video: ochat_core::settings::VideoPreferences,
@@ -51,42 +55,145 @@ pub async fn save_video_preferences(
         .await
         .map_err(error)
 }
-#[tauri::command]
-pub async fn send_visual_packet(
-    app: tauri::AppHandle,
-    state: State<'_, DesktopState>,
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PacketMetadata {
     room: Uuid,
     control: VisualControl,
     sequence: u64,
     timestamp: u64,
     key: bool,
-    data: String,
-) -> Reply<usize> {
+    #[serde(default)]
+    low_bytes: usize,
+}
+
+// Local IPC only. A two-byte LE header length and JSON metadata precede the
+// original compressed frame. The network protocol and peer checks stay intact.
+fn unpack_visual(bytes: &[u8]) -> Reply<(PacketMetadata, &[u8], Option<&[u8]>)> {
+    const INVALID: &str = "Invalid video packet";
+    let &[lo, hi, ..] = bytes else {
+        return Err(INVALID.into());
+    };
+    let length = usize::from(u16::from_le_bytes([lo, hi]));
+    if length > 1024 || bytes.len() <= length + 2 {
+        return Err(INVALID.into());
+    }
+    let (meta, data) = bytes[2..].split_at(length);
+    let packet: PacketMetadata = serde_json::from_slice(meta).map_err(|_| INVALID)?;
+    let primary = data.len().checked_sub(packet.low_bytes).ok_or(INVALID)?;
+    if !packet.control.active
+        || packet.control.kind == VisualKind::SystemAudio
+        || primary == 0
+        || primary > ochat_core::visual::MAX_PACKET
+        || packet.low_bytes > ochat_core::visual::MAX_PACKET
+        || (packet.low_bytes > 0
+            && (packet.control.kind != VisualKind::Screen
+                || packet.control.profile.codec != ochat_core::visual::VisualCodec::Vp8))
+    {
+        return Err(INVALID.into());
+    }
+    let (main, low) = data.split_at(primary);
+    Ok((packet, main, (!low.is_empty()).then_some(low)))
+}
+
+#[tauri::command]
+pub async fn send_visual_packet(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+    request: tauri::ipc::Request<'_>,
+) -> Reply<ochat_core::visual::VisualSendStats> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
+        return Err("Missing video packet".into());
+    };
+    let (
+        PacketMetadata {
+            room,
+            control,
+            sequence,
+            timestamp,
+            key,
+            ..
+        },
+        data,
+        low,
+    ) = unpack_visual(body)?;
     let account = node(&state).await?;
     let sent = account
-        .send_visual_packet(
+        .send_visual_variants(
             room,
             control.clone(),
             sequence,
             timestamp,
             key,
-            data.clone(),
+            data.to_vec(),
+            low.map(<[u8]>::to_vec),
         )
         .await
         .map_err(error)?;
-    state.effects.viewer.route(
-        &app,
-        &Event::VisualPacket {
-            room,
-            peer: account.id(),
-            control,
-            sequence,
-            timestamp,
-            key,
-            data,
-        },
-    );
+    if state
+        .effects
+        .viewer
+        .displays(room, &account.id(), control.kind, control.media)
+    {
+        state.effects.viewer.route(
+            &app,
+            &Event::VisualPacket {
+                room,
+                peer: account.id(),
+                control,
+                sequence,
+                timestamp,
+                key,
+                data: STANDARD.encode(data),
+            },
+        );
+    }
     Ok(sent)
+}
+
+#[test]
+fn binary_video_ipc_is_bounded_and_preserves_frame_bytes() {
+    let id = Uuid::new_v4();
+    let meta = serde_json::to_vec(&serde_json::json!({
+        "room":id,"sequence":5,"timestamp":1234567,"key":true,
+        "control":{"kind":"screen","session":id,"media":id,"active":true}
+    }))
+    .unwrap();
+    let mut packet = (meta.len() as u16).to_le_bytes().to_vec();
+    packet.extend(meta);
+    for len in 0..=packet.len() {
+        assert!(unpack_visual(&packet[..len]).is_err());
+    }
+    let frame = [0xff, 0xd8, 0x00, 0x80, 0xff, 0xd9];
+    packet.extend(frame);
+    let (header, bytes, low) = unpack_visual(&packet).unwrap();
+    assert!(low.is_none());
+    assert_eq!(header.room, id);
+    assert_eq!(header.timestamp, 1234567);
+    assert_eq!(bytes, frame);
+    packet.extend(vec![1; ochat_core::visual::MAX_PACKET]);
+    assert!(unpack_visual(&packet).is_err());
+    assert!(unpack_visual(&[1, 0, 0xff, 1]).is_err());
+    assert!(unpack_visual(&[0xff, 0xff]).is_err());
+    let two = |length| {
+        let meta = serde_json::to_vec(&serde_json::json!({
+            "room":id,"sequence":5,"timestamp":1234567,"key":false,"low_bytes":length,
+            "control":{"kind":"screen","session":id,"media":id,"active":true,
+            "profile":{"codec":"vp8","width":1280,"height":720,"fps":30}}
+        }))
+        .unwrap();
+        let mut packet = (meta.len() as u16).to_le_bytes().to_vec();
+        packet.extend(meta);
+        packet.extend([1, 2, 3, 4, 5, 6, 7]);
+        packet
+    };
+    let packet = two(3);
+    let (_, main, low) = unpack_visual(&packet).unwrap();
+    assert_eq!(main, &[1, 2, 3, 4]);
+    assert_eq!(low.unwrap(), &[5, 6, 7]);
+    assert!(unpack_visual(&two(7)).is_err());
+    assert!(unpack_visual(&two(8)).is_err());
 }
 #[tauri::command]
 pub async fn start_system_audio(

@@ -5,38 +5,99 @@
   let target = null, generation = 0, origin = null;
   const dialog = make('dialog', 'organization-dialog');
   dialog.id = 'conversation-organization'; dialog.setAttribute('aria-labelledby', 'organization-title');
-  dialog.innerHTML = `<form method="dialog"><header><h2 id="organization-title">Organize conversation</h2><button type="button" id="organization-close" class="icon-button" aria-label="Close">×</button></header><p id="organization-original" class="field-hint"></p><label>Local nickname<input id="organization-nickname" maxlength="80" placeholder="Use original name" autocomplete="off"></label><label>Folder<input id="organization-folder" maxlength="80" list="organization-folders" placeholder="No folder" autocomplete="off"></label><datalist id="organization-folders"></datalist><label class="organization-color-row">Conversation color<input id="organization-color" type="color" value="#007AFF"><input id="organization-use-color" type="checkbox"> Use color</label><p class="field-hint">Only visible to you. Included in your encrypted backup.</p><p id="organization-error" class="error" role="alert"></p><footer><button type="button" id="organization-reset" class="secondary">Reset</button><button type="button" id="organization-cancel" class="secondary">Cancel</button><button type="submit" id="organization-save" class="primary">Save</button></footer></form>`;
+  const t = text => window.OchatI18n?.t(text) || text;
+  dialog.innerHTML = `<form method="dialog">
+    <header><h2 id="organization-title"></h2><button type="button" id="organization-close" class="icon-button" aria-label="Close">×</button></header>
+    <div class="organization-identity"><span class="avatar" aria-hidden="true"></span>
+      <div><strong id="organization-current" translate="no"></strong><p id="organization-original" translate="no"></p></div>
+    </div>
+    <div class="organization-name">
+      <label id="organization-label" for="organization-nickname"></label>
+      <button type="button" class="text-button" id="organization-reset">Restore original name</button>
+      <input id="organization-nickname" maxlength="80" autocomplete="off" aria-describedby="organization-hint">
+      <p class="field-hint" id="organization-hint">Only visible to you.</p>
+    </div>
+    <label>Folder<input id="organization-folder" maxlength="80" list="organization-folders" placeholder="No folder" autocomplete="off"></label>
+    <datalist id="organization-folders"></datalist>
+    <div class="organization-color-row"><label for="organization-color">Conversation color</label>
+      <input id="organization-color" type="color" value="#007AFF">
+      <label><input id="organization-use-color" type="checkbox"> Use color</label>
+    </div>
+    <p id="organization-error" class="error" role="alert"></p>
+    <footer><button type="button" id="organization-cancel" class="secondary">Cancel</button><button type="submit" id="organization-save" class="primary">Save</button></footer>
+    </form>`;
   document.body.append(dialog);
   const trigger = make('button', 'secondary full', 'Organize conversation…'); trigger.type = 'button'; trigger.id = 'organize-conversation';
   $('room-actions-dialog').append(trigger);
   const close = () => dialog.close();
   $('organization-close').onclick = close; $('organization-cancel').onclick = close;
   dialog.addEventListener('click', e => { if (e.target === dialog) { const r = dialog.getBoundingClientRect(); if(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close(); } });
-  dialog.addEventListener('close', () => { target = null; for (const id of ['organization-nickname','organization-folder','organization-original','organization-error']) { const n=$(id); if('value' in n)n.value=''; else n.textContent=''; } $('organization-folders').replaceChildren(); if (origin?.isConnected)origin.focus({preventScroll:true}); origin=null; });
+  const avatar = dialog.querySelector('.avatar');
+  dialog.addEventListener('close', () => {
+    target = null;
+    for (const id of ['organization-nickname','organization-folder','organization-current','organization-original','organization-error']) {
+      const n=$(id); if('value' in n)n.value=''; else n.textContent='';
+    }
+    profileAvatar(avatar,'');
+    $('organization-folders').replaceChildren();
+    if (origin?.isConnected && origin.getClientRects().length) origin.focus({preventScroll:true});
+    else if (unlocked && !document.querySelector('dialog[open]')) $('room-actions-toggle').focus({preventScroll:true});
+    origin=null;
+  });
   function preference(id) { return conversationLayout.preferences?.[id] || {}; }
+  function editLabel(direct) { return t(direct ? 'Edit conversation' : 'Edit room'); }
+  function labels() {
+    if (!target) return;
+    const context=conversationContext(target);
+    $('organization-title').textContent=editLabel(context.direct);
+    $('organization-label').textContent=t(context.direct?'Local nickname':'Room name');
+    $('organization-nickname').placeholder=t(context.direct?'Enter a nickname':'Enter a room name');
+    $('organization-original').textContent=context.title!==context.originalTitle
+      ? t('Original name · {name}').replace('{name}',()=>context.originalTitle) : '';
+  }
+  window.addEventListener('ochat-language',labels);
   trigger.onclick = () => {
     if(!unlocked || !selectedRoom) return;
     target=selectedRoom; generation=sessionGeneration; origin=document.activeElement;
-    const room=allRooms().find(r=>r.id===target), current=preference(target);
-    $('organization-original').textContent=`Original name: ${room?.name || conversationContext(target).title}`;
+    const context=conversationContext(target), current=preference(target);
+    profileAvatar(avatar,context.originalTitle,context.direct?context.peer?.avatar_hash:context.room?.image_hash,context.peer?.id || '');
+    avatar.classList.toggle('group-avatar',!context.direct);
+    $('organization-current').textContent=context.title;
+    labels();
     $('organization-nickname').value=current.nickname || ''; $('organization-folder').value=current.folder || '';
     $('organization-use-color').checked=!!current.color; $('organization-color').value=current.color || '#007AFF';
     $('organization-folders').replaceChildren();
     for(const name of [...new Set(Object.values(conversationLayout.preferences || {}).map(p=>p.folder).filter(Boolean))].sort()) {const option=make('option');option.value=name;$('organization-folders').append(option);}
     $('room-actions-dialog').close();show(dialog.id);$('organization-nickname').focus();
   };
-  $('organization-reset').onclick=()=>{$('organization-nickname').value='';$('organization-folder').value='';$('organization-use-color').checked=false;};
+  $('organization-reset').onclick=()=>{
+    $('organization-nickname').value='';
+    $('organization-nickname').focus();
+  };
+  $('organization-color').oninput=()=>{ $('organization-use-color').checked=true; };
   dialog.querySelector('form').onsubmit = async e => {
     e.preventDefault();if(!target || !unlocked || generation!==sessionGeneration)return;
     const room=target, epoch=generation, value={...preference(target),nickname:$('organization-nickname').value.trim(),folder:$('organization-folder').value.trim(),color:$('organization-use-color').checked?$('organization-color').value.toUpperCase():null};
-    if([value.nickname,value.folder].some(v=>[...v].length>80 || /[\x00-\x1f\x7f]/.test(v))) {$('organization-error').textContent='Use up to 80 characters without control characters.';return;}
+    if([value.nickname,value.folder].some(v=>[...v].length>80 || /[\x00-\x1f\x7f]/.test(v))) {$('organization-error').textContent=t('Use up to 80 characters without control characters.');return;}
     const preferences={...(conversationLayout.preferences || {})}; if(value.nickname || value.folder || value.color || value.archived)preferences[room]=value;else delete preferences[room];
     $('organization-save').disabled=true;
-    try { await saveLayout({...conversationLayout,preferences}); if(!unlocked || epoch!==sessionGeneration)return; const saved=preference(room);if(JSON.stringify(saved)!==JSON.stringify(preferences[room] || {})){$('organization-error').textContent='Could not save these changes. Please try again.';return;}render();close(); }
+    try {
+      await saveLayout({...conversationLayout,preferences});
+      if(!unlocked || epoch!==sessionGeneration || room!==target || !dialog.open)return;
+      const saved=preference(room);
+      if(JSON.stringify(saved)!==JSON.stringify(preferences[room] || {})){
+        $('organization-error').textContent=t('Could not save these changes. Please try again.');
+        return;
+      }
+      render();close();
+      toast('Changes saved.','success');
+    }
     finally {$('organization-save').disabled=false;}
   };
   function decorate() {
     trigger.disabled=!unlocked || !selectedRoom;
+    const text=editLabel(allRooms().find(r=>r.id===selectedRoom)?.capacity===2);
+    if(trigger.textContent!==text)trigger.textContent=text;
     for(const node of document.querySelectorAll('.room-item,.conversation-tab-entry')) {
       const id=node.dataset.key, value=preference(id); node.style.removeProperty('--conversation-color');node.classList.toggle('has-conversation-color',!!value.color);
       if(/^#[0-9a-f]{6}$/i.test(value.color || ''))node.style.setProperty('--conversation-color',value.color);

@@ -67,7 +67,7 @@ async fn source(
         return Ok(None);
     }
     if let Ok(client) = node(state).await?.room_node(room) {
-        if client.read_offered_file(id, 0, 0).map_err(error)?.is_some() {
+        if client.id() == peer && client.read_offered_file(id, 0, 0).map_err(error)?.is_some() {
             return Ok(Some(ChatMediaSource::Offered(client)));
         }
     }
@@ -81,13 +81,12 @@ async fn source(
     else {
         return Ok(None);
     };
-    Ok(account
-        .get::<PathBuf>(&format!("desktop_download/{room}/{id}"))
-        .map_err(error)?
-        .map(|path| ChatMediaSource::Download {
+    Ok(
+        desktop::download_path(&account, room, peer, id)?.map(|path| ChatMediaSource::Download {
             path,
             size: record.total,
-        }))
+        }),
+    )
 }
 
 async fn read(
@@ -159,9 +158,10 @@ pub async fn receive_chat_media(
 }
 
 fn write_copy(source: &ChatMediaSource, id: Uuid, destination: &Path) -> Reply<()> {
-    let temp = destination.with_file_name(format!(".ochat-{id}.copy"));
-    let written = (|| {
-        let mut output = std::fs::File::create(&temp).map_err(error)?;
+    let parent = destination.parent().ok_or("Choose a destination folder")?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+    {
+        let output = staged.as_file_mut();
         let mut offset = 0;
         loop {
             let (size, bytes) = source.read(id, offset, MEDIA_CHUNK)?.ok_or(UNAVAILABLE)?;
@@ -175,13 +175,40 @@ fn write_copy(source: &ChatMediaSource, id: Uuid, destination: &Path) -> Reply<(
             }
         }
         output.sync_all().map_err(error)?;
-        drop(output);
-        std::fs::rename(&temp, destination).map_err(error)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
     }
-    written
+    staged.persist_noclobber(destination).map_err(|failure| {
+        if failure.error.kind() == std::io::ErrorKind::AlreadyExists {
+            "This file already exists. Choose another name".to_owned()
+        } else {
+            error(failure.error)
+        }
+    })?;
+    Ok(())
+}
+
+#[test]
+fn media_copies_leave_existing_files_intact_and_remove_incomplete_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    let target = dir.path().join("copy");
+    let id = Uuid::new_v4();
+    let existing = dir.path().join(format!(".ochat-{id}.copy"));
+    std::fs::write(&path, "original").unwrap();
+    std::fs::write(&existing, "unrelated").unwrap();
+    std::fs::write(&target, "keep").unwrap();
+    let source = ChatMediaSource::Download {
+        path: path.clone(),
+        size: 8,
+    };
+    assert!(write_copy(&source, id, &target).is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+    assert_eq!(std::fs::read(&existing).unwrap(), b"unrelated");
+    let fresh = dir.path().join("new");
+    write_copy(&source, id, &fresh).unwrap();
+    assert_eq!(std::fs::read(&fresh).unwrap(), b"original");
+    std::fs::write(&path, "changed").unwrap();
+    assert!(write_copy(&source, id, &dir.path().join("interrupted")).is_err());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
 }
 
 /// Saves a copy wherever the user chooses. Returns false when the dialog is cancelled.
@@ -194,11 +221,11 @@ pub async fn save_chat_media(
     id: Uuid,
     name: String,
 ) -> Reply<bool> {
-    let source = source(&state, room, &peer, id).await?.ok_or(UNAVAILABLE)?;
+    let account = vault(&state).await?;
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Save a copy of this file")
+            .set_title("Save a copy — choose a new file name")
             .set_file_name(&name)
             .blocking_save_file()
     })
@@ -208,13 +235,19 @@ pub async fn save_chat_media(
         return Ok(false);
     };
     let destination = picked.into_path().map_err(error)?;
+    if !Arc::ptr_eq(&account, &vault(&state).await?) {
+        return Err(UNAVAILABLE.into());
+    }
+    let source = source(&state, room, &peer, id).await?.ok_or(UNAVAILABLE)?;
     let target = destination.clone();
     tauri::async_runtime::spawn_blocking(move || write_copy(&source, id, &target))
         .await
         .map_err(error)??;
-    vault(&state)
-        .await?
-        .put(&format!("desktop_download/{room}/{id}"), &destination)
+    account
+        .put(
+            &format!("desktop_download/{room}/{id}/{peer}"),
+            &destination,
+        )
         .map_err(error)?;
     Ok(true)
 }

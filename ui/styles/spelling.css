@@ -1,0 +1,65 @@
+::highlight(ochat-spelling) {
+  text-decoration: underline wavy var(--oc-danger, #e55962);
+  text-decoration-thickness: 1px;
+}
+.spelling-marks {
+  position: fixed;
+  pointer-events: none;
+  z-index: 15;
+  overflow: hidden;
+  color: var(--oc-danger, #e55962);
+}
+.spelling-marks > span {
+  position: absolute;
+  box-sizing: border-box;
+  border-bottom: 2px dotted currentColor;
+}
+.spelling-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 9999;
+  width: min(226px, calc(100vw - 12px));
+  max-height: calc(100vh - 44px);
+  overflow: auto;
+  padding: 5px;
+  background: var(--oc-panel);
+  color: var(--oc-text);
+  border: 1px solid var(--oc-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 24%);
+}
+.spelling-menu > strong {
+  display: block;
+  padding: 6px 10px 7px;
+  color: var(--oc-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.spelling-menu > button {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  height: auto;
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+}
+.spelling-menu > button:last-child {
+  margin-top: 5px;
+  color: var(--oc-muted);
+  font-size: 13px;
+}
+.spelling-menu > button:is(:hover, :focus-visible) {
+  color: var(--oc-text);
+  background: var(--oc-selected);
+}

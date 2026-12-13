@@ -13,6 +13,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::Sha256;
 use std::{
+    collections::BTreeSet,
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -22,12 +23,23 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const MAX_BACKUP: u64 = 256 * 1024 * 1024;
+const LEGACY_BACKUP_RECORDS: usize = 100_000;
+const MAX_BACKUP_CLEAR: usize = (MAX_BACKUP * 3 / 4 - 4096) as usize;
+const SCAN_BATCH: usize = 512;
 #[path = "vault_blobs.rs"]
 mod vault_blobs;
+#[path = "vault_history.rs"]
+mod vault_history;
+#[cfg(test)]
+#[path = "vault_history_bench.rs"]
+mod vault_history_bench;
 #[path = "vault_media.rs"]
 mod vault_media;
 #[path = "vault_recovery.rs"]
 mod vault_recovery;
+#[cfg(test)]
+#[path = "vault_volume_tests.rs"]
+mod vault_volume_tests;
 #[derive(Serialize, Deserialize)]
 struct Header {
     version: u8,
@@ -40,6 +52,42 @@ struct Header {
 #[cfg(test)]
 mod index_tests {
     use super::*;
+    #[test]
+    fn startup_purges_room_tombstones_together_and_keeps_unrelated_objects() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (vault, _) = Vault::create(temp.path(), "Sample", "temporary account password")?;
+        let [a, b, keep] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+        let mut layout = crate::settings::ConversationLayout::default();
+        for id in [a, b, keep] {
+            layout.order.push(id);
+            layout.pinned.push(id);
+            for name in [
+                format!("history/{id}/entry"),
+                format!("room_image_detail/{id}"),
+                format!("read/{id}"),
+                format!("emojis/bank/{id}"),
+            ] {
+                vault.put(&name, &id)?;
+            }
+        }
+        vault.put("profile/conversations", &layout)?;
+        vault.put(&format!("forgotten_room/{a}"), &a)?;
+        vault.prune_unused_images()?;
+        let removed = [a, b].into();
+        for _ in 0..2 {
+            vault.purge_removed_rooms(&removed)?;
+            for prefix in ["history/", "room_image_detail/", "read/", "emojis/bank/"] {
+                assert_eq!(vault.list::<Uuid>(prefix)?, vec![keep]);
+            }
+            assert_eq!(vault.list::<Uuid>("forgotten_room/")?, vec![a]);
+            let saved = vault
+                .get::<crate::settings::ConversationLayout>("profile/conversations")?
+                .unwrap();
+            assert_eq!(saved.order, vec![keep]);
+            assert_eq!(saved.pinned, vec![keep]);
+        }
+        Ok(())
+    }
     #[test]
     fn prefix_reads_skip_unrelated_payloads_and_follow_writes_deletes_and_rollback() {
         let temp = tempfile::tempdir().unwrap();
@@ -90,6 +138,59 @@ struct Backup {
     data: String,
 }
 
+// v3 uses the same JSON envelope, JSON array of records and single authenticated
+// ciphertext as v2. A separate derivation context binds the larger record policy
+// to this format. v1 and v2 share the original derivation context by design.
+fn backup_domain(version: u8) -> Result<&'static [u8]> {
+    match version {
+        1 | 2 => Ok(b"ochat/v2/backup"),
+        3 => Ok(b"ochat/v3/backup"),
+        _ => anyhow::bail!("Unsupported backup version"),
+    }
+}
+
+fn portable_key(key: &str) -> bool {
+    ![
+        "transfer/",
+        "send_file/",
+        "received_media/",
+        "desktop_download/",
+        "desktop_transfer/",
+    ]
+    .iter()
+    .any(|prefix| key.starts_with(prefix))
+}
+
+#[derive(Debug)]
+struct BackupTooLarge;
+impl std::fmt::Display for BackupTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Account is too large for the 256 MiB encrypted backup format. No data was exported.",
+        )
+    }
+}
+impl std::error::Error for BackupTooLarge {}
+
+fn write_archive(path: &Path, write: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(path.parent().context("Invalid backup location")?)?;
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
+// Only names are cached. For transactional writes consult SQLite after commit
+// or rollback, so deleted keys cannot accumulate or hide rolled-back data.
+#[derive(Default)]
+struct RecordIndex {
+    keys: BTreeSet<String>,
+    changed: BTreeSet<String>,
+}
+
 pub struct Vault {
     root: Zeroizing<[u8; 32]>,
     key: Zeroizing<[u8; 32]>,
@@ -97,7 +198,8 @@ pub struct Vault {
     directory: PathBuf,
     db: Mutex<Connection>,
     // Logical record names are indexed only in unlocked memory, never on disk.
-    index: Mutex<Option<std::collections::BTreeMap<String, Vec<u8>>>>,
+    index: Mutex<Option<RecordIndex>>,
+    history_index: Mutex<Option<vault_history::HistoryIndex>>,
     _lock: File,
 }
 
@@ -219,6 +321,37 @@ fn guard_path(directory: &Path) -> Result<PathBuf> {
         blake3::hash(name.as_encoded_bytes()).to_hex()
     )))
 }
+// A crash can land between the two directory renames of a replacement.
+// Only an explicit journal AND both intact sibling profiles identify this
+// window. After installation the stage no longer exists, so even a stale
+// journal can never undo an intentional account reset.
+fn interrupted_import(directory: &Path) -> Option<PathBuf> {
+    if directory.try_exists().ok()? {
+        return None;
+    }
+    let marker = guard_path(directory).ok()?.with_extension("import");
+    if !fs::symlink_metadata(&marker).ok()?.is_file() {
+        return None;
+    }
+    let id = Uuid::from_slice(&read_bounded(&marker, 16).ok()?).ok()?;
+    let parent = directory.parent()?;
+    let stage = parent.join(format!(".ochat-import-{id}"));
+    let previous = parent.join(format!(".ochat-previous-{id}"));
+    for candidate in [&stage, &previous] {
+        if !fs::symlink_metadata(candidate).ok()?.is_dir()
+            || !fs::symlink_metadata(candidate.join("vault.sqlite"))
+                .ok()?
+                .is_file()
+            || !fs::symlink_metadata(candidate.join("profile.json"))
+                .ok()?
+                .is_file()
+        {
+            return None;
+        }
+        read_header(candidate).ok()?;
+    }
+    Some(previous)
+}
 fn lock_profile(directory: &Path) -> Result<File> {
     let path = guard_path(directory)?;
     fs::create_dir_all(path.parent().unwrap())?;
@@ -231,6 +364,12 @@ fn lock_profile(directory: &Path) -> Result<File> {
     }
     let file = options.open(path)?;
     file.try_lock_exclusive().context("This account is already open in another Ochat process. Lock it before importing or unlocking elsewhere")?;
+    if let Some(previous) = interrupted_import(directory) {
+        fs::rename(previous, directory)
+            .context("Could not recover the interrupted account import")?;
+        // The abandoned staging profile is left untouched for inspection.
+        let _ = fs::remove_file(guard_path(directory)?.with_extension("import"));
+    }
     Ok(file)
 }
 
@@ -239,7 +378,7 @@ impl Vault {
         &self.directory
     }
     pub fn exists(directory: &Path) -> bool {
-        directory.join("profile.json").exists()
+        directory.join("profile.json").exists() || interrupted_import(directory).is_some()
     }
     pub fn create(directory: &Path, name: &str, password: &str) -> Result<(Self, String)> {
         let name = crate::protocol::clean_name(name)?;
@@ -300,6 +439,7 @@ impl Vault {
             directory: directory.into(),
             db: Mutex::new(db),
             index: Mutex::new(None),
+            history_index: Mutex::new(None),
             _lock: lock,
         })
     }
@@ -379,6 +519,18 @@ impl Vault {
         self.put_in(&self.db.lock().unwrap(), key, value)
     }
     fn put_in<T: Serialize>(&self, db: &Connection, key: &str, value: &T) -> Result<()> {
+        let object = self.write_object_in(db, key, value)?;
+        self.note_history_write(db, &object);
+        Ok(())
+    }
+    // Callers writing several related timeline records can publish their
+    // in-memory indexes together once the SQLite transaction has committed.
+    fn write_object_in<T: Serialize>(
+        &self,
+        db: &Connection,
+        key: &str,
+        value: &T,
+    ) -> Result<Object> {
         let object = Object {
             key: key.into(),
             value: serde_json::to_value(value)?,
@@ -388,22 +540,26 @@ impl Vault {
         let nonce: [u8; 24] = rand::random();
         let data = encrypt(&self.key, &nonce, &self.aad(&id), &clear)?;
         db.execute("INSERT INTO objects(id,nonce,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET nonce=excluded.nonce,data=excluded.data", params![id.as_slice(), nonce.as_slice(), data])?;
-        let mut index = self.index.lock().unwrap();
-        if let Some(records) = index.as_mut() {
-            records.insert(key.into(), id.to_vec());
-            if records.len() >= 100_000 {
-                // Bound hint/tombstone memory and recheck the authoritative account limit.
-                *index = None;
+        self.note_record_change(db, key, true);
+        Ok(object)
+    }
+    fn note_record_change(&self, db: &Connection, key: &str, present: bool) {
+        if let Some(index) = self.index.lock().unwrap().as_mut() {
+            if !db.is_autocommit() {
+                index.changed.insert(key.to_owned());
+            } else if present {
+                index.keys.insert(key.to_owned());
+            } else {
+                index.keys.remove(key);
             }
         }
-        Ok(())
     }
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
         self.get_in(&self.db.lock().unwrap(), key)
     }
     fn get_in<T: DeserializeOwned>(&self, db: &Connection, key: &str) -> Result<Option<T>> {
         let id = self.storage_id(key);
-        let mut query = db.prepare("SELECT nonce,data FROM objects WHERE id=?1")?;
+        let mut query = db.prepare_cached("SELECT nonce,data FROM objects WHERE id=?1")?;
         let mut rows = query.query(params![id.as_slice()])?;
         let Some(row) = rows.next()? else {
             return Ok(None);
@@ -422,71 +578,85 @@ impl Vault {
     }
     pub fn list<T: DeserializeOwned>(&self, prefix: &str) -> Result<Vec<T>> {
         let db = self.db.lock().unwrap();
-        let mut index = self.index.lock().unwrap();
-        if index.is_none() {
-            *index = Some(
-                self.objects_in(&db)?
-                    .into_iter()
-                    .map(|object| (object.key.clone(), self.storage_id(&object.key).to_vec()))
-                    .collect(),
-            );
+        let mut cache = self.index.lock().unwrap();
+        if cache.is_none() {
+            let mut index = RecordIndex::default();
+            let mut history = vault_history::HistoryIndex::default();
+            self.visit_in(&db, |object| {
+                history.observe(&object);
+                index.keys.insert(object.key);
+                Ok(())
+            })?;
+            *cache = Some(index);
+            *self.history_index.lock().unwrap() = Some(history);
         }
-        let mut query = db.prepare("SELECT nonce,data FROM objects WHERE id=?1")?;
+        let index = cache.as_mut().unwrap();
+        if !index.changed.is_empty() {
+            let mut query = db.prepare_cached("SELECT 1 FROM objects WHERE id=?1")?;
+            for key in &index.changed {
+                if query.exists(params![self.storage_id(key).as_slice()])? {
+                    index.keys.insert(key.clone());
+                } else {
+                    index.keys.remove(key);
+                }
+            }
+            index.changed.clear();
+        }
         let mut result = Vec::new();
-        for (key, id) in index.as_ref().unwrap().range(prefix.to_owned()..) {
+        for key in index.keys.range(prefix.to_owned()..) {
             if !key.starts_with(prefix) {
                 break;
             }
-            let mut rows = query.query(params![id])?;
-            // Deleted records and rolled-back inserts can remain in this hint index.
-            // SQLite is authoritative; no cached content or presence is trusted.
-            let Some(row) = rows.next()? else {
-                continue;
-            };
-            let nonce: Vec<u8> = row.get(0)?;
-            let data: Vec<u8> = row.get(1)?;
-            let clear = decrypt(
-                &self.key,
-                nonce.as_slice().try_into()?,
-                &self.aad(id),
-                &data,
-            )?;
-            let object: Object = serde_json::from_slice(&clear)?;
-            ensure!(
-                object.key == *key && *id == self.storage_id(key),
-                "Record identity mismatch"
-            );
-            result.push(serde_json::from_value(object.value)?);
+            if let Some(value) = self.get_in(&db, key)? {
+                result.push(value);
+            }
         }
         Ok(result)
     }
-    fn objects(&self) -> Result<Vec<Object>> {
-        let db = self.db.lock().unwrap();
-        self.objects_in(&db)
-    }
-    fn objects_in(&self, db: &Connection) -> Result<Vec<Object>> {
-        let mut query = db.prepare("SELECT id,nonce,data FROM objects")?;
-        let mut rows = query.query([])?;
-        let mut objects = Vec::new();
-        while let Some(row) = rows.next()? {
-            ensure!(objects.len() < 100_000, "Account record limit exceeded");
-            let id: Vec<u8> = row.get(0)?;
-            let nonce: Vec<u8> = row.get(1)?;
-            let data: Vec<u8> = row.get(2)?;
-            let clear = decrypt(
-                &self.key,
-                nonce.as_slice().try_into()?,
-                &self.aad(&id),
-                &data,
-            )?;
-            let object: Object = serde_json::from_slice(&clear)?;
-            ensure!(
-                id == self.storage_id(&object.key),
-                "Record identity mismatch"
-            );
-            objects.push(object);
+
+    // Each cursor seeks directly past the previous rowid. One read transaction
+    // pins all batches to the same snapshot, including the final short page.
+    fn visit_in(&self, db: &Connection, mut visit: impl FnMut(Object) -> Result<()>) -> Result<()> {
+        let snapshot = db
+            .is_autocommit()
+            .then(|| db.unchecked_transaction())
+            .transpose()?;
+        let mut after = None;
+        loop {
+            let sql = if after.is_some() {
+                "SELECT rowid,id,nonce,data FROM objects WHERE rowid>?2 ORDER BY rowid LIMIT ?1"
+            } else {
+                "SELECT rowid,id,nonce,data FROM objects ORDER BY rowid LIMIT ?1"
+            };
+            let mut query = db.prepare_cached(sql)?;
+            let mut rows = if let Some(last) = after {
+                query.query(params![SCAN_BATCH as i64, last])?
+            } else {
+                query.query(params![SCAN_BATCH as i64])?
+            };
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                after = Some(row.get::<_, i64>(0)?);
+                let id = row.get_ref(1)?.as_blob()?;
+                let nonce = row.get_ref(2)?.as_blob()?;
+                let data = row.get_ref(3)?.as_blob()?;
+                let clear = decrypt(&self.key, nonce.try_into()?, &self.aad(id), data)?;
+                let object: Object = serde_json::from_slice(&clear)?;
+                ensure!(
+                    id == self.storage_id(&object.key),
+                    "Record identity mismatch"
+                );
+                visit(object)?;
+                count += 1;
+            }
+            if count < SCAN_BATCH {
+                break;
+            }
         }
-        Ok(objects)
+        if let Some(snapshot) = snapshot {
+            snapshot.commit()?;
+        }
+        Ok(())
     }
     pub fn apply_channel_catalogue(
         &self,
@@ -495,135 +665,196 @@ impl Vault {
         deleted: Option<Uuid>,
     ) -> Result<()> {
         let mut db = self.db.lock().unwrap();
-        let objects = self.objects_in(&db)?;
-        let default = crate::channels::default_channel(room, crate::channels::ChannelKind::Text).id;
-        let belongs = |value: &serde_json::Value| {
-            value["event"]["channel"]
-                .as_str()
-                .or_else(|| value["event"]["offer"]["channel"].as_str())
-                .and_then(|s| s.parse::<Uuid>().ok())
-                .unwrap_or(default)
-        };
-        let ids: std::collections::HashSet<String> = objects
-            .iter()
-            .filter(|o| {
-                o.key.starts_with(&format!("history/{room}/")) && deleted == Some(belongs(&o.value))
-            })
-            .filter_map(|o| {
-                o.value["event"]["id"]
-                    .as_str()
-                    .or_else(|| o.value["event"]["offer"]["id"].as_str())
-                    .map(str::to_owned)
-            })
-            .collect();
         let tx = db.transaction()?;
+        let mut files = Vec::new();
         if let Some(channel) = deleted {
-            for object in &objects {
-                let related = (object.key.starts_with(&format!("history/{room}/"))
-                    || object.key.starts_with(&format!("file_decisions/{room}/")))
-                    && belongs(&object.value) == channel;
-                let tools = [format!("updates/{room}/"), format!("delivery/{room}/")]
-                    .iter()
-                    .any(|prefix| object.key.starts_with(prefix))
-                    && (ids
-                        .iter()
-                        .any(|id| object.key.split('/').any(|part| part == id))
-                        || object.value["message"]["id"]
+            let default =
+                crate::channels::default_channel(room, crate::channels::ChannelKind::Text).id;
+            let belongs = |value: &serde_json::Value| {
+                value["channel"]
+                    .as_str()
+                    .or_else(|| value["offer"]["channel"].as_str())
+                    .or_else(|| value[0]["channel"].as_str())
+                    .and_then(|s| s.parse::<Uuid>().ok())
+                    .unwrap_or(default)
+                    == channel
+            };
+            let mut ids = std::collections::HashSet::new();
+            let mut keys = Vec::new();
+            let mut tools = Vec::new();
+            let history = format!("history/{room}/");
+            let decisions = format!("file_decisions/{room}/");
+            let updates = format!("updates/{room}/");
+            let deliveries = format!("delivery/{room}/");
+            let send = format!("send_file/{room}/");
+            let received = format!("received_media/{room}/");
+            let selection = format!("channel_view/{room}");
+            let read = format!("read/{channel}");
+            let inline = format!("inline/{room}/{channel}/");
+            let index = format!("blob-index/{inline}");
+            self.visit_in(&tx, |Object { key, value }| {
+                if key.starts_with(&history) || key.starts_with(&decisions) {
+                    let event = &value["event"];
+                    if belongs(event) {
+                        if key.starts_with(&history) {
+                            if let Some(id) = event["id"]
+                                .as_str()
+                                .or_else(|| event["offer"]["id"].as_str())
+                            {
+                                ids.insert(id.to_owned());
+                            }
+                        }
+                        keys.push(key);
+                    }
+                } else if key.starts_with(&updates) || key.starts_with(&deliveries) {
+                    tools.push((key, value["message"]["id"].as_str().map(str::to_owned)));
+                } else if key.starts_with(&send) || key.starts_with(&received) {
+                    if belongs(&value) {
+                        if let Some(context) = value["context"]
                             .as_str()
-                            .is_some_and(|id| ids.contains(id)));
-                let selection = object.key == format!("channel_view/{room}")
-                    && object.value.as_str() == Some(channel.to_string().as_str());
-                let offered = (object.key.starts_with(&format!("send_file/{room}/"))
-                    || object.key.starts_with(&format!("received_media/{room}/")))
-                    && (object.value["offer"]["channel"]
-                        .as_str()
-                        .or_else(|| object.value[0]["channel"].as_str())
-                        .and_then(|s| s.parse::<Uuid>().ok())
-                        .unwrap_or(default)
-                        == channel);
-                if offered
-                    || related
-                    || tools
-                    || selection
-                    || object.key == format!("read/{channel}")
-                    || object.key.starts_with(&format!("inline/{room}/{channel}/"))
-                    || object
-                        .key
-                        .starts_with(&format!("blob-index/inline/{room}/{channel}/"))
+                            .and_then(|s| s.parse::<Uuid>().ok())
+                        {
+                            let folder = if key.starts_with(&send) {
+                                "file-staging"
+                            } else {
+                                "received-media"
+                            };
+                            files.push(
+                                self.directory
+                                    .join(folder)
+                                    .join(room.to_string())
+                                    .join(format!("{context}.bin")),
+                            );
+                        }
+                        keys.push(key);
+                    }
+                } else if key == read
+                    || key.starts_with(&inline)
+                    || key.starts_with(&index)
+                    || (key == selection && value.as_str() == Some(channel.to_string().as_str()))
                 {
-                    self.delete_record_in(&tx, &object.key)?;
+                    keys.push(key);
+                }
+                Ok(())
+            })?;
+            for (key, message) in tools {
+                if key.split('/').any(|part| ids.contains(part))
+                    || message.is_some_and(|id| ids.contains(&id))
+                {
+                    keys.push(key);
                 }
             }
-        }
-        self.put_in(&tx, &format!("channels/{room}"), catalogue)?;
-        if let Some(channel) = deleted {
-            if let Some(object) = objects.iter().find(|o| o.key == "profile/settings") {
-                let mut settings: Settings = serde_json::from_value(object.value.clone())?;
+            if let Some(mut settings) = self.get_in::<Settings>(&tx, "profile/settings")? {
                 settings.room_notifications.remove(&channel);
                 self.put_in(&tx, "profile/settings", &settings)?;
             }
-        }
-        tx.commit()?;
-        if let Some(channel) = deleted {
-            for object in &objects {
-                let folder = if object.key.starts_with(&format!("send_file/{room}/")) {
-                    "file-staging"
-                } else if object.key.starts_with(&format!("received_media/{room}/")) {
-                    "received-media"
-                } else {
-                    continue;
-                };
-                if object.value["offer"]["channel"]
-                    .as_str()
-                    .and_then(|s| s.parse::<Uuid>().ok())
-                    == Some(channel)
-                {
-                    if let Some(context) = object.value["context"]
-                        .as_str()
-                        .and_then(|s| s.parse::<Uuid>().ok())
-                    {
-                        let _ = fs::remove_file(
-                            self.directory
-                                .join(folder)
-                                .join(room.to_string())
-                                .join(format!("{context}.bin")),
-                        );
-                    }
-                }
+            for key in keys {
+                self.delete_record_in(&tx, &key)?;
             }
+        }
+        self.put_in(&tx, &format!("channels/{room}"), catalogue)?;
+        tx.commit()?;
+        for file in files {
+            let _ = fs::remove_file(file);
         }
         Ok(())
     }
+    pub(crate) fn remove_checkpoint(&self, room: Uuid, peer: &str, id: Uuid) -> Result<()> {
+        self.delete_record_in(
+            &self.db.lock().unwrap(),
+            &format!("transfer/{room}/{peer}/{id}"),
+        )
+    }
     pub fn delete_prefix(&self, prefix: &str) -> Result<()> {
         let mut db = self.db.lock().unwrap();
-        let objects = self.objects_in(&db)?;
         let tx = db.transaction()?;
-        for object in objects.into_iter().filter(|o| o.key.starts_with(prefix)) {
-            self.delete_record_in(&tx, &object.key)?;
+        let mut keys = Vec::new();
+        self.visit_in(&tx, |object| {
+            if object.key.starts_with(prefix) {
+                keys.push(object.key);
+            }
+            Ok(())
+        })?;
+        for key in keys {
+            self.delete_record_in(&tx, &key)?;
         }
         tx.commit()?;
         Ok(())
     }
     pub fn export(&self, path: &Path) -> Result<()> {
+        self.export_versioned(path).map(|_| ())
+    }
+    pub fn export_versioned(&self, path: &Path) -> Result<u8> {
+        self.export_bounded(path, MAX_BACKUP_CLEAR)
+    }
+    fn export_bounded(&self, path: &Path, max_clear: usize) -> Result<u8> {
+        // Count only portable records, including the referenced inline images.
+        // Never accumulate an unbounded Vec<Object> before checking the limit.
+        let mut clear = Zeroizing::new(vec![b'[']);
+        let mut count = 0usize;
+        self.visit_portable(|object| {
+            let item = Zeroizing::new(serde_json::to_vec(&object)?);
+            if clear.len().saturating_add(item.len()).saturating_add(2) > max_clear {
+                return Err(BackupTooLarge.into());
+            }
+            if count > 0 {
+                clear.push(b',');
+            }
+            clear.extend_from_slice(&item);
+            count += 1;
+            Ok(())
+        })?;
+        clear.push(b']');
+        let version = if count > LEGACY_BACKUP_RECORDS { 3 } else { 2 };
         let salt: [u8; 32] = rand::random();
         let nonce = rand::random();
-        let key = Zeroizing::new(derive(&self.root, &salt, b"ochat/v2/backup"));
-        let clear = Zeroizing::new(serde_json::to_vec(&self.backup_objects()?)?);
-        ensure!(
-            clear.len() as u64 <= MAX_BACKUP * 3 / 4 - 4096,
-            "Account is too large for the 256 MiB backup format"
-        );
-        let data = URL_SAFE_NO_PAD.encode(encrypt(&key, &nonce, self.profile.as_bytes(), &clear)?);
-        write_private(
-            path,
-            &serde_json::to_vec(&Backup {
-                version: 2,
-                profile: self.profile,
-                salt,
-                nonce,
-                data,
-            })?,
-        )
+        let key = Zeroizing::new(derive(&self.root, &salt, backup_domain(version)?));
+        let ciphertext = encrypt(&key, &nonce, self.profile.as_bytes(), &clear)?;
+        drop(clear);
+        let data = URL_SAFE_NO_PAD.encode(ciphertext);
+        write_archive(path, |file| {
+            serde_json::to_writer(
+                &mut *file,
+                &Backup {
+                    version,
+                    profile: self.profile,
+                    salt,
+                    nonce,
+                    data,
+                },
+            )?;
+            ensure!(file.metadata()?.len() <= MAX_BACKUP, BackupTooLarge);
+            Ok(())
+        })?;
+        Ok(version)
+    }
+    fn migration_copy(&self, path: &Path, max_clear: usize) -> Result<()> {
+        match self.export_bounded(path, max_clear) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.is::<BackupTooLarge>() => {}
+            Err(error) => return Err(error),
+        }
+        // A legacy profile can exceed the portable format. Preserve the
+        // pre-migration encrypted database and its header locally instead of
+        // blocking startup or silently skipping the safety copy.
+        let snapshot = tempfile::Builder::new()
+            .prefix(".ochat-migration-")
+            .tempdir_in(&self.directory)?;
+        let db_path = snapshot.path().join("vault.sqlite");
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "VACUUM INTO ?1",
+            params![db_path.to_str().context("Invalid local backup path")?],
+        )?;
+        File::options().write(true).open(db_path)?.sync_all()?;
+        let header = read_bounded(&self.directory.join("profile.json"), 4095)?;
+        write_private(&snapshot.path().join("profile.json"), &header)?;
+        fs::rename(
+            snapshot.path(),
+            self.directory
+                .join(format!("pre-0.10-{}.local", Uuid::new_v4())),
+        )?;
+        Ok(())
     }
     /// Upgrade only metadata, atomically, after preserving an encrypted safety copy.
     pub fn migrate_channels(&self) -> Result<()> {
@@ -638,7 +869,7 @@ impl Vault {
                     .directory
                     .join(format!("pre-0.10-{}.ochat-backup", Uuid::new_v4()));
             }
-            self.export(&path)?;
+            self.migration_copy(&path, MAX_BACKUP_CLEAR)?;
         }
         let mut values = vec![("profile/schema".to_string(), serde_json::json!(3))];
         let identity = self.identity();
@@ -692,74 +923,86 @@ impl Vault {
         Ok(())
     }
     pub fn purge_room(&self, room: Uuid) -> Result<()> {
-        self.purge_room_inner(room, false)
+        self.purge_rooms_inner(&[room].into(), false)
     }
     pub fn forget_room(&self, room: Uuid) -> Result<()> {
-        self.purge_room_inner(room, true)
+        self.purge_rooms_inner(&[room].into(), true)
     }
-    fn purge_room_inner(&self, room: Uuid, forget: bool) -> Result<()> {
+    pub(crate) fn purge_removed_rooms(
+        &self,
+        rooms: &std::collections::HashSet<Uuid>,
+    ) -> Result<()> {
+        self.purge_rooms_inner(rooms, false)
+    }
+    fn purge_rooms_inner(
+        &self,
+        rooms: &std::collections::HashSet<Uuid>,
+        forget: bool,
+    ) -> Result<()> {
+        if rooms.is_empty() {
+            return Ok(());
+        }
         let mut db = self.db.lock().unwrap();
-        let objects = self.objects_in(&db)?;
-        let layout = objects
-            .iter()
-            .find(|o| o.key == "profile/conversations")
-            .map(|o| serde_json::from_value::<crate::settings::ConversationLayout>(o.value.clone()))
-            .transpose()?;
+        let tx = db.transaction()?;
+        let layout =
+            self.get_in::<crate::settings::ConversationLayout>(&tx, "profile/conversations")?;
         let settings = if forget {
-            objects
-                .iter()
-                .find(|o| o.key == "profile/settings")
-                .map(|o| serde_json::from_value::<Settings>(o.value.clone()))
-                .transpose()?
+            self.get_in::<Settings>(&tx, "profile/settings")?
         } else {
             None
         };
-        let prefixes = [
-            format!("desktop_transfer/{room}/"),
-            format!("desktop_download/{room}/"),
-            format!("transfer/{room}/"),
-            format!("send_file/{room}/"),
-            format!("received_media/{room}/"),
-            format!("issued_invite/{room}/"),
-            format!("admission/{room}/"),
-            format!("inline/{room}/"),
-            format!("blob-index/inline/{room}/"),
-            format!("updates/{room}/"),
-            format!("delivery/{room}/"),
-            format!("missed_call/{room}/"),
-            format!("history/{room}/"),
-            format!("file_decisions/{room}/"),
-            format!("room_image_detail/{room}"),
-        ];
-        let room_key = format!("room/{room}");
-        let bank_key = format!("emojis/bank/{room}");
-        let read_key = format!("read/{room}");
-        let image_key = format!("room_image/{room}");
-        let catalogue_key = format!("channels/{room}");
-        let view_key = format!("channel_view/{room}");
-        let mut channel_reads = vec![format!(
-            "read/{}",
-            crate::channels::default_channel(room, crate::channels::ChannelKind::Text).id
-        )];
-        if let Some(object) = objects.iter().find(|o| o.key == catalogue_key) {
-            let catalogue: crate::channels::Catalogue =
-                serde_json::from_value(object.value.clone())?;
-            channel_reads.extend(
-                catalogue
-                    .records
-                    .iter()
-                    .map(|r| format!("read/{}", r.channel.id)),
+        // Tombstones persist across launches. Match all of them in one pass,
+        // including channel markers that live outside their room namespace.
+        let mut exact = std::collections::HashSet::new();
+        let mut prefixes = BTreeSet::new();
+        let mut read_ids = rooms.clone();
+        for &room in rooms {
+            for kind in [
+                "desktop_transfer",
+                "desktop_download",
+                "transfer",
+                "send_file",
+                "received_media",
+                "issued_invite",
+                "admission",
+                "inline",
+                "blob-index/inline",
+                "updates",
+                "delivery",
+                "missed_call",
+                "history",
+                "file_decisions",
+            ] {
+                prefixes.insert(format!("{kind}/{room}/"));
+            }
+            prefixes.insert(format!("room_image_detail/{room}"));
+            for kind in [
+                "room",
+                "emojis/bank",
+                "room_image",
+                "channels",
+                "channel_view",
+            ] {
+                exact.insert(format!("{kind}/{room}"));
+            }
+            read_ids.insert(
+                crate::channels::default_channel(room, crate::channels::ChannelKind::Text).id,
             );
+            if let Some(catalogue) =
+                self.get_in::<crate::channels::Catalogue>(&tx, &format!("channels/{room}"))?
+            {
+                read_ids.extend(catalogue.records.iter().map(|r| r.channel.id));
+            }
         }
+        exact.extend(read_ids.iter().map(|id| format!("read/{id}")));
         let removed = |key: &str| {
-            key == room_key
-                || key == catalogue_key
-                || key == view_key
-                || channel_reads.iter().any(|read| read == key)
-                || key == image_key
-                || key == bank_key
-                || key == read_key
-                || prefixes.iter().any(|prefix| key.starts_with(prefix))
+            use std::ops::Bound::{Included, Unbounded};
+            // None of these prefixes can be a prefix of another.
+            exact.contains(key)
+                || prefixes
+                    .range::<str, _>((Unbounded, Included(key)))
+                    .next_back()
+                    .is_some_and(|prefix| key.starts_with(prefix))
         };
         fn references(value: &serde_json::Value, hashes: &mut std::collections::HashSet<String>) {
             match value {
@@ -791,46 +1034,67 @@ impl Vault {
             }
         }
         let mut hashes = std::collections::HashSet::new();
-        for object in &objects {
-            if !removed(&object.key) && !object.key.starts_with("emojis/asset/") {
-                references(&object.value, &mut hashes);
+        let mut keys = Vec::new();
+        let mut assets = Vec::new();
+        // A complete, up-to-date index is already available after startup cleanup.
+        // No payload needs decrypting if all the rooms and assets are gone.
+        let clean = self.index.lock().unwrap().as_ref().is_some_and(|index| {
+            index.changed.is_empty()
+                && !index
+                    .keys
+                    .iter()
+                    .any(|key| removed(key) || key.starts_with("emojis/asset/"))
+        });
+        if !clean {
+            self.visit_in(&tx, |object| {
+                if removed(&object.key) {
+                    keys.push(object.key);
+                } else if object.key.starts_with("emojis/asset/") {
+                    assets.push(object.key);
+                } else {
+                    references(&object.value, &mut hashes);
+                }
+                Ok(())
+            })?;
+        }
+        for key in assets {
+            if key
+                .strip_prefix("emojis/asset/")
+                .is_some_and(|hash| !hashes.contains(hash))
+            {
+                keys.push(key);
             }
         }
-        let tx = db.transaction()?;
-        for object in objects {
-            if removed(&object.key)
-                || object
-                    .key
-                    .strip_prefix("emojis/asset/")
-                    .is_some_and(|hash| !hashes.contains(hash))
-            {
-                self.delete_record_in(&tx, &object.key)?;
-            }
+        for key in keys {
+            self.delete_record_in(&tx, &key)?;
         }
         if let Some(mut layout) = layout {
-            layout.remove(room);
-            self.put_in(&tx, "profile/conversations", &layout)?;
+            let before = layout.clone();
+            layout.order.retain(|id| !rooms.contains(id));
+            layout.pinned.retain(|id| !rooms.contains(id));
+            layout.preferences.retain(|id, _| !rooms.contains(id));
+            if layout != before {
+                self.put_in(&tx, "profile/conversations", &layout)?;
+            }
         }
         if forget {
-            self.put_in(&tx, &format!("forgotten_room/{room}"), &room)?;
+            for room in rooms {
+                self.put_in(&tx, &format!("forgotten_room/{room}"), room)?;
+            }
             if let Some(mut settings) = settings {
-                settings.room_notifications.remove(&room);
-                for read in &channel_reads {
-                    if let Some(id) = read
-                        .strip_prefix("read/")
-                        .and_then(|s| s.parse::<Uuid>().ok())
-                    {
-                        settings.room_notifications.remove(&id);
-                    }
-                }
+                settings
+                    .room_notifications
+                    .retain(|id, _| !read_ids.contains(id));
                 self.put_in(&tx, "profile/settings", &settings)?;
             }
         }
         tx.commit()?;
-        for folder in ["file-staging", "received-media"] {
-            let staging = self.directory.join(folder).join(room.to_string());
-            if staging.is_dir() {
-                fs::remove_dir_all(staging)?;
+        for room in rooms {
+            for folder in ["file-staging", "received-media"] {
+                let staging = self.directory.join(folder).join(room.to_string());
+                if staging.is_dir() {
+                    fs::remove_dir_all(staging)?;
+                }
             }
         }
         Ok(())
@@ -847,18 +1111,21 @@ impl Vault {
         let root = parse_recovery_key(recovery)?;
         let backup: Backup = serde_json::from_slice(&read_bounded(path, MAX_BACKUP)?)
             .context("Invalid backup file")?;
-        ensure!(
-            [1, 2].contains(&backup.version),
-            "Unsupported backup version"
-        );
-        let key = Zeroizing::new(derive(&root, &backup.salt, b"ochat/v2/backup"));
+        let key = Zeroizing::new(derive(&root, &backup.salt, backup_domain(backup.version)?));
         let ciphertext = URL_SAFE_NO_PAD
             .decode(&backup.data)
             .context("Invalid backup ciphertext")?;
         let clear = decrypt(&key, &backup.nonce, backup.profile.as_bytes(), &ciphertext)?;
+        drop(ciphertext);
+        drop(backup.data);
+        if backup.version == 3 {
+            ensure!(clear.len() <= MAX_BACKUP_CLEAR, BackupTooLarge);
+        }
         let objects: Vec<Object> = serde_json::from_slice(&clear)?;
+        drop(clear);
         ensure!(
-            objects.len() <= 100_000 && objects.iter().any(|o| o.key == "profile/name"),
+            (backup.version == 3 || objects.len() <= LEGACY_BACKUP_RECORDS)
+                && objects.iter().any(|o| o.key == "profile/name"),
             "Invalid backup contents"
         );
         let mut keys = std::collections::HashSet::new();
@@ -882,9 +1149,7 @@ impl Vault {
             // These records are excluded by export and must not be injected by
             // a separately constructed, otherwise authenticated archive.
             ensure!(
-                !object.key.starts_with("transfer/")
-                    && !object.key.starts_with("send_file/")
-                    && !object.key.starts_with("received_media/"),
+                portable_key(&object.key),
                 "Backup contains nonportable file transfer state"
             );
             ensure!(
@@ -979,14 +1244,29 @@ impl Vault {
         );
         let parent = directory.parent().context("Invalid account directory")?;
         fs::create_dir_all(parent)?;
-        let stage = parent.join(format!(".ochat-import-{}", Uuid::new_v4()));
+        let id = Uuid::new_v4();
+        let stage = parent.join(format!(".ochat-import-{id}"));
+        let previous = parent.join(format!(".ochat-previous-{id}"));
+        let marker = guard_path(directory)?.with_extension("import");
+        let mut journaled = false;
         let result: Result<()> = (|| {
             let vault = Self::create_root(&stage, *root, backup.profile, password)?;
-            for object in objects.iter().filter(|o| !o.key.starts_with("inline/")) {
-                vault.put(&object.key, &object.value)?;
+            {
+                let mut db = vault.db.lock().unwrap();
+                let tx = db.transaction()?;
+                for object in objects.iter().filter(|o| !o.key.starts_with("inline/")) {
+                    vault.put_in(&tx, &object.key, &object.value)?;
+                }
+                tx.commit()?;
             }
+            let mut restored_bytes = 0;
             for object in objects.iter().filter(|o| o.key.starts_with("inline/")) {
-                vault.put_blob(&object.key, &object.value)?;
+                vault.put_blob_scoped(
+                    &object.key,
+                    &object.value,
+                    false,
+                    Some(&mut restored_bytes),
+                )?;
             }
             let mut settings: Settings = vault.get("profile/settings")?.unwrap_or_default();
             settings.audio.input_device = None;
@@ -994,8 +1274,16 @@ impl Vault {
             settings.validate()?;
             vault.put("profile/settings", &settings)?;
             drop(vault);
-            let previous = parent.join(format!(".ochat-previous-{}", Uuid::new_v4()));
             if directory.exists() {
+                if existed {
+                    if marker.exists() {
+                        // Keep any stale journal for inspection. Never follow its
+                        // contents to delete another directory.
+                        fs::rename(&marker, parent.join(format!(".ochat-interrupted-{id}")))?;
+                    }
+                    write_private(&marker, id.as_bytes())?;
+                    journaled = true;
+                }
                 fs::rename(directory, &previous)?;
             }
             if let Err(error) = fs::rename(&stage, directory) {
@@ -1005,10 +1293,17 @@ impl Vault {
                 return Err(error.into());
             }
             if previous.exists() {
-                fs::remove_dir_all(previous)?;
+                fs::remove_dir_all(&previous)?;
             }
             Ok(())
         })();
+        if journaled && !directory.exists() && previous.exists() {
+            // Preserve both directories and the journal if rollback failed.
+            return result;
+        }
+        if journaled {
+            let _ = fs::remove_file(&marker);
+        }
         if stage.exists() {
             let _ = fs::remove_dir_all(&stage);
         }

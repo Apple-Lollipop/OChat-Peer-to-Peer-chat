@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       source_run:
-        description: Desktop workflow run with successful Windows, Linux and Mac ARM64 builds
+        description: Desktop builds run with successful platform builds and required tests
         required: true
         type: string
 
@@ -44,7 +44,7 @@ jobs:
           ref: ${{ inputs.tag }}
           path: release-source
           persist-credentials: false
-      - name: Verify original build provenance and successful platform jobs
+      - name: Verify original source, successful builds and required tests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release/verify-build-run.cjs

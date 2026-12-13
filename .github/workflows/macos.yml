@@ -67,6 +67,10 @@ jobs:
           rustc --version
           df -h .
       - run: npm ci
+      - name: Exercise message, photo and spelling controls in WebKit
+        run: |
+          npx --no-install playwright install webkit
+          node scripts/qa/macos-webkit.cjs
       - name: Verify vendored security patch integrity
         run: node scripts/security/verify-vendored-glib.cjs
       - name: Build arm64 application and DMG
@@ -87,6 +91,8 @@ jobs:
           lipo "$app/Contents/MacOS/ochat" -verify_arch arm64
           codesign --verify --deep --strict --verbose=2 "$app"
           hdiutil verify target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          bash scripts/ci/smoke-macos.sh target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          cargo test --locked -p ochat --release --target aarch64-apple-darwin
       - name: Record validation result
         if: ${{ !cancelled() && steps.collect.outcome == 'success' }}
         env:
@@ -108,5 +114,7 @@ jobs:
           name: Ochat-macOS-build-log
           path: |
             macos-build.log
+            smoke-results/
+            releases/reports/webkit/
           if-no-files-found: ignore
           retention-days: 7

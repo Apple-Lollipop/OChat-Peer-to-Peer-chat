@@ -7,6 +7,23 @@ use std::{
     time::Instant,
 };
 use uuid::Uuid;
+#[path = "visual_transport.rs"]
+pub(crate) mod transport;
+
+/// Immediate per-packet admission feedback. `sent` counts submissions to
+/// independent QUIC streams, not acknowledgements or decoded pictures.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct VisualSendStats {
+    pub viewers: usize,
+    pub sent: usize,
+    pub congested: usize,
+    pub needs_keyframe: bool,
+    /// Bits per second. Only set when every viewer has sustained queueing.
+    pub suggested_bitrate: Option<u32>,
+    /// Optional target in bits/s for an aligned, lower-rate VP8 rendition.
+    pub low_bitrate: Option<u32>,
+}
+
 pub const MAX_JPEG: usize = 96 * 1024;
 pub const MAX_PACKET: usize = 512 * 1024;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -104,10 +121,10 @@ pub struct VisualHeader {
 #[derive(Default)]
 pub(crate) struct VisualState {
     pub watching: HashSet<(String, VisualKind)>,
-    pub viewers: HashMap<(String, VisualKind), Uuid>,
+    pub viewers: HashMap<(String, VisualKind), transport::Viewer>,
     pub key_requests: HashMap<(String, VisualKind), Instant>,
     pub budgets: HashMap<(String, VisualKind), (Instant, u32)>,
-    pub tick_at: Option<Instant>,
+    pub progress: std::sync::Arc<tokio::sync::Notify>,
     pub local: HashMap<VisualKind, VisualControl>,
     pub remote: HashMap<(String, VisualKind), (VisualControl, Option<(u64, Instant)>)>,
 }

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct MediaLibrary {
     pub saved_images: Vec<SavedImage>,
     pub recent: Vec<String>,
+    pub favorite_emojis: Vec<String>,
     pub favorites: Vec<crate::risibank::Media>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -43,14 +44,17 @@ impl MediaLibrary {
         );
 
         ensure!(
-            self.recent.len() <= 48 && self.favorites.len() <= 500,
+            self.recent.len() <= 48
+                && self.favorites.len() <= 500
+                && self.favorite_emojis.len() <= 200,
             "Media library is full"
         );
         ensure!(
             self.recent
                 .iter()
+                .chain(self.favorite_emojis.iter())
                 .all(|s| !s.is_empty() && s.len() <= 160 && !s.chars().any(char::is_control)),
-            "Invalid recent emoji"
+            "Invalid emoji preference"
         );
         ensure!(
             self.favorites.iter().all(|m| m.id > 0

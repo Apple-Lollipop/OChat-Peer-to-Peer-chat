@@ -4,6 +4,43 @@ use crate::message_tools::{Change, Delivery, Update, Verification};
 #[cfg(test)]
 mod sync_validation_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn delivery_window_is_scoped_deduplicated_and_bounded() {
+        let node = ChatNode::start("Alice", false).await.unwrap();
+        let room = Uuid::new_v4();
+        let message = Uuid::new_v4();
+        for id in [message, Uuid::new_v4()] {
+            node.tools.lock().unwrap().deliveries.insert(
+                format!("delivery/{room}/{id}"),
+                Delivery {
+                    room,
+                    message: id,
+                    expected: vec!["Bob".into()],
+                    received: vec!["Bob".into()],
+                    read: vec!["Bob".into()],
+                    ..Default::default()
+                },
+            );
+        }
+        let rows = node
+            .deliveries_for(room, &[message, message, Uuid::new_v4()])
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], message.to_string());
+        assert_eq!(rows[0]["status"], "delivered");
+        assert_eq!(rows[0]["read"], serde_json::json!([]));
+        assert!(node.deliveries_for(room, &[]).unwrap().is_empty());
+        assert!(
+            node.deliveries_for(Uuid::new_v4(), &[message])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(node.deliveries_for(room, &[message; 501]).is_err());
+        assert_eq!(node.deliveries(room).unwrap().len(), 2);
+        node.close().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn deleted_voice_offer_replay_cannot_restore_an_incoming_download() {
         let alice = ChatNode::start("Alice", false).await.unwrap();
@@ -171,7 +208,7 @@ pub(super) struct ToolState {
     pub deliveries: HashMap<String, Delivery>,
 }
 impl ChatNode {
-    fn attachment_message(
+    pub(super) fn attachment_message(
         &self,
         room: Uuid,
         reference: &MessageRef,
@@ -271,10 +308,7 @@ impl ChatNode {
                 entry.event["type"] != "file_offered" || update.deleted(),
                 "Attachments can only be deleted"
             );
-            let stored = entry.event["channel"]
-                .as_str()
-                .or_else(|| entry.event["offer"]["channel"].as_str())
-                .and_then(|s| s.parse::<Uuid>().ok());
+            let stored = entry.channel();
             let expected = stored.or_else(|| {
                 update.channel.map(|_| {
                     crate::channels::default_channel(
@@ -411,12 +445,34 @@ impl ChatNode {
     pub(super) fn project_message(&self, entry: &mut HistoryEntry) -> Result<()> {
         Self::project_with_updates(entry, &self.message_updates(entry.room)?)
     }
+    pub(super) fn project_page(&self, entries: &mut [HistoryEntry]) -> Result<()> {
+        let Some(vault) = &self.vault else {
+            return self.project_history(entries);
+        };
+        // Only the author's edit slot changes the stored body or deletion
+        // state. Loading a page should not reread every room reaction and pin.
+        for entry in entries {
+            if !matches!(
+                entry.event["type"].as_str(),
+                Some("message" | "file_offered")
+            ) {
+                continue;
+            }
+            let cursor = entry.cursor()?;
+            let slot = format!("updates/{}/{}/{}/edit", entry.room, cursor.peer, cursor.id);
+            let edit = vault.get::<Update>(&slot)?;
+            Self::project_with_updates(entry, edit.as_slice())?;
+            self.project_offer(entry)?;
+        }
+        Ok(())
+    }
     pub(super) fn project_history(&self, entries: &mut [HistoryEntry]) -> Result<()> {
         let rooms: HashSet<_> = entries.iter().map(|e| e.room).collect();
         for room in rooms {
             let updates = self.message_updates(room)?;
             for entry in entries.iter_mut().filter(|e| e.room == room) {
                 Self::project_with_updates(entry, &updates)?;
+                self.project_offer(entry)?;
             }
         }
         Ok(())
@@ -471,10 +527,7 @@ impl ChatNode {
         } else {
             change
         };
-        let channel = entry.event["channel"]
-            .as_str()
-            .or_else(|| entry.event["offer"]["channel"].as_str())
-            .and_then(|s| s.parse::<Uuid>().ok());
+        let channel = entry.channel();
         let provisional = Update::create_in_channel(
             self.endpoint.secret_key(),
             room,
@@ -599,9 +652,55 @@ impl ChatNode {
                 .cloned()
                 .collect()
         };
-        Ok(deliveries.into_iter().map(|d|serde_json::json!({"id":d.message,"status":d.status(now()),"received":d.received,"expected":d.expected,"read":if self.settings().read_receipts {d.read}else{vec![]}})).collect())
+        Ok(self.delivery_views(deliveries))
     }
-    pub(super) fn prepare_delivery(&self, room: Uuid, id: Uuid) -> Result<()> {
+
+    /// Fetch only the outgoing rows mounted in the desktop history window.
+    pub fn deliveries_for(&self, room: Uuid, ids: &[Uuid]) -> Result<Vec<serde_json::Value>> {
+        ensure!(ids.len() <= 500, "Too many delivery statuses requested");
+        let mut deliveries = Vec::with_capacity(ids.len());
+        let mut seen = HashSet::new();
+        for id in ids {
+            if !seen.insert(*id) {
+                continue;
+            }
+            let key = format!("delivery/{room}/{id}");
+            let delivery = if let Some(vault) = &self.vault {
+                vault.get::<Delivery>(&key)?
+            } else {
+                self.tools.lock().unwrap().deliveries.get(&key).cloned()
+            };
+            if let Some(d) = delivery.filter(|d| d.room == room && d.message == *id) {
+                deliveries.push(d);
+            }
+        }
+        Ok(self.delivery_views(deliveries))
+    }
+
+    fn delivery_views(&self, deliveries: Vec<Delivery>) -> Vec<serde_json::Value> {
+        let receipts = self.settings().read_receipts;
+        let timestamp = now();
+        deliveries
+            .into_iter()
+            .map(|d| {
+                serde_json::json!({
+                    "id": d.message,
+                    "status": d.status(timestamp),
+                    "received": d.received,
+                    "expected": d.expected,
+                    "read": if receipts { d.read } else { vec![] }
+                })
+            })
+            .collect()
+    }
+    // A retry already has a history entry. A new send must persist both
+    // records before either the UI or a connected peer sees the message.
+    pub(super) fn prepare_delivery(
+        &self,
+        room: Uuid,
+        id: Uuid,
+        message: Option<Event>,
+    ) -> Result<()> {
         let barrier = self.tool_room_guard(room)?;
         let expected = self
             .known_members
@@ -622,8 +721,46 @@ impl ChatNode {
             read: vec![],
             attempted_at: now(),
         };
-        self.tool_put(&key, &delivery)?;
-        self.tools.lock().unwrap().deliveries.insert(key, delivery);
+        if let Some(event) = message {
+            let Event::Message {
+                timestamp,
+                channel,
+                peer,
+                ..
+            } = &event
+            else {
+                anyhow::bail!("Expected an outgoing message");
+            };
+            ensure!(!self.channel_deleted(*channel), "This channel was removed");
+            let entry = HistoryEntry {
+                room,
+                timestamp: *timestamp,
+                event: serde_json::to_value(&event)?,
+            };
+            if let Some(vault) = &self.vault {
+                vault.queue_message(&entry, &delivery)?;
+                let _ = friend_activity::record(vault, room, *timestamp);
+            } else {
+                let mut tools = self.tools.lock().unwrap();
+                ensure!(
+                    tools
+                        .deliveries
+                        .values()
+                        .filter(|d| d.room == room && d.status(0) == "pending")
+                        .count()
+                        < 1000,
+                    "There are 1,000 pending messages. Cancel or deliver some before sending more"
+                );
+                tools
+                    .messages
+                    .insert(format!("history/{room}/{peer}/{id}"), entry);
+                tools.deliveries.insert(key, delivery);
+            }
+            let _ = self.events.send(event);
+        } else {
+            self.tool_put(&key, &delivery)?;
+            self.tools.lock().unwrap().deliveries.insert(key, delivery);
+        }
         drop(barrier);
         self.emit(Event::DeliveryChanged { room });
         Ok(())
@@ -766,7 +903,7 @@ impl ChatNode {
             mentions: serde_json::from_value(entry.event["mentions"].clone())?,
             emojis: serde_json::from_value(entry.event["emojis"].clone())?,
         };
-        self.prepare_delivery(room, id)?;
+        self.prepare_delivery(room, id, None)?;
         let sent = self.broadcast(wire).await;
         self.broadcast_tools(Wire::MessageUpdates {
             updates: self
@@ -805,7 +942,7 @@ impl ChatNode {
             return Ok(());
         };
         let mut queue = if let Some(v) = &self.vault {
-            v.list::<Delivery>(&format!("delivery/{room}/"))?
+            v.pending_deliveries(room)?
         } else {
             self.tools
                 .lock()

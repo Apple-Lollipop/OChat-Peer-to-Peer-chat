@@ -4,6 +4,7 @@
   function mask(item){item.input.type='password';item.button.textContent='Show';item.button.setAttribute('aria-pressed','false');item.button.setAttribute('aria-label','Show '+item.label);}
   for(const input of document.querySelectorAll('input[type="password"]')){
     const label=input.labels?.[0]?.textContent.trim()||'password',wrapper=document.createElement('div'),button=document.createElement('button');
+    input.spellcheck=false;input.setAttribute('autocorrect','off');
     input.dataset.privatePassword='';wrapper.className='password-field';input.before(wrapper);wrapper.append(input,button);
     button.type='button';button.className='password-visibility';button.setAttribute('aria-controls',input.id);
     const item={input,button,label};fields.push(item);mask(item);

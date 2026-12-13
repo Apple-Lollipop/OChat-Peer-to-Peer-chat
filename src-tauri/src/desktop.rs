@@ -19,7 +19,15 @@ fn trusted_main(window: &tauri::Webview) -> Reply<()> {
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let open = MenuItem::with_id(app, "desktop-open", "Open Ochat", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "desktop-quit", "Quit Ochat", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let stop = MenuItem::with_id(
+        app,
+        "desktop-stop-share",
+        "Stop sharing",
+        false,
+        None::<&str>,
+    )?;
+    let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
+    app.state::<DesktopState>().effects.toolbar.menu(stop);
     let mut tray = TrayIconBuilder::with_id("ochat-desktop")
         .tooltip("Ochat")
         .menu(&menu)
@@ -32,63 +40,15 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "desktop-quit" => app.exit(0),
+            "desktop-stop-share" => share_toolbar::stop_from_tray(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    let available = tray.build(app).is_ok();
-    app.state::<DesktopState>()
-        .tray_available
-        .store(available, Ordering::Release);
+    // Ochat remains usable if the desktop has no notification area.
+    let _ = tray.build(app);
     Ok(())
-}
-
-pub fn close(app: &tauri::AppHandle, api: &tauri::CloseRequestApi) {
-    let mode = app
-        .state::<DesktopState>()
-        .close_behavior
-        .lock()
-        .unwrap()
-        .clone();
-    if mode == "tray" || mode == "ask" {
-        api.prevent_close();
-        if mode == "tray"
-            && app
-                .state::<DesktopState>()
-                .tray_available
-                .load(Ordering::Acquire)
-        {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.hide();
-            }
-        } else {
-            let _ = app.emit_to("main", "desktop-close-requested", ());
-        }
-    }
-}
-#[tauri::command]
-pub fn desktop_quit(app: tauri::AppHandle, webview: tauri::Webview) -> Reply<()> {
-    trusted_main(&webview)?;
-    app.exit(0);
-    Ok(())
-}
-#[tauri::command]
-pub fn desktop_hide(app: tauri::AppHandle, webview: tauri::Webview) -> Reply<()> {
-    trusted_main(&webview)?;
-    if !app
-        .state::<DesktopState>()
-        .tray_available
-        .load(Ordering::Acquire)
-    {
-        return Err(
-            "The notification area is unavailable. Ochat remains visible; use Quit to exit.".into(),
-        );
-    }
-    app.get_webview_window("main")
-        .ok_or("Main window unavailable")?
-        .hide()
-        .map_err(error)
 }
 
 #[tauri::command]
@@ -104,7 +64,6 @@ pub async fn save_workspace(
     let mut next = account.settings();
     next.workspace = workspace.clone();
     account.update_settings(next).await.map_err(error)?;
-    *state.close_behavior.lock().unwrap() = workspace.close_behavior.clone();
     Ok(workspace)
 }
 
@@ -134,12 +93,13 @@ pub fn record(vault: &Vault, event: &Event) {
             name,
             offer,
             outgoing,
+            ..
         } => {
             if vault
                 .get::<TransferRecord>(&format!("desktop_transfer/{room}/{}/{peer}", offer.id))
                 .ok()
                 .flatten()
-                .is_some_and(|r| matches!(r.status.as_str(), "sent" | "received"))
+                .is_some_and(|r| matches!(r.status.as_str(), "sent" | "received" | "declined"))
             {
                 return;
             }
@@ -157,6 +117,42 @@ pub fn record(vault: &Vault, event: &Event) {
                 updated: now,
             })
         }
+        Event::FileDecision {
+            room,
+            id,
+            peer,
+            name,
+            accepted: false,
+            ..
+        } if *peer != vault.identity().public().to_string() => {
+            // The original outgoing offer belongs to us. Keep each recipient's
+            // decision in a separate record without changing the others.
+            let base = format!("desktop_transfer/{room}/{id}");
+            let previous = vault
+                .get::<TransferRecord>(&format!("{base}/{peer}"))
+                .ok()
+                .flatten();
+            if previous
+                .as_ref()
+                .is_some_and(|r| !r.outgoing || r.status == "sent")
+            {
+                return;
+            }
+            previous
+                .or_else(|| {
+                    vault
+                        .get::<TransferRecord>(&format!("{base}/{}", vault.identity().public()))
+                        .ok()
+                        .flatten()
+                })
+                .map(|r| TransferRecord {
+                    peer: peer.clone(),
+                    name: name.clone(),
+                    status: "declined".into(),
+                    updated: now,
+                    ..r
+                })
+        }
         Event::Transfer {
             room,
             id,
@@ -169,6 +165,9 @@ pub fn record(vault: &Vault, event: &Event) {
         } => {
             let key = format!("desktop_transfer/{room}/{id}/{peer}");
             let old = vault.get::<TransferRecord>(&key).ok().flatten();
+            if old.as_ref().is_some_and(|r| r.status == "declined") {
+                return;
+            }
             if matches!(status.as_str(), "sending" | "receiving")
                 && old
                     .as_ref()
@@ -240,20 +239,76 @@ pub async fn transfer_history(
     }
     Ok(records)
 }
+pub fn download_path(account: &Vault, room: Uuid, peer: &str, id: Uuid) -> Reply<Option<PathBuf>> {
+    let prefix = format!("desktop_download/{room}/{id}");
+    if let Some(path) = account.get(&format!("{prefix}/{peer}")).map_err(error)? {
+        return Ok(Some(path));
+    }
+    // Older builds stored one path per file ID. Reuse it only when the
+    // transfer log unambiguously attributes that file to this sender.
+    let legacy: Option<PathBuf> = account.get(&prefix).map_err(error)?;
+    if legacy.is_none() {
+        return Ok(None);
+    }
+    let records = account
+        .list::<TransferRecord>(&format!("desktop_transfer/{room}/{id}/"))
+        .map_err(error)?;
+    Ok(legacy.filter(|_| matches!(records.as_slice(), [r] if !r.outgoing && r.peer == peer && r.status == "received")))
+}
+
+#[test]
+fn download_paths_never_cross_senders_and_unambiguous_legacy_paths_still_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let (vault, _) = Vault::create(dir.path(), "Test", "temporary transfer test").unwrap();
+    let room = Uuid::new_v4();
+    let id = Uuid::new_v4();
+    let key = format!("desktop_download/{room}/{id}");
+    let path = |peer| download_path(&vault, room, peer, id).unwrap();
+    vault.put(&key, &PathBuf::from("legacy")).unwrap();
+    let event = |peer: &str, status: &str| Event::Transfer {
+        room,
+        id,
+        peer: peer.to_owned(),
+        name: peer.to_owned(),
+        channel: None,
+        bytes: 4,
+        total: 4,
+        status: status.to_owned(),
+    };
+    record(&vault, &event("alice", "received"));
+    assert_eq!(path("alice"), Some(PathBuf::from("legacy")));
+    assert_eq!(path("bob"), None);
+    record(&vault, &event("bob", "declined"));
+    record(&vault, &event("bob", "paused"));
+    assert_eq!(
+        vault
+            .get::<TransferRecord>(&format!("desktop_transfer/{room}/{id}/bob"))
+            .unwrap()
+            .unwrap()
+            .status,
+        "declined"
+    );
+    assert_eq!(path("alice"), None);
+    vault
+        .put(&format!("{key}/alice"), &PathBuf::from("verified"))
+        .unwrap();
+    assert_eq!(path("alice"), Some(PathBuf::from("verified")));
+    assert_eq!(path("bob"), None);
+}
+
 #[tauri::command]
 pub async fn reveal_download(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     state: State<'_, DesktopState>,
     room: Uuid,
+    peer: String,
     id: Uuid,
 ) -> Reply<()> {
     trusted_main(&webview)?;
     use tauri_plugin_opener::OpenerExt;
-    let path: PathBuf = vault(&state)
-        .await?
-        .get(&format!("desktop_download/{room}/{id}"))
-        .map_err(error)?
+    let account = vault(&state).await?;
+    let path = download_path(&account, room, &peer, id)?
         .ok_or("This file is stored inside Ochat. Use the save button on its message first")?;
     app.opener().reveal_item_in_dir(path).map_err(error)
 }

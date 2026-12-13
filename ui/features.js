@@ -30,11 +30,17 @@
   const ctx=()=>api?.context() || {};
   function mediaMatches(voice,media){return !!voice?.voice && (voice.call?.id || voice.room.id)===media;}
   function labelShortcut(id,value){$(id).dataset.shortcut=value || '';$(id).textContent='Record…'; const field=$(id+'-input');if(field){field.value=value || '';field.readOnly=false;}$(id).setAttribute('aria-pressed','false');}
-  function stopRecording(){recordEpoch++;recordModifier=null;recordModifierValue=null;recordModifiers.clear();clearTimeout(recordTimer);if(recording){const id=recording;recording=null;labelShortcut(id,$(id).dataset.shortcut);api.invoke('pause_shortcuts',{paused:false}).catch(api.toast);}}
+  function stopRecording(){recordEpoch++;recordModifier=null;recordModifierValue=null;recordModifiers.clear();clearTimeout(recordTimer);if(recording){const id=recording;recording=null;labelShortcut(id,$(id).dataset.shortcut);$('shortcut-status').textContent='';api.invoke('pause_shortcuts',{paused:false}).catch(api.toast);}}
+  function changeShortcut(id,value){
+    stopRecording();
+    labelShortcut(id,value);
+    $(id+'-input').dispatchEvent(new Event('input',{bubbles:true}));
+    $('shortcut-status').textContent=value?'Save Settings to apply.':'';
+  }
   function finishRecording(value){
     const other=recording==='microphone-shortcut'?'deafen-shortcut':'microphone-shortcut';
     if($(other+'-input').value===value){recordModifier=null;$('shortcut-status').textContent='That combination is already assigned.';return;}
-    const target=recording;stopRecording();labelShortcut(target,value);$('shortcut-status').textContent='Save Settings to apply.';
+    changeShortcut(recording,value);
   }
   function modifierCode(event){
     if(/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(event.code || ''))return event.code;
@@ -85,7 +91,7 @@
           if(request!==recordEpoch || recording!==id)return;
           $(id).textContent='Press a combination…';$(id+'-input').focus({preventScroll:true});$('shortcut-status').textContent='Listening: press any key or combination. Click another field to cancel.';recordTimer=setTimeout(stopRecording,12000);
         };
-        $('clear-'+id).onclick=()=>{stopRecording();labelShortcut(id,null);};
+        $('clear-'+id).onclick=()=>changeShortcut(id,null);
         $(id+'-input').addEventListener('input',()=>{$(id).dataset.shortcut=$(id+'-input').value.trim();});
         $(id+'-input').addEventListener('blur',()=>{if(recording===id)stopRecording();});
       }

@@ -7,6 +7,8 @@ use uuid::Uuid;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkspaceOptions {
+    pub language: String,
+    pub room_rail: bool,
     pub sidebar_width: u16,
     pub details_width: u16,
     pub focus_mode: bool,
@@ -15,6 +17,7 @@ pub struct WorkspaceOptions {
     pub density: String,
     pub formatting_toolbar: String,
     pub technical_status: bool,
+    pub spellcheck: String,
     pub date_format: String,
     pub hour_cycle: String,
     pub first_weekday: String,
@@ -28,14 +31,17 @@ pub struct WorkspaceOptions {
 impl Default for WorkspaceOptions {
     fn default() -> Self {
         Self {
+            language: "system".into(),
+            room_rail: false,
             sidebar_width: 240,
             details_width: 260,
             focus_mode: false,
             friends_view: "cards".into(),
             favorite_friends: vec![],
             density: "standard".into(),
-            formatting_toolbar: "always".into(),
+            formatting_toolbar: "selection".into(),
             technical_status: false,
+            spellcheck: "interface".into(),
             date_format: "system".into(),
             hour_cycle: "24".into(),
             first_weekday: "monday".into(),
@@ -55,6 +61,11 @@ impl WorkspaceOptions {
             "Invalid panel width"
         );
         for (value, allowed) in [
+            (self.language.as_str(), &["system", "en", "fr"][..]),
+            (
+                self.spellcheck.as_str(),
+                &["interface", "fr", "en", "off"][..],
+            ),
             (self.friends_view.as_str(), &["cards", "list"][..]),
             (
                 self.density.as_str(),
@@ -264,6 +275,7 @@ pub struct Settings {
     pub link_preview_consent: bool,
     pub voice_join_sound: bool,
     pub voice_leave_sound: bool,
+    pub screen_share_sound: bool,
     pub ringtone: bool,
     pub sound_volume: f32,
     pub relay_enabled: bool,
@@ -294,6 +306,7 @@ impl Default for Settings {
             link_preview_consent: false,
             voice_join_sound: true,
             voice_leave_sound: true,
+            screen_share_sound: true,
             ringtone: true,
             sound_volume: 0.35,
             relay_enabled: true,

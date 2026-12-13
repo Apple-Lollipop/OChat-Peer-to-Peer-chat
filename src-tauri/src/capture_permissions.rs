@@ -6,34 +6,89 @@ use std::{
 };
 use uuid::Uuid;
 
+struct Grant {
+    room: Uuid,
+    media: Uuid,
+    lease: Uuid,
+    token: Uuid,
+    prepared: Instant,
+}
+
 #[derive(Default)]
-pub struct CapturePermissions(Mutex<HashMap<String, (Uuid, Uuid, Uuid, Instant)>>);
+pub struct CapturePermissions(Mutex<HashMap<String, Grant>>);
 
 impl CapturePermissions {
-    pub fn prepare(&self, kind: &str, room: Uuid, media: Uuid, lease: Uuid) -> Result<(), String> {
+    pub fn prepare(
+        &self,
+        kind: &str,
+        room: Uuid,
+        media: Uuid,
+        lease: Uuid,
+    ) -> Result<Uuid, String> {
         if !matches!(kind, "camera" | "screen") {
             return Err("Invalid capture source".into());
         }
+        let token = Uuid::new_v4();
+        self.0.lock().unwrap().insert(
+            kind.into(),
+            Grant {
+                room,
+                media,
+                lease,
+                token,
+                prepared: Instant::now(),
+            },
+        );
+        Ok(token)
+    }
+
+    pub fn release(&self, token: Uuid) {
         self.0
             .lock()
             .unwrap()
-            .insert(kind.into(), (room, media, lease, Instant::now()));
-        Ok(())
+            .retain(|_, grant| grant.token != token);
     }
 
     pub fn consume(&self, kind: &str, active: impl FnOnce(Uuid, Uuid, Uuid) -> bool) -> bool {
-        self.0
-            .lock()
-            .unwrap()
-            .remove(kind)
-            .is_some_and(|(room, media, lease, at)| {
-                at.elapsed() < Duration::from_secs(300) && active(room, media, lease)
-            })
+        self.0.lock().unwrap().remove(kind).is_some_and(|grant| {
+            grant.prepared.elapsed() < Duration::from_secs(300)
+                && active(grant.room, grant.media, grant.lease)
+        })
     }
 
     pub fn clear(&self) {
         self.0.lock().unwrap().clear();
     }
+
+    pub fn prepared_screen(&self, room: Uuid, media: Uuid, lease: Uuid) -> bool {
+        self.0.lock().unwrap().get("screen").is_some_and(|grant| {
+            (grant.room, grant.media, grant.lease) == (room, media, lease)
+                && grant.prepared.elapsed() < Duration::from_secs(300)
+        })
+    }
+}
+
+#[test]
+fn closing_old_settings_does_not_revoke_a_fresh_preview() {
+    let grants = CapturePermissions::default();
+    let (room, media, lease) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let previous = grants.prepare("screen", room, media, lease).unwrap();
+    let current = grants.prepare("screen", room, media, lease).unwrap();
+    grants.release(previous);
+    assert!(grants.prepared_screen(room, media, lease));
+    grants.release(current);
+    assert!(!grants.prepared_screen(room, media, lease));
+}
+
+#[test]
+fn listing_previews_retains_only_the_matching_unconsumed_grant() {
+    let grants = CapturePermissions::default();
+    let (room, media, lease) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    grants.prepare("screen", room, media, lease).unwrap();
+    assert!(grants.prepared_screen(room, media, lease));
+    assert!(!grants.prepared_screen(room, media, Uuid::new_v4()));
+    assert!(grants.consume("screen", |r, m, l| (r, m, l) == (room, media, lease)));
+    assert!(!grants.prepared_screen(room, media, lease));
 }
 
 static DEV_ORIGIN: OnceLock<tauri::Url> = OnceLock::new();

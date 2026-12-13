@@ -69,13 +69,13 @@ pub async fn create_controlled_invitation(
     lifetime_seconds: u64,
     maximum_uses: u32,
 ) -> Reply<String> {
-    node(&state)
-        .await?
-        .room_node(room)
-        .map_err(error)?
+    let client = node(&state).await?.room_node(room).map_err(error)?;
+    let snapshot = client.snapshot();
+    let value = client
         .create_controlled_invitation(lifetime_seconds, maximum_uses)
         .await
-        .map_err(error)
+        .map_err(error)?;
+    ochat_core::invitations::Code::from_legacy(&value, Some(&snapshot)).map_err(error)
 }
 #[tauri::command]
 pub async fn revoke_invitation(state: State<'_, DesktopState>, room: Uuid, id: Uuid) -> Reply<()> {
@@ -102,7 +102,10 @@ pub async fn resume_transfer(
             .await
             .map_err(error)?;
         saved
-            .put(&format!("desktop_download/{room}/{id}"), &destination)
+            .put(
+                &format!("desktop_download/{room}/{id}/{peer}"),
+                &destination,
+            )
             .map_err(error)?;
         Ok(true)
     } else {

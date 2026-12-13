@@ -1,0 +1,149 @@
+/* Contact actions share the conversation palette, including custom themes. */
+body #navigation-friends,
+body :is(#auth-dialog,#recovery-dialog,#invite-dialog,#join-dialog,#create-dialog,#room-management,#activity-dialog) {
+  --text:var(--oc-text);
+  --muted:var(--oc-muted);
+  --bg:var(--oc-bg);
+  --panel:var(--oc-panel);
+  --field:var(--oc-surface);
+  --line:var(--oc-line);
+  --hover:var(--oc-hover);
+  --selection:var(--oc-selected);
+  --danger:var(--oc-danger);
+  color:var(--oc-text);
+}
+body #navigation-friends {max-width:860px}
+#navigation-friends :is(.friends-toolbar,.friends-add,#friends-start,#friend-use-invitation)[hidden],
+#room-management>section[hidden] {display:none}
+#navigation-friends .friends-header {gap:12px 16px;margin:0 0 20px}
+#navigation-friends .friends-heading h1 {font-size:20px;letter-spacing:-.3px}
+#navigation-friends #add-friend-toggle {
+  order:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:36px;margin:0;padding:8px 14px;border:0;border-radius:9px;
+  color:var(--oc-bg);background:var(--oc-accent);font-size:13px;font-weight:600;
+}
+#navigation-friends #add-friend-toggle::before {
+  content:"";width:16px;height:16px;flex-shrink:0;background:currentColor;
+  mask:url("../icons/user-plus.svg") center/contain no-repeat;
+}
+#navigation-friends #add-friend-toggle:is(:hover,[aria-expanded=true]) {box-shadow:inset 0 0 0 2px var(--oc-text)}
+#navigation-friends .friends-id {flex-wrap:wrap;min-height:36px;margin-left:auto;gap:4px 8px;padding:0;border:0;border-radius:0}
+#navigation-friends .friends-id-label {text-transform:none;letter-spacing:normal;font-size:12px}
+#navigation-friends #friends-own-id {flex:0 0 auto;font-size:12px}
+#navigation-friends #copy-contact-id {flex:0 1 auto;padding:5px 8px;min-height:34px;height:auto;white-space:normal;color:var(--oc-accent);background:transparent;border-radius:8px}
+#navigation-friends #copy-contact-id::before {flex-shrink:0}
+#navigation-friends .friends-add {margin:0 0 18px;padding:16px;border:1px solid var(--oc-line);background:var(--oc-surface);border-radius:12px}
+#navigation-friends .friends-add input,#navigation-friends .friends-search-field input {border-color:var(--oc-line);background:var(--oc-panel);color:var(--oc-text)}
+#navigation-friends input::placeholder {color:var(--oc-muted);opacity:1}
+#navigation-friends #send-friend-request {background:var(--oc-accent);color:var(--oc-bg)}
+#navigation-friends #send-friend-request:disabled {background:var(--oc-line);color:var(--oc-muted)}
+#navigation-friends #friend-use-invitation {margin-top:8px;color:var(--oc-accent)}
+#friends-start {padding:clamp(20px,7vw,72px) 8px;text-align:center;border-top:1px solid var(--oc-line)}
+#friends-start h2 {margin:0;font-size:19px;letter-spacing:-.25px}
+#friends-start p {margin:8px auto 20px;max-width:42ch;font-size:14px;line-height:1.55;color:var(--oc-muted)}
+#friends-start .friends-start-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#friends-start .friends-start-actions button {min-height:38px;border-radius:9px;border:1px solid var(--oc-line);background:var(--oc-surface);color:var(--oc-text);font-size:13px}
+#friends-start .friends-start-actions button:hover {background:var(--oc-hover)}
+#navigation-friends .friends-toolbar {padding-bottom:14px;border-bottom:1px solid var(--oc-line)}
+#navigation-friends .friends-filters {flex-wrap:wrap;gap:4px;padding:0;background:transparent}
+#navigation-friends .friends-tab {min-height:36px;height:auto;padding:7px 10px;gap:6px;color:var(--oc-muted);font-size:13px}
+#navigation-friends .friends-tab[aria-pressed=true] {border-color:transparent;background:var(--oc-selected);color:var(--oc-text);box-shadow:none}
+#navigation-friends .friends-tab:hover {background:var(--oc-hover)}
+#navigation-friends .friends-tab[aria-pressed=true] .friends-count,
+#navigation-friends .friends-count.has-incoming {color:var(--oc-bg);background:var(--oc-accent)}
+#navigation-friends .friend-row {padding:10px 8px;gap:6px 12px}
+#navigation-friends .friend-row:hover {background:var(--oc-hover)}
+#navigation-friends .friend-row:focus-within {background:var(--oc-selected)}
+#navigation-friends .friend-heading .avatar {width:38px;height:38px;min-width:38px}
+#navigation-friends .friend-heading .avatar[data-swatch] {background:var(--avatar-tint);color:var(--avatar-ink)}
+#navigation-friends .friend-heading {gap:12px}
+#navigation-friends .friend-name strong {font-size:14px}
+#navigation-friends .friend-details small {font-size:12px}
+#navigation-friends #received-friend-list .friend-controls button:first-child {background:var(--oc-accent);color:var(--oc-bg);border-color:transparent}
+#navigation-friends :is(.friend-group-title,.friend-section>h3) {font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;margin:16px 8px 6px}
+#navigation-friends .friend-controls .friend-message {color:var(--oc-accent)}
+#navigation-friends .friend-more-content {background:var(--oc-surface)}
+#navigation-friends .friend-controls .danger {color:var(--oc-danger)}
+#navigation-friends :is(button,input,summary):focus-visible {outline:2px solid var(--oc-accent);outline-offset:2px}
+@container friends-page (max-width:680px) {
+  #navigation-friends .friends-id {order:2;width:100%;margin-left:0}
+  #navigation-friends #copy-contact-id {margin-left:auto}
+  #navigation-friends .friends-header {gap:6px 10px;margin-bottom:12px}
+  #navigation-friends .friends-toolbar {align-items:stretch;flex-direction:column;gap:8px}
+  #navigation-friends .friends-filters {overflow:visible}
+  #navigation-friends .friends-tab {flex:1 1 auto;justify-content:center}
+  #navigation-friends .friends-search-field {flex:none}
+  #navigation-friends .friend-row {gap:6px}
+  #navigation-friends :is(#received-friend-list,#sent-friend-list) .friend-controls {margin-left:50px;flex-wrap:wrap}
+}
+@container friends-page (max-width:360px) {
+  #navigation-friends .friends-id {justify-content:center}
+  #navigation-friends #copy-contact-id {margin:0}
+  #navigation-friends .friends-tab {padding-inline:6px}
+  #navigation-friends :is(#received-friend-list,#sent-friend-list) .friend-controls {margin-left:0}
+  #navigation-friends #friends-start {padding-top:16px}
+}
+
+/* Preserve the native dialog and the existing password and consent controls. */
+body.discord-shell dialog:is(#auth-dialog,#recovery-dialog,#invite-dialog,#join-dialog,#create-dialog,#room-management,#activity-dialog):not(#navigation-dialog) {
+  box-sizing:border-box;max-width:calc(100vw - 24px);max-height:calc(100dvh - 60px);inset-block:36px 0;
+  padding:24px;border:1px solid var(--oc-line);border-radius:14px;background:var(--oc-bg);overflow:auto;
+}
+#auth-dialog,#recovery-dialog {width:430px}
+#auth-dialog .auth-brand {gap:10px;margin-bottom:20px;font-size:18px}
+#auth-dialog .auth-brand img {width:30px;height:30px}
+#unlock-progress:not([hidden]) {display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px;color:var(--oc-muted);line-height:1.45}
+#unlock-elapsed {margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+body :is(#auth-dialog,#recovery-dialog,#invite-dialog,#join-dialog,#create-dialog,#room-management,#activity-dialog) h2 {font-size:19px;line-height:1.35;letter-spacing:-.25px;margin-bottom:8px}
+#auth-description,#recovery-dialog p,#join-dialog p,#invite-dialog p {font-size:13px;line-height:1.55;color:var(--oc-muted)}
+#auth-dialog .auth-links {padding-top:14px;margin-top:18px;border-top:1px solid var(--oc-line);gap:4px 12px}
+#auth-dialog #auth-import {color:var(--oc-accent);font-size:13px}
+#auth-dialog[data-mode=create] #auth-import {width:100%;min-height:40px;text-align:center;padding:8px 12px;background:var(--oc-surface);border:1px solid var(--oc-line);border-radius:9px;color:var(--oc-text)}
+#auth-dialog[data-mode=create] #auth-import:hover {background:var(--oc-hover)}
+body :is(#auth-dialog,#recovery-dialog,#join-dialog,#create-dialog,#invite-dialog) :is(input:not([type=checkbox]),textarea) {
+  background:var(--oc-surface);color:var(--oc-text);border:1px solid var(--oc-line);border-radius:8px;min-height:40px;
+}
+body :is(#auth-dialog,#recovery-dialog,#join-dialog,#create-dialog,#invite-dialog) :is(input,textarea):focus {border-color:var(--oc-accent)}
+body :is(#auth-dialog,#recovery-dialog,#join-dialog,#create-dialog,#invite-dialog) :is(.primary,.secondary) {min-height:40px;border-radius:9px;font-size:14px}
+body :is(#auth-dialog,#recovery-dialog,#join-dialog,#create-dialog,#invite-dialog) .primary {background:var(--oc-accent);color:var(--oc-bg)}
+body :is(#auth-dialog,#recovery-dialog,#join-dialog,#create-dialog,#invite-dialog) .primary:disabled {background:var(--oc-line);color:var(--oc-muted)}
+body :is(#recovery-dialog,#join-dialog,#invite-dialog) .dialog-actions {display:flex;flex-wrap:wrap;gap:8px}
+#recovery-dialog h2 {display:flex;align-items:center;gap:10px}
+#recovery-dialog h2::before {content:"";flex:none;width:22px;height:22px;mask:url("../icons/shield-check.svg") center/contain no-repeat;background:var(--oc-green)}
+body #recovery-dialog #recovery-value {font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;border-color:var(--oc-green)}
+#recovery-dialog #recovery-backup {margin-top:14px;width:100%}
+#recovery-dialog #recovery-backup:disabled {color:var(--oc-muted)}
+#invite-dialog #invite-with-limits {display:block;width:100%;margin-top:12px;color:var(--oc-accent)}
+#invite-dialog #invite-with-limits[hidden] {display:none}
+#room-management .access-tabs {display:flex;flex-wrap:wrap;gap:4px;padding:4px;margin:12px 0;background:var(--oc-panel);border-radius:10px}
+#room-management .access-tabs button {flex:1 1 auto;min-height:38px;border:0;border-radius:8px;padding:8px;font-size:13px;font-weight:600;color:var(--oc-muted);background:transparent}
+#room-management .access-tabs button[aria-pressed=true] {background:var(--oc-selected);color:var(--oc-text)}
+#room-management .access-tabs button:hover {background:var(--oc-hover)}
+#room-management #show-group-code {margin-bottom:20px}
+#room-management #invitation-rights {margin:10px 0 16px}
+#room-management:has(#access-invites[aria-pressed=true]) #room-management-note {display:none}
+body.discord-shell #room-management>section {background:transparent;padding:0;border:0}
+#activity-dialog .collection-item {padding:14px;border-radius:10px;background:var(--oc-surface);border:1px solid var(--oc-line)}
+#activity-dialog .activity-new {border-inline-start:3px solid var(--oc-accent)}
+@media(max-width:520px),(max-height:615px) {
+  body.discord-shell dialog:is(#auth-dialog,#recovery-dialog,#invite-dialog,#join-dialog,#create-dialog,#room-management,#activity-dialog):not(#navigation-dialog) {padding:16px}
+  #auth-dialog .auth-brand {margin-bottom:12px}
+  #auth-dialog .auth-links {margin-top:12px;padding-top:10px}
+  #room-management>.workspace-heading {top:-16px;padding:8px 0}
+  #room-management>.workspace-heading h2 {margin:0}
+  #room-management .invite-controls {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+}
+@media(max-height:650px) {
+  #auth-dialog .auth-brand {display:none}
+  #auth-dialog #auth-description {margin:0 0 8px;line-height:1.35}
+  #auth-dialog form>label {margin-block:8px 4px}
+  #auth-dialog form>.primary {margin-top:4px}
+  #auth-dialog form>.field-hint,#recovery-dialog .field-hint {margin-block:6px!important}
+  #auth-dialog .auth-links {padding-top:8px;margin-top:8px}
+  #recovery-dialog #recovery-value {min-height:80px;height:80px}
+  #recovery-dialog p {line-height:1.4;margin:8px 0}
+  #recovery-dialog .dialog-actions {margin-top:12px}
+}
+@media(pointer:coarse) {
+  #navigation-friends :is(.friend-controls button,.friends-tab,#add-friend-toggle,#copy-contact-id,.friend-more>summary) {min-height:44px;min-width:44px}
+}

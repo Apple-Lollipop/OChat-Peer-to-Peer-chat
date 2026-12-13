@@ -1,59 +1,50 @@
 # Desktop builds and releases
 
-The **Desktop builds** workflow builds Windows x64 (NSIS and portable EXE), Linux x64 (DEB and AppImage), and macOS ARM64 (APP and DMG) in parallel. The Mac job reuses `.github/workflows/macos.yml`; it also remains available on its own. No Intel Mac build is produced.
+The [Desktop builds workflow](../.github/workflows/build.yml) runs two test jobs alongside three packaging jobs. It runs on pull requests, manual dispatches and pushes of `v*` tags. Ordinary pushes to `main` do not start a build.
 
-## Publish in one build
+## What must pass
 
-Starting with 0.0.7, the preferred release path is:
+| Job | Required checks |
+|---|---|
+| Linux tests | Rust formatting, `npm test` and all workspace Rust tests with locked dependencies under Xvfb |
+| Windows desktop tests | Workspace compilation, desktop Rust tests and Edge scenarios for workspace settings, spelling, photos, screen sources and detached viewers |
+| Windows x64 | NSIS installer and standalone EXE |
+| Linux x64 | DEB package metadata, linked libraries, and a visible rendered window from both the unpacked DEB and AppImage in separate test profiles under Xvfb |
+| macOS ARM64 | WebKit UI tests with simulated desktop commands, app and DMG, binary architecture, local signature, DMG verification, a 12-second launch from the mounted image with a test profile, and desktop Rust tests |
 
-1. Synchronize `package.json`, `package-lock.json`, workspace `Cargo.toml`, the two workspace packages in `Cargo.lock`, and `src-tauri/tauri.conf.json`. Add curated notes in `scripts/release/notes.json`.
-2. Commit and push the sources to `main`.
-3. Open **Actions → Desktop builds → Run workflow**, choose `main`, and enter the matching tag (for example `v0.0.7`) in `release_tag`.
+All five jobs must succeed before the release job runs. Each packaging job checks the project versions, optional release tag and vendored GLib patch. The macOS job reuses [macos.yml](../.github/workflows/macos.yml), which can also run on its own. It uses ad-hoc signing without notarization and produces Apple Silicon binaries only. Only the DMG is published for macOS.
 
-Or use:
+The [local checks](DEVELOPMENT.md#local-checks) list the matching commands and the network-dependent tests excluded from automated runs. The Edge workspace scenario uses synthetic desktop commands. It cannot verify system permissions, physical devices or peer connectivity.
+
+## Validate a release candidate without publishing
+
+1. Synchronize `package.json`, `package-lock.json`, the workspace `Cargo.toml`, the two local packages in `Cargo.lock` and `src-tauri/tauri.conf.json`. Check with `node scripts/release/check-version.cjs`. Prepare the release notes in `scripts/release/notes.json`.
+2. Run **Actions → Desktop builds → Run workflow** on the candidate commit with **release_tag left empty**. This creates Actions artifacts without creating a tag or publishing a release. Pull requests also skip publication.
+3. Check all five jobs. Download `Ochat-windows-latest`, `Ochat-ubuntu-24.04` and `Ochat-macOS-arm64` from that run. Compare filenames, versions, sizes and SHA-256 digests with each artifact's `release.json` and `SHA256SUMS`. Check that the Mac artifact's `validation.json` records a successful verification.
+4. Start the packages on their target platforms with test profiles. Connect two devices on different networks, interrupt and resume a transfer, play a voice message and check the conversation after reopening both accounts. Verify a backup and restore on a separate test profile.
+
+To rehearse the release checks locally, use the synthetic fixtures. These tests use temporary files and a simulated GitHub service.
 
 ```sh
-gh workflow run build.yml --ref main --field release_tag=v0.0.7
+node --test tests/release-collect.test.cjs tests/release-publish.test.cjs
 ```
 
-This single run builds all platforms on the default branch, which also refreshes the caches that future version tags can restore. Only after all three platform jobs succeed and their bundles are verified does the release job create the version tag and publish the assets. Existing tags must point at that exact source commit; they are never moved. The tag is created with the workflow's `GITHUB_TOKEN`, so its push does not trigger a duplicate build.
+## Publish from main
 
-A direct push of a new `v*` tag still builds and publishes automatically. Ordinary pushes to `main` no longer launch a second matrix. A manual run with an empty `release_tag` creates Actions artifacts and refreshes default-branch caches without publishing. Pull requests still compile the platform bundles without publication.
+For a release, run **Desktop builds** on `main` and enter the tag matching the candidate version, for example `v0.0.8`. A nonempty tag on `main` authorizes publication. This starts a new build, including the test jobs.
 
-## Fast build policy
+After all five jobs succeed, the release job verifies the five expected binaries against the version and manifest hashes, checks macOS validation and generates `SHA256SUMS.txt`. It creates a missing version tag at the built commit or verifies that the existing tag already points there. It never moves tags. The workflow token prevents this tag creation from launching a duplicate build.
 
-The packaging workflows no longer execute `npm test`, `cargo test`, formatting checks or the WebKit browser suite. This avoids compiling debug test executables and then compiling the application again in release mode on every platform. Tests remain in the repository and can be run explicitly during development:
+Pushing a `v*` tag directly also starts a build and publishes on success. Use an empty manual dispatch for a rehearsal.
 
-```sh
-npm test
-cargo test -p ochat-core --locked
-cargo fmt --all -- --check
-```
+## Resume an interrupted publication
 
-Release builds retain the existing optimized production profile, thin LTO, encrypted storage/transport implementation, and compiler failure handling. Faster CI does not change runtime processing or security settings.
+If publication failed after the version tag was created, run [Resume verified release publication](../.github/workflows/publish-release.yml) with the tag and the original **Desktop builds** run ID. If the tag was never created, re-run the failed release job in the original manual run.
 
-The mandatory release checks are:
+The recovery script compares the original workflow, repository and commit with the checked-out tag. It accepts completed tag-push or manual runs and requires all three builds to have succeeded. It reads the version from the tagged source. Only versions 0.0.1 through 0.0.7 use the older three-build rule. For 0.0.8 and newer, each named test job must appear exactly once and succeed. Missing, skipped, cancelled or failed tests block recovery.
 
-- Matching versions/tag before compilation.
-- Integrity verification of the documented vendored GLib security patch.
-- Successful native compilation and bundling for all three platforms.
-- ARM64 architecture, ad-hoc signature and DMG verification on macOS.
-- Exact expected asset names, nonempty regular files, source-commit/tag identity and SHA-256 checks before/after publication.
+Recovery downloads the original artifacts and checks their manifests and digests again. The publisher keeps the GitHub draft ID, verifies existing uploads and sends only missing files. It checks all remote hashes and the tag before and after publication. A conflicting published asset stops the workflow.
 
-## Caches and parallelism
+## Caches and diagnostics
 
-All platforms retain Rust dependency caches and optional sccache with its bounded outage fallback. Workspace artifacts are now included in the Rust cache as well. Native compilation uses available CPU cores, capped at four jobs and roughly one job per 2.5 GiB of RAM; this allows more than one job on smaller runners without unbounded parallelism. Windows installer tools remain cached and transient download failures retry bundling without recompiling the application. Already-compressed installers are uploaded to Actions with compression level zero.
-
-The first run with changed dependencies, toolchains or cache inputs may still be slower. Caches reduce repeated work; they cannot eliminate compilation of changed code or final linking. No fixed build-time guarantee is made. GitHub permits default-branch caches to be restored by version tags, whereas unrelated tag caches cannot be reused across tags; this is why a manual publication on `main` is preferred.
-
-References: [GitHub cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache), [Rust cache options](https://github.com/Swatinem/rust-cache), [GITHUB_TOKEN workflow triggering behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
-
-## Publication recovery
-
-If packaging succeeded but publication failed, use **Resume verified release publication** with the version tag and the successful Desktop builds run ID. It verifies the original workflow, source commit and successful Windows/Linux/Mac ARM64 jobs, then downloads those existing artifacts instead of compiling again. If failure occurred before the tag was created, re-run the failed release job of the original manual publication first.
-
-Publication keeps the draft release ID returned by GitHub and uses it for uploads/finalization. It checks every asset hash and never silently replaces an already published asset with different bytes. Ad-hoc macOS signing is not notarization.
-
-## Diagnostics
-
-Build and packaging logs remain available as platform log artifacts. The release publisher preserves its source/version/hash checks. The transfer-snapshot, offline ordering, account recovery, voice-message deletion and GUI tests remain available locally; they are no longer automatic packaging prerequisites.
+Builds on `main` refresh reusable caches. Release builds use thin LTO, a bounded number of compiler jobs and an optional sccache with fallback to local compilation. Windows packaging can retry transient tool downloads without recompiling. Platform build logs are retained as Actions artifacts for seven days. Test failures appear in the corresponding job logs.

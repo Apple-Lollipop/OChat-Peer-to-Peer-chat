@@ -6,12 +6,13 @@ pub async fn join_voice_channel(
     state: State<'_, DesktopState>,
     room: Uuid,
     channel: Uuid,
+    muted: Option<bool>,
 ) -> Reply<()> {
     state.effects.stop_test();
     state.effects.capture_permissions.clear();
     node(&state)
         .await?
-        .join_voice_channel(room, channel)
+        .join_voice_with_mic(room, channel, muted)
         .await
         .map_err(error)
 }

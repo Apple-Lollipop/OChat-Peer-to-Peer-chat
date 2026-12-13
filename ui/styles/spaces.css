@@ -1,0 +1,178 @@
+/* The room rail remains a separate, optional shortcut. Never mix private
+   conversations with a group's text and voice channels in the sidebar. */
+body[data-space=groups] #navigation-dialog :is(#home-direct-tabs,#private-tab-category),
+body[data-space=friends] #navigation-dialog :is(#conversation-tabs,#room-channels,#sidebar-channel-tools),
+body[data-space=friends] #navigation-dialog #group-room-list,
+body[data-space=groups] #navigation-dialog #direct-room-list {display:none!important}
+#navigation-dialog .spaces-tabs {
+  container:space-switch / inline-size;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;
+  flex:none;gap:3px;margin:2px 12px 0;padding:3px;
+  background:var(--oc-surface);border:1px solid var(--oc-line);border-radius:11px;
+}
+#navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button) {
+  position:relative;display:flex;align-items:center;justify-content:center;gap:5px;
+  width:100%;height:34px;min-height:34px;min-width:0;margin:0;padding:0 4px;
+  background:transparent;color:var(--oc-muted);box-shadow:none;
+  font:600 13px/18px "Segoe UI",system-ui,sans-serif;letter-spacing:0;
+  border:0;border-radius:8px;white-space:nowrap;overflow:visible;
+}
+#navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button)::before,
+#navigation-dialog #spaces-directory::before {
+  content:"";display:block;width:17px;height:17px;flex:none;margin:0;background:currentColor;
+  mask:url("../icons/friends.svg") center/contain no-repeat;
+}
+#navigation-dialog .spaces-tabs #spaces-groups::before {
+  content:"#";display:grid;place-items:center;mask:none;background:none;width:15px;
+  height:19px;font:600 18px/19px "Segoe UI",system-ui,sans-serif;
+}
+#navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button):hover {color:var(--oc-text);background:var(--oc-hover)}
+#navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button)[aria-pressed=true] {
+  background:var(--oc-bg);color:var(--oc-accent);box-shadow:0 1px 3px #03092114;
+}
+#navigation-dialog .spaces-tabs #friends-button .nav-label {font:inherit}
+#navigation-dialog .spaces-count,
+body.discord-shell #navigation-dialog .spaces-tabs #friends-button[data-count]::after {
+  display:inline-grid;box-sizing:border-box;place-items:center;position:static;
+  width:auto;height:17px;min-width:17px;flex:none;padding:0 4px;margin:0;
+  color:white;background:var(--oc-blue);border:0;border-radius:10px;
+  font:650 11px/17px "Segoe UI",system-ui,sans-serif;
+}
+body.discord-shell #navigation-dialog .spaces-tabs #friends-button[data-count]::after {content:attr(data-count)}
+#navigation-dialog .spaces-tabs #friends-button:not([data-count])::after {display:none}
+@container space-switch (max-width:216px){
+  #navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button) {gap:4px;padding-inline:2px}
+  #navigation-dialog .spaces-tabs :is(#spaces-groups.has-large-count,#friends-button[data-count="99+"])::before {display:none}
+}
+@container space-switch (max-width:195px){
+  #navigation-dialog .spaces-tabs :is(#spaces-groups,#friends-button) {gap:4px;padding-inline:1px;font-size:12px}
+  #navigation-dialog .spaces-tabs :is(#spaces-groups.has-count,#friends-button[data-count])::before {display:none}
+}
+#navigation-dialog .spaces-tabs button:focus-visible,
+#navigation-dialog :is(#spaces-directory,#spaces-direct-add):focus-visible {
+  outline:2px solid var(--oc-accent);outline-offset:-2px;
+}
+#navigation-dialog .sidebar-shortcuts #quick-switcher {margin-bottom:6px}
+#navigation-dialog #spaces-directory {
+  order:-2;display:flex;align-items:center;gap:10px;justify-content:flex-start;
+  width:100%;min-height:38px;margin:0;padding:5px 9px;border:0;border-radius:8px;box-shadow:none;
+  background:transparent;color:inherit;font:550 14px/20px "Segoe UI",system-ui,sans-serif;
+}
+#navigation-dialog #spaces-directory::before {width:19px;height:19px}
+#navigation-dialog #spaces-directory .spaces-count {margin-inline-start:auto}
+#navigation-dialog :is(#spaces-directory,#spaces-direct-add):hover {background:var(--oc-hover);color:var(--oc-text)}
+#navigation-dialog #spaces-directory[aria-pressed=true] {background:var(--oc-selected);color:var(--oc-accent)}
+#navigation-dialog .spaces-direct-heading {
+  display:flex;align-items:center;justify-content:space-between;order:-1;
+  padding:0 0 0 8px;margin:12px 0 3px;font-size:12px;font-weight:600;color:var(--oc-muted)
+}
+#navigation-dialog #spaces-direct-add {
+  display:grid;place-items:center;height:30px;width:30px;min-width:30px;min-height:30px;margin:0;padding:0;
+  font-size:19px;font-weight:400;border-radius:7px;box-shadow:none;background:none;color:inherit;border:0;
+}
+#navigation-dialog #navigation-rooms #home-direct-tabs {margin:0}
+#navigation-dialog #navigation-rooms #private-tab-category>.tab-category-heading {display:none}
+body[data-space=friends] #navigation-dialog #navigation-rooms #private-tab-category:not(.no-items) {display:block}
+body[data-space=groups] #navigation-dialog #navigation-rooms .room-conversation.selected {
+  background:var(--oc-selected);color:var(--oc-accent);
+}
+#navigation-dialog #navigation-rooms .conversation-tab-entry[hidden] {display:none!important}
+#navigation-dialog #navigation-rooms .conversation-tab-entry {max-width:none}
+/* A separate disclosure lets the user inspect another group without reading it. */
+#conversation-rail .group-presence{display:none}
+#navigation-dialog #conversation-tabs .room-conversation:has(.group-presence){
+  display:grid;grid-template-columns:minmax(0,1fr);
+}
+#navigation-dialog #conversation-tabs .room-conversation:has(.group-presence) .tab-more{top:2px;height:29px;min-height:29px}
+#navigation-dialog .group-presence{
+  min-width:0;margin:-3px 6px 5px 36px;padding:0;border:0;background:transparent;
+  color:var(--oc-muted);font-size:12px;line-height:18px;
+}
+#navigation-dialog .group-presence-empty{margin-inline-start:42px;padding-block:1px 3px}
+#navigation-dialog .group-presence-summary{
+  display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;cursor:pointer;list-style:none;
+}
+#navigation-dialog .group-presence-summary::-webkit-details-marker{display:none}
+#navigation-dialog .group-presence-summary:is(:hover,:focus-visible){color:var(--oc-text);background:var(--oc-surface)}
+#navigation-dialog .group-presence-summary:focus-visible{outline:2px solid var(--oc-accent);outline-offset:-1px}
+#navigation-dialog .group-presence-summary::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:#21b185}
+#navigation-dialog .group-presence-summary strong{font:inherit;font-weight:600;color:var(--oc-text)}
+#navigation-dialog .group-presence-summary span,#navigation-dialog .group-presence-people li>span:last-child{
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#navigation-dialog .group-presence-summary::after{
+  content:'';flex:none;margin-inline-start:auto;width:5px;height:5px;border-right:1.5px solid;border-bottom:1.5px solid;
+  transform:translateY(-2px) rotate(45deg);
+}
+#navigation-dialog .group-presence[open] .group-presence-summary::after{transform:translateY(1px) rotate(225deg)}
+#navigation-dialog .group-presence-people{
+  list-style:none;overflow:auto;max-height:min(28vh,245px);margin:3px 0;padding:0 5px;color:var(--oc-text);
+}
+#navigation-dialog .group-presence-people li{display:flex;align-items:center;gap:7px;min-height:28px;font-size:13px}
+#navigation-dialog .group-presence-people .avatar{width:20px;height:20px;min-width:20px;font-size:10px}
+#navigation-dialog #navigation-rooms .conversation-tab-entry[data-drop=before] {box-shadow:0 -2px var(--oc-accent)}
+#navigation-dialog #navigation-rooms .conversation-tab-entry[data-drop=after] {box-shadow:0 2px var(--oc-accent)}
+#navigation-dialog :is(.spaces-empty,.spaces-prompt) {
+  margin:8px 0 0;padding:10px 8px;color:var(--oc-muted);
+  font-size:13px;font-weight:400;line-height:1.55;white-space:normal;
+}
+#navigation-dialog .spaces-empty strong {color:var(--oc-text);font-size:13px;font-weight:600}
+#navigation-dialog .spaces-empty p {font:inherit;color:inherit;margin:4px 0 0}
+#navigation-dialog .spaces-empty .spaces-actions {flex-direction:column;align-items:stretch}
+#spaces-welcome {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;min-height:100%;padding:20px;box-sizing:border-box;color:var(--oc-text);
+}
+#spaces-welcome::before {
+  content:"#";display:grid;place-items:center;width:58px;height:58px;border-radius:18px;
+  background:var(--oc-selected);color:var(--oc-accent);font-size:30px;font-weight:600;
+}
+#spaces-welcome h1 {margin:16px 0 0;font-size:23px;font-weight:650;letter-spacing:-.4px}
+#spaces-welcome p {max-width:350px;color:var(--oc-muted);font-size:14px;line-height:1.5;margin:6px 0 0}
+:is(#spaces-welcome,#spaces-empty-groups) .spaces-actions {
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:18px;
+}
+:is(#spaces-welcome,#spaces-empty-groups) .spaces-actions button {
+  min-height:38px;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;
+}
+:is(#spaces-welcome,#spaces-empty-groups) .spaces-actions .primary {background:var(--oc-accent);color:var(--oc-bg);border:0}
+:is(#spaces-welcome,#spaces-empty-groups) .spaces-actions .secondary {background:var(--oc-surface);color:var(--oc-text);border:1px solid var(--oc-line)}
+/* Keep the optional group's action menu clear of the main avatar hit area. */
+#conversation-rail {background:var(--oc-panel);border-right:1px solid var(--oc-line)}
+#conversation-rail #rail-home {position:relative;place-items:center}
+#conversation-rail #private-unread-count {position:absolute;bottom:-2px;right:-2px}
+#conversation-rail #room-tab-category>.tab-category-heading {display:none}
+#conversation-rail #conversation-tabs .conversation-tab-entry {
+  display:grid;place-items:center;position:relative;width:64px;min-width:64px;height:54px;min-height:54px;
+}
+#conversation-rail #conversation-tabs .conversation-tab {
+  display:grid;place-items:center;position:relative;width:44px;height:44px;margin:0;padding:0;
+  border-radius:14px;background:var(--oc-surface);color:var(--oc-text);
+}
+#conversation-rail #conversation-tabs .conversation-tab:is(:hover,[aria-selected=true]) {
+  outline:2px solid var(--oc-accent);outline-offset:1px;
+}
+#conversation-rail #conversation-tabs .conversation-tab .tab-avatar {
+  display:grid;place-items:center;width:44px;min-width:44px;height:44px;border-radius:13px;
+}
+#conversation-rail #conversation-tabs .unread-badge {right:-4px;bottom:-4px;background:var(--oc-blue);color:white;min-width:19px;height:19px;font-size:10px}
+#conversation-rail #conversation-tabs .tab-more {
+  position:absolute;top:0;right:0;width:26px;height:26px;min-height:26px;min-width:26px;
+  background:var(--oc-surface);color:var(--oc-text);border:1px solid var(--oc-line);
+}
+#conversation-rail #conversation-tabs .tab-voice-icon {position:absolute;bottom:-3px;left:-4px}
+@media(max-width:899px){
+  #navigation-dialog .sidebar-shortcuts {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;flex:none;padding:10px 12px 6px;
+  }
+  #navigation-dialog .sidebar-shortcuts #quick-switcher {grid-column:1/-1;margin:0}
+  #navigation-dialog .sidebar-shortcuts :is(#activity-button,#transfers-button) {min-width:0;gap:7px}
+  #navigation-dialog .sidebar-shortcuts #activity-button[data-count]::before {margin-right:7px}
+  #navigation-dialog .sidebar-shortcuts #activity-button[data-count] .nav-label {font-size:13px}
+}
+@media(max-height:600px){
+  body.discord-shell #navigation-dialog>.panel-heading {height:43px;min-height:43px}
+  #navigation-dialog .spaces-tabs {margin-top:0}
+  #navigation-dialog .sidebar-shortcuts {padding-block:6px}
+  #navigation-dialog .spaces-direct-heading {margin-top:6px}
+}
