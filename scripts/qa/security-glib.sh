@@ -8,7 +8,7 @@ cat > "$helper/Cargo.toml" <<EOF
 name = "ochat-glib-security-regression"
 version = "0.0.0"
 edition = "2021"
-[dependencies]
+[dev-dependencies]
 glib = { path = "$source_dir/vendor/glib-0.18.5" }
 EOF
 cat > "$helper/src/lib.rs" <<'RS'
