@@ -91,7 +91,9 @@ pub fn devices() -> Result<Vec<AudioDeviceInfo>> {
 }
 fn selected(input: bool, id: Option<&str>) -> Result<cpal::Device> {
     let host = cpal::default_host();
-    if let Some(id) = id {
+    // A migrated desktop device ID cannot address the Android audio route.
+    // Keep that preference in the backup and follow the system route here.
+    if let Some(id) = id.filter(|_| !cfg!(target_os = "android")) {
         let device = host
             .device_by_id(&id.parse().context("Invalid device ID")?)
             .context("Selected device is unavailable. Choose another device in Settings")?;

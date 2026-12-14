@@ -25,7 +25,12 @@ use zeroize::Zeroizing;
 const MAX_BACKUP: u64 = 256 * 1024 * 1024;
 const LEGACY_BACKUP_RECORDS: usize = 100_000;
 const MAX_BACKUP_CLEAR: usize = (MAX_BACKUP * 3 / 4 - 4096) as usize;
+// Keep small archives readable by older clients without buffering a whole
+// large profile just to discover that it cannot fit the legacy JSON envelope.
+const STREAM_THRESHOLD: usize = 16 * 1024 * 1024;
 const SCAN_BATCH: usize = 512;
+#[path = "vault_backup.rs"]
+mod vault_backup;
 #[path = "vault_blobs.rs"]
 mod vault_blobs;
 #[path = "vault_history.rs"]
@@ -37,6 +42,8 @@ mod vault_history_bench;
 mod vault_media;
 #[path = "vault_recovery.rs"]
 mod vault_recovery;
+#[path = "vault_storage.rs"]
+pub mod vault_storage;
 #[cfg(test)]
 #[path = "vault_volume_tests.rs"]
 mod vault_volume_tests;
@@ -151,6 +158,7 @@ fn backup_domain(version: u8) -> Result<&'static [u8]> {
 
 fn portable_key(key: &str) -> bool {
     ![
+        "local/",
         "transfer/",
         "send_file/",
         "received_media/",
@@ -200,6 +208,8 @@ pub struct Vault {
     // Logical record names are indexed only in unlocked memory, never on disk.
     index: Mutex<Option<RecordIndex>>,
     history_index: Mutex<Option<vault_history::HistoryIndex>>,
+    // Access only under the database lock. Never persist unencrypted totals.
+    image_usage: Mutex<Option<vault_storage::ImageUsage>>,
     _lock: File,
 }
 
@@ -271,8 +281,10 @@ fn password_valid(password: &str) -> Result<()> {
 // Read from the same opened file that is measured and cap the stream as well:
 // metadata alone is insufficient if a selected file grows while being read.
 fn read_bounded(path: &Path, maximum: u64) -> Result<Vec<u8>> {
+    read_bounded_file(File::open(path)?, maximum)
+}
+fn read_bounded_file(file: File, maximum: u64) -> Result<Vec<u8>> {
     use std::io::Read;
-    let file = File::open(path)?;
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file(),
@@ -440,6 +452,7 @@ impl Vault {
             db: Mutex::new(db),
             index: Mutex::new(None),
             history_index: Mutex::new(None),
+            image_usage: Mutex::new(None),
             _lock: lock,
         })
     }
@@ -534,6 +547,9 @@ impl Vault {
         Ok(())
     }
     fn put_in<T: Serialize>(&self, db: &Connection, key: &str, value: &T) -> Result<()> {
+        if key.starts_with("favorite-image/") {
+            return self.put_favorite_in(db, key, value);
+        }
         let object = self.write_object_in(db, key, value)?;
         self.note_history_write(db, &object);
         Ok(())
@@ -587,17 +603,20 @@ impl Vault {
             &self.aad(&id),
             &data,
         )?;
-        let object: Object = serde_json::from_slice(&clear)?;
+        let mut object: Object = serde_json::from_slice(&clear)?;
         ensure!(object.key == key, "Record identity mismatch");
+        self.resolve_favorite(db, &mut object)?;
         Ok(Some(serde_json::from_value(object.value)?))
     }
     pub fn list<T: DeserializeOwned>(&self, prefix: &str) -> Result<Vec<T>> {
-        let db = self.db.lock().unwrap();
+        self.list_in(&self.db.lock().unwrap(), prefix)
+    }
+    fn list_in<T: DeserializeOwned>(&self, db: &Connection, prefix: &str) -> Result<Vec<T>> {
         let mut cache = self.index.lock().unwrap();
         if cache.is_none() {
             let mut index = RecordIndex::default();
             let mut history = vault_history::HistoryIndex::default();
-            self.visit_in(&db, |object| {
+            self.visit_in(db, |object| {
                 history.observe(&object);
                 index.keys.insert(object.key);
                 Ok(())
@@ -622,7 +641,7 @@ impl Vault {
             if !key.starts_with(prefix) {
                 break;
             }
-            if let Some(value) = self.get_in(&db, key)? {
+            if let Some(value) = self.get_in(db, key)? {
                 result.push(value);
             }
         }
@@ -781,11 +800,14 @@ impl Vault {
         )
     }
     pub fn delete_prefix(&self, prefix: &str) -> Result<()> {
+        self.delete_prefixes(&[prefix])
+    }
+    pub(crate) fn delete_prefixes(&self, prefixes: &[&str]) -> Result<()> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         let mut keys = Vec::new();
         self.visit_in(&tx, |object| {
-            if object.key.starts_with(prefix) {
+            if prefixes.iter().any(|prefix| object.key.starts_with(prefix)) {
                 keys.push(object.key);
             }
             Ok(())
@@ -800,7 +822,16 @@ impl Vault {
         self.export_versioned(path).map(|_| ())
     }
     pub fn export_versioned(&self, path: &Path) -> Result<u8> {
-        self.export_bounded(path, MAX_BACKUP_CLEAR)
+        self.export_with_threshold(path, STREAM_THRESHOLD)
+    }
+    fn export_with_threshold(&self, path: &Path, threshold: usize) -> Result<u8> {
+        match self.export_bounded(path, threshold) {
+            Err(error) if error.is::<BackupTooLarge>() => {
+                write_archive(path, |file| vault_backup::write_stream(self, file))?;
+                Ok(4)
+            }
+            result => result,
+        }
     }
     fn export_bounded(&self, path: &Path, max_clear: usize) -> Result<u8> {
         // Count only portable records, including the referenced inline images.
@@ -808,6 +839,15 @@ impl Vault {
         let mut clear = Zeroizing::new(vec![b'[']);
         let mut count = 0usize;
         self.visit_portable(|object| {
+            // Legacy readers reject more than 100 favorites, even when the
+            // library consists entirely of small images.
+            if object.key == "profile/media-library"
+                && object.value["saved_images"]
+                    .as_array()
+                    .is_some_and(|images| images.len() > 100)
+            {
+                return Err(BackupTooLarge.into());
+            }
             let item = Zeroizing::new(serde_json::to_vec(&object)?);
             if clear.len().saturating_add(item.len()).saturating_add(2) > max_clear {
                 return Err(BackupTooLarge.into());
@@ -843,13 +883,13 @@ impl Vault {
         })?;
         Ok(version)
     }
-    fn migration_copy(&self, path: &Path, max_clear: usize) -> Result<()> {
-        match self.export_bounded(path, max_clear) {
+    fn migration_copy(&self, path: &Path, threshold: usize) -> Result<()> {
+        match self.export_with_threshold(path, threshold) {
             Ok(_) => return Ok(()),
-            Err(error) if error.is::<BackupTooLarge>() => {}
+            Err(error) if error.is::<vault_backup::RecordTooLarge>() => {}
             Err(error) => return Err(error),
         }
-        // A legacy profile can exceed the portable format. Preserve the
+        // A single legacy record can exceed the v4 parser bound. Preserve the
         // pre-migration encrypted database and its header locally instead of
         // blocking startup or silently skipping the safety copy.
         let snapshot = tempfile::Builder::new()
@@ -884,7 +924,7 @@ impl Vault {
                     .directory
                     .join(format!("pre-0.10-{}.ochat-backup", Uuid::new_v4()));
             }
-            self.migration_copy(&path, MAX_BACKUP_CLEAR)?;
+            self.migration_copy(&path, STREAM_THRESHOLD)?;
         }
         let mut values = vec![("profile/schema".to_string(), serde_json::json!(3))];
         let identity = self.identity();
@@ -1124,129 +1164,7 @@ impl Vault {
         password_valid(password)?;
 
         let root = parse_recovery_key(recovery)?;
-        let backup: Backup = serde_json::from_slice(&read_bounded(path, MAX_BACKUP)?)
-            .context("Invalid backup file")?;
-        let key = Zeroizing::new(derive(&root, &backup.salt, backup_domain(backup.version)?));
-        let ciphertext = URL_SAFE_NO_PAD
-            .decode(&backup.data)
-            .context("Invalid backup ciphertext")?;
-        let clear = decrypt(&key, &backup.nonce, backup.profile.as_bytes(), &ciphertext)?;
-        drop(ciphertext);
-        drop(backup.data);
-        if backup.version == 3 {
-            ensure!(clear.len() <= MAX_BACKUP_CLEAR, BackupTooLarge);
-        }
-        let objects: Vec<Object> = serde_json::from_slice(&clear)?;
-        drop(clear);
-        ensure!(
-            (backup.version == 3 || objects.len() <= LEGACY_BACKUP_RECORDS)
-                && objects.iter().any(|o| o.key == "profile/name"),
-            "Invalid backup contents"
-        );
-        let mut keys = std::collections::HashSet::new();
-        ensure!(
-            objects
-                .iter()
-                .all(|object| keys.insert(object.key.as_str())),
-            "Backup contains duplicate record identities"
-        );
-        let name: String = serde_json::from_value(
-            objects
-                .iter()
-                .find(|o| o.key == "profile/name")
-                .unwrap()
-                .value
-                .clone(),
-        )?;
-        crate::protocol::clean_name(&name)?;
-        for object in &objects {
-            // Backups are portable data, not resumable filesystem capabilities.
-            // These records are excluded by export and must not be injected by
-            // a separately constructed, otherwise authenticated archive.
-            ensure!(
-                portable_key(&object.key),
-                "Backup contains nonportable file transfer state"
-            );
-            ensure!(
-                object.key.len() <= 512 && object.key.is_ascii(),
-                "Invalid backup record"
-            );
-            if object.key == "profile/conversations" {
-                serde_json::from_value::<crate::settings::ConversationLayout>(
-                    object.value.clone(),
-                )?
-                .validate()?;
-            }
-            if let Some(room) = object.key.strip_prefix("channels/") {
-                let room: Uuid = room.parse().context("Invalid channel catalogue identity")?;
-                let archive = objects
-                    .iter()
-                    .find(|o| o.key == format!("room/{room}"))
-                    .context("Channel catalogue has no parent room")?;
-                let archive: crate::network::RoomArchive =
-                    serde_json::from_value(archive.value.clone())?;
-                ensure!(
-                    archive.invitation.capacity != 2 && archive.invitation.room == room,
-                    "Invalid channel catalogue parent"
-                );
-                let saved: crate::channels::Catalogue =
-                    serde_json::from_value(object.value.clone())?;
-                let mut catalogue = crate::channels::Catalogue::default();
-                let mut ids = std::collections::HashSet::new();
-                for record in saved.records {
-                    ensure!(ids.insert(record.channel.id), "Duplicate channel record");
-                    catalogue.merge(record, room, archive.invitation.ownership.as_ref())?;
-                }
-            }
-            ensure!(
-                !object.key.starts_with("blob-index/"),
-                "Backup contains an internal image index"
-            );
-            if object.key == "profile/avatar_detail" || object.key.starts_with("room_image_detail/")
-            {
-                serde_json::from_value::<crate::photo::PhotoDetail>(object.value.clone())?
-                    .data_url()?;
-            }
-            if object.key.starts_with("inline/") {
-                let asset: crate::inline_images::ImageAsset =
-                    serde_json::from_value(object.value.clone())?;
-                let checked = crate::inline_images::ImageAsset::from_bytes(&asset.bytes()?)?;
-                ensure!(
-                    checked.hash == asset.hash && checked.data == asset.data,
-                    "Backup contains an invalid image"
-                );
-            }
-            if object.key.starts_with("favorite-image/") {
-                let asset: crate::inline_images::ImageAsset =
-                    serde_json::from_value(object.value.clone())?;
-                let bytes = asset.bytes()?;
-                crate::inline_images::ImageAsset::from_bytes(&bytes)?;
-                ensure!(
-                    object.key == format!("favorite-image/{}", asset.hash),
-                    "Invalid saved image identity"
-                );
-            }
-            if object.key == "profile/media-library" {
-                serde_json::from_value::<crate::media_library::MediaLibrary>(object.value.clone())?
-                    .validate()?;
-            }
-        }
-        if let Some(object) = objects.iter().find(|o| o.key == "profile/media-library") {
-            let library: crate::media_library::MediaLibrary =
-                serde_json::from_value(object.value.clone())?;
-            for saved in library.saved_images {
-                let asset = objects
-                    .iter()
-                    .find(|o| o.key == format!("favorite-image/{}", saved.hash))
-                    .context("Backup is missing a saved image")?;
-                let image: crate::inline_images::ImageAsset =
-                    serde_json::from_value(asset.value.clone())?;
-                ensure!(
-                    image.hash == saved.hash && image.bytes()?.len() as u64 == saved.bytes,
-                    "Invalid saved image reference"
-                );
-            }
-        }
+        let archive = vault_backup::Archive::open(path, &root)?;
         let _target_lock = lock_profile(directory)?;
         let existed = Self::exists(directory);
         ensure!(
@@ -1265,24 +1183,8 @@ impl Vault {
         let marker = guard_path(directory)?.with_extension("import");
         let mut journaled = false;
         let result: Result<()> = (|| {
-            let vault = Self::create_root(&stage, *root, backup.profile, password)?;
-            {
-                let mut db = vault.db.lock().unwrap();
-                let tx = db.transaction()?;
-                for object in objects.iter().filter(|o| !o.key.starts_with("inline/")) {
-                    vault.put_in(&tx, &object.key, &object.value)?;
-                }
-                tx.commit()?;
-            }
-            let mut restored_bytes = 0;
-            for object in objects.iter().filter(|o| o.key.starts_with("inline/")) {
-                vault.put_blob_scoped(
-                    &object.key,
-                    &object.value,
-                    false,
-                    Some(&mut restored_bytes),
-                )?;
-            }
+            let vault = Self::create_root(&stage, *root, archive.profile, password)?;
+            archive.restore(&vault)?;
             let mut settings: Settings = vault.get("profile/settings")?.unwrap_or_default();
             settings.audio.input_device = None;
             settings.audio.output_device = None;
@@ -1309,7 +1211,9 @@ impl Vault {
                 return Err(error.into());
             }
             if previous.exists() {
-                fs::remove_dir_all(&previous)?;
+                // The verified profile is now installed. A locked file in
+                // the previous profile must not report a failed replacement.
+                let _ = fs::remove_dir_all(&previous);
             }
             Ok(())
         })();

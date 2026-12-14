@@ -19,10 +19,14 @@ impl Drop for Recording {
 
 #[tauri::command]
 pub async fn start_voice_message(
+    _app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     room: Uuid,
     channel: Option<Uuid>,
 ) -> Reply<Uuid> {
+    #[cfg(target_os = "android")]
+    let _guard = android_audio::authorize(&_app, &state).await?;
+    #[cfg(not(target_os = "android"))]
     let _guard = state.account_guard.lock().await;
     let hub = node(&state).await?;
     if hub.media_busy() {

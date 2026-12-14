@@ -1,0 +1,106 @@
+/* Standalone help screen. Use only basic styles supported by older WebViews. */
+.android-webview {margin:0;background:#f4f6f9;color:#202836;font:16px/1.55 system-ui,sans-serif}
+.android-webview main {max-width:28rem;margin:auto;padding:12vh 24px 24px}
+.android-webview header {display:flex;align-items:center;font-size:20px;font-weight:600}
+.android-webview img {margin-right:10px}
+.android-webview h1 {font-size:25px;line-height:1.25;margin:1.25em 0 .75em}
+.android-webview #fr:not(:target),.android-webview #fr:target + section {display:none}
+@media(prefers-color-scheme:dark) {
+  .android-webview {background:#181b21;color:#eff2f7}
+}
+
+/* Keep the existing wide sidebar / compact drawer breakpoint. Only the
+   Android WebView needs these insets and lacks the desktop native services. */
+.ochat-android body.discord-shell {
+  height:var(--android-height,100dvh);
+  padding:env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior:none;
+}
+.ochat-android body.discord-shell :is(
+  .window-controls,.resize-panel,#quick-switcher kbd,#command-palette > .field-hint,
+  #talk-key + .field-hint,#open-mic-hint,#update-settings,#discord-webhook-settings,
+  #workspace-focus,#workspace-restore,#rail-mode,
+  label:has(#workspace-technical_status,#workspace-focus_mode,#workspace-room_rail),
+  #settings-panel-workspace > .field-hint,.pref-row:has(#window-opacity)
+) {display:none!important}
+.ochat-android :is(.file-actions,.transfer-actions){flex-wrap:wrap}
+.ochat-android .file-card:has(.chat-media-save) .android-save {display:none}
+.ochat-android body.discord-shell .app-header {
+  min-height:48px;
+  padding-inline:8px;
+  gap:8px;
+}
+.ochat-android .app-header #navigation-toggle {order:-1}
+.ochat-android body.discord-shell .app-mark {font-size:16px;gap:8px}
+.ochat-android body.discord-shell .app-mark img {width:23px;height:23px}
+.ochat-android body.discord-shell #navigation-dialog :is(
+  .panel-heading button,.spaces-tabs button,.sidebar-shortcuts button,
+  #settings-button,#lock-button,#spaces-directory,.conversation-tab
+) {min-height:44px}
+.ochat-android body.discord-shell #navigation-dialog :is(
+  .panel-heading button,#settings-button,#lock-button,.channel-add
+) {min-width:44px}
+.ochat-android #navigation-dialog .conversation-tab {touch-action:pan-y}
+.ochat-android #navigation-dialog #conversation-tabs .room-conversation:has(.group-presence) {
+  grid-template-columns:minmax(0,1fr) 44px;
+}
+.ochat-android #navigation-dialog #conversation-tabs .room-conversation .group-presence {grid-column:1/-1}
+.ochat-android #navigation-dialog #conversation-tabs .room-conversation:has(.group-presence) .tab-more {
+  grid-area:1/2;
+  min-height:44px;
+}
+.ochat-android body.discord-shell #conversation-panel .header-actions button {
+  min-width:44px;
+  min-height:44px;
+}
+.ochat-android body.discord-shell #conversation-panel #composer {padding-block:5px}
+.ochat-android body.discord-shell #composer #message {
+  font-size:max(16px,var(--chat-font-size,15px));
+  max-height:clamp(44px,calc(var(--android-height,100dvh) * .28),130px);
+}
+.ochat-android #timeline .message:not(.continuation)>.avatar {min-height:var(--chat-avatar)}
+.ochat-android #timeline .message .message-toolbar {opacity:1!important;pointer-events:auto!important}
+.ochat-android #timeline > .message.continuation:not(.message-target) {min-height:44px}
+.ochat-android body.discord-shell :is(#auth-dialog,#recovery-dialog,#create-dialog,#join-dialog,#invite-dialog) {
+  inset:0;
+  max-height:calc(var(--android-height,100dvh) - 24px);
+  overflow-y:auto;
+}
+.ochat-android body.discord-shell :is(#auth-dialog,#recovery-dialog,#create-dialog,#join-dialog,#invite-dialog)
+  :is(input:not([type=checkbox]),button:not(.password-visibility)) {min-height:44px}
+.ochat-android #android-local-network:not([hidden]) {
+  display:grid;
+  gap:8px;
+  padding-block:8px;
+}
+.ochat-android #android-local-network .field-hint {margin:0;line-height:1.45}
+.ochat-android #android-local-network .secondary {
+  min-height:44px;
+  height:auto;
+  white-space:normal;
+}
+@media(min-width:900px) {
+  .ochat-android body.discord-shell > .app-header {display:none}
+}
+@media(max-width:899px) {
+  .ochat-android body.discord-shell #navigation-dialog[open] {
+    inset:env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left);
+    height:calc(var(--android-height,100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height:none;
+    width:min(360px,100vw);
+    max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+    margin:0;
+    border-radius:0 16px 16px 0;
+  }
+  .ochat-android body.discord-shell #settings-dialog.native-preferences {
+    inset:0;
+    height:calc(var(--android-height,100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+@media(max-height:460px) {
+  .ochat-android body.discord-shell #navigation-dialog[open] {overflow-y:auto}
+  .ochat-android body.discord-shell #navigation-dialog #navigation-rooms {flex:none;overflow:visible}
+  .ochat-android body.discord-shell .app-header {min-height:44px}
+  .ochat-android body.discord-shell #conversation-panel .topbar {min-height:46px;height:46px}
+}

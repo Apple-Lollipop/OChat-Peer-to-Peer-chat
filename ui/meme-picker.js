@@ -48,9 +48,12 @@
     if(live()){
      dialog.close();$('message').focus({preventScroll:true});api.toast(tr('Image sent.','Image envoyée.'),'success');
     }
-   }catch{
+   }catch(error){
     if(live()){
-     note.textContent=tr('Could not send this image. Try again.','Envoi impossible. Réessayez.');
+     const message=String(error?.message||error);
+     note.textContent=message==='Image quota reached. Increase the limit in Settings > Storage.'
+       ?window.OchatI18n?.t(message)??message
+       :tr('Could not send this image. Try again.','Envoi impossible. Réessayez.');
      state.sending=false;send.disabled=back.disabled=false;send.focus();
     }
    }
@@ -84,10 +87,19 @@
   const request=++sequence,generation=api.context().generation,text=query.value.trim();grid.replaceChildren();grid.setAttribute('aria-busy','true');status.textContent='Loading…';$('risibank-next').disabled=$('risibank-previous').disabled=true;
   try{
    const library=await api.invoke('media_library');if(!valid(generation)||request!==sequence||!dialog.open)return;window.OchatPersonalization?.setLibrary(library);favorites=library?.favorites||[];savedImages=library?.saved_images||[];
-   const result=mode==='favorites'?{medias:[...savedImages.map(image=>({...image,id:image.hash,slug:image.name,saved:true})),...favorites].filter(m=>m.slug.toLowerCase().includes(text.toLowerCase())),has_more:false}:await api.invoke('risibank_browse',{query:text,page});
+   let result;
+   if(mode==='favorites'){
+    // Keep thumbnail requests bounded even when the local library has years of images.
+    const perPage=30,term=text.toLowerCase();
+    const matches=[...savedImages.map(image=>({...image,id:image.hash,slug:image.name,saved:true})),...favorites]
+      .filter(media=>media.slug.toLowerCase().includes(term));
+    page=Math.min(page,Math.max(1,Math.ceil(matches.length/perPage)));
+    result={medias:matches.slice((page-1)*perPage,page*perPage),has_more:page*perPage<matches.length};
+   }else result=await api.invoke('risibank_browse',{query:text,page});
    if(!valid(generation)||request!==sequence||!dialog.open)return;
    const medias=result.medias||[],label=mode==='favorites'?'Favorites':text?'Search results':'Latest memes';grid.setAttribute('aria-busy','false');status.textContent=medias.length?(window.OchatI18n?.t(label) || label)+' · '+medias.length+(medias.length===1?' image':' images'):mode==='favorites'?'No favorites yet. Save a meme with its star.':'No matching memes.';
-   $('risibank-next').disabled=!result.has_more;$('risibank-previous').disabled=mode==='favorites'||page<=1;
+   $('risibank-next').disabled=!result.has_more;$('risibank-previous').disabled=page<=1;
+   grid.scrollTop=0;
    const queue=[];
    for(const media of medias){
     const tile=node('div','meme-tile'),kind=node('span','meme-kind',/\.gif(?:[?#]|$)/i.test(media.cache_url||'')?'GIF':'Photo');tile.append(kind);

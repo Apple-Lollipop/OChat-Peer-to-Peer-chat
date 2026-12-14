@@ -72,6 +72,10 @@ pub async fn guard<T>(future: impl std::future::Future<Output = Result<T>>) -> R
 pub fn http(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder> {
     let p = policy().lock().unwrap();
     if !p.required {
+        // Android's platform verifier requires a separate Java component.
+        #[cfg(target_os = "android")]
+        return with_bundled_roots(builder);
+        #[cfg(not(target_os = "android"))]
         return Ok(builder);
     }
     let proxy = p
@@ -80,6 +84,9 @@ pub fn http(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder> {
         .context("Tor is not running. No direct request was made")?;
     // Platform certificate verifiers can fetch revocation/AIA data outside an
     // HTTP proxy. Use the same offline Mozilla trust model as Iroh in Tor mode.
+    Ok(with_bundled_roots(builder)?.proxy(reqwest::Proxy::all(proxy.as_str())?))
+}
+fn with_bundled_roots(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder> {
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
@@ -87,9 +94,7 @@ pub fn http(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder> {
     .with_safe_default_protocol_versions()?
     .with_root_certificates(roots)
     .with_no_client_auth();
-    Ok(builder
-        .use_preconfigured_tls(tls)
-        .proxy(reqwest::Proxy::all(proxy.as_str())?))
+    Ok(builder.tls_backend_preconfigured(tls))
 }
 pub async fn configure(required: bool, directory: Option<&Path>) -> Result<Option<url::Url>> {
     stop();
@@ -166,6 +171,12 @@ pub async fn configure(required: bool, directory: Option<&Path>) -> Result<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bundled_roots_build_a_client_without_platform_initialization() -> Result<()> {
+        with_bundled_roots(reqwest::Client::builder())?.build()?;
+        Ok(())
+    }
+
     #[test]
     fn absolute_relay_dns_names_work_without_allowing_local_destinations() {
         let relay = url::Url::parse("https://euc1-1.relay.n0.iroh.link.:443").unwrap();

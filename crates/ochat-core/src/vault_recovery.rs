@@ -59,6 +59,7 @@ impl Vault {
             db: Mutex::new(db),
             index: Mutex::new(None),
             history_index: Mutex::new(None),
+            image_usage: Mutex::new(None),
             _lock: lock,
         };
         // The identity check needs only the small name record, never arbitrary database blobs.

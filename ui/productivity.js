@@ -92,6 +92,7 @@
     'output-device':'haut parleur écouteurs sortie output speakers headphones',
     'input-device':'entrée microphone input device',
     'export-backup':'exporter sauvegarde backup archive',
+    'storage-mode':'quota images favoris favorites stockage storage limit limite',
     'check-for-updates':'mettre à jour mise à jour updates version',
     'talk-key':'push to talk raccourci pour parler'
   };
@@ -115,6 +116,7 @@
     const hits=[];
     for(const panel of document.querySelectorAll('[data-settings-panel]')){
       const section=panel.dataset.settingsPanel;
+      if(window.OchatAndroid?.desktopSections.has(section))continue;
       const sectionLabel=$('settings-tab-'+section)?.textContent||section;
       if(normalize(sectionLabel).includes(q))hits.push({label:sectionLabel,section,sectionLabel,score:normalize(sectionLabel)===q?4:1});
       for(const control of panel.querySelectorAll('input,select,button,textarea,summary')){
@@ -215,10 +217,10 @@
     for(const c of q){pos=label.indexOf(c,pos);if(pos<0)return -1;pos++;}
     return 1;
   }
-  function choices(){const actions=[];for(const room of allRooms()){const archived=!!conversationLayout.preferences?.[room.id]?.archived;actions.push({label:conversationContext(room.id).title,detail:archived?'Archived conversation':room.capacity===2?'Private conversation':'Room',score:recentRooms.includes(room.id)?20-recentRooms.indexOf(room.id):0,run:async()=>{if(!await selectRoom(room.id))return;closePanel('navigation-dialog');}});const snapshot=snapshotFor(room.id);for(const channel of snapshot?.channels||[])actions.push({label:'#'+channel.name,detail:conversationContext(room.id).title+' · '+(window.OchatI18n?.t(channel.kind==='voice'?'Voice channel':'Text channel')??channel.kind+' channel'),run:async()=>{if(!await selectRoom(room.id))return;if(channel.kind==='text')await selectTextChannel(channel.id);else await window.OchatCalls.join(room.id,channel.id,channel.name);}});}
+  function choices(){const actions=[];for(const room of allRooms()){const archived=!!conversationLayout.preferences?.[room.id]?.archived;actions.push({label:conversationContext(room.id).title,detail:archived?'Archived conversation':room.capacity===2?'Private conversation':'Room',score:recentRooms.includes(room.id)?20-recentRooms.indexOf(room.id):0,run:async()=>{if(!await selectRoom(room.id))return;closePanel('navigation-dialog');}});const snapshot=snapshotFor(room.id);for(const channel of snapshot?.channels||[])if(!window.OchatAndroid || channel.kind==='text')actions.push({label:'#'+channel.name,detail:conversationContext(room.id).title+' · '+(window.OchatI18n?.t(channel.kind==='voice'?'Voice channel':'Text channel')??channel.kind+' channel'),run:async()=>{if(!await selectRoom(room.id))return;if(channel.kind==='text')await selectTextChannel(channel.id);else await window.OchatCalls.join(room.id,channel.id,channel.name);}});}
     for(const friend of friends.filter(f=>f.status==='accepted'&&!allRooms().some(r=>r.id===f.direct_room)))actions.push({label:friend.name,detail:'Contact',run:()=>messageFriend(friend)});
     const click=id=>()=>$(id).click();
-    for(const [label,aliases,run,needsRoom,needsVoice] of [
+    for(const [label,aliases,run,needsRoom,needsVoice,desktopOnly] of [
       ['Open settings','paramètres|réglages|préférences|settings',click('settings-button')],
       ['Search history','rechercher|chercher|recherche|search',click('search-button')],
       ['Shared files & links','fichiers|images|liens|files',click('shared-items-button'),true],
@@ -227,14 +229,15 @@
       [local('Call or join voice','Appeler ou rejoindre le vocal'),'appel|appeler|vocal|call|voice',click('voice-button'),true],
       ['Transfers','transferts|téléchargements|downloads',openTransfers],
       ['Archived conversations','archives|archivées',openArchives],
-      ['Toggle focus mode','focus|concentration',()=>save({focus_mode:!prefs().focus_mode})],
+      ['Toggle focus mode','focus|concentration',()=>save({focus_mode:!prefs().focus_mode}),false,false,true],
       ['Jump to date','date|calendrier|calendar',openCalendar,true],
       ['Toggle microphone mute','micro|microphone|mute',click('mute-button'),false,true],
       ['Toggle deafen','écoute|son|deafen',click('deafen-button'),false,true],
-      ['Audio settings','audio|périphériques|devices|micro',openAudio],
-      [local('Help and shortcuts','Aide et raccourcis'),'aide|raccourcis|help|shortcuts',()=>openSettings('shortcuts')],
+      ['Audio settings','audio|périphériques|devices|micro',openAudio,false,false,true],
+      [local('Help and shortcuts','Aide et raccourcis'),'aide|raccourcis|help|shortcuts',()=>openSettings('shortcuts'),false,false,true],
       ['Lock account','verrouiller|lock',lockAccount]
     ]){
+      if(window.OchatAndroid && desktopOnly)continue;
       if(needsVoice&&!activeVoice()?.voice)continue;
       const disabled=needsRoom&&(!selectedRoom||(aliases.startsWith('appel|')&&$('voice-button').disabled));
       actions.push({label:window.OchatI18n?.t(label)??label,aliases:aliases.split('|'),
@@ -530,11 +533,14 @@
       const peer=record.outgoing?state.id:record.peer;
       await jumpMessage(record.room,{peer,id:record.id,channel:record.channel,attachment:true});
     }));
-    if(interrupted && !record.outgoing)controls.append(button('Resume',async()=>{
+    if(interrupted && !record.outgoing)controls.append(button(window.OchatAndroid?local('Restart','Recommencer'):'Resume',async()=>{
+      if(window.OchatAndroid)return invoke('receive_file',scope);
       if(!await invoke('resume_transfer',scope))toast('Open the original offer and choose a destination to restart.');
     }));
     if(active)controls.append(button('Cancel',()=>invoke('cancel_transfer',scope)));
-    if(record.status==='received')controls.append(button('Show in folder',()=>invoke('reveal_download',scope)));
+    if(record.status==='received')controls.append(window.OchatAndroid
+      ?button(local('Save a copy','Enregistrer une copie'),()=>invoke('save_chat_media',{...scope,name:record.file_name}))
+      :button('Show in folder',()=>invoke('reveal_download',scope)));
     return controls;
   }
   window.addEventListener('ochat-language',()=>{

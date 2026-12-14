@@ -179,7 +179,7 @@
   $('join-cancel').onclick = () => dialog.close();
   $('join-confirm').onclick = () => {
     if (!choice || $('join-confirm').disabled) return;
-    if(choice.privateCall && !choice.failed){
+    if(choice.privateCall && !choice.failed && !window.OchatAndroid){
       choice.devices=Object.fromEntries(devices.map(([id,key])=>[key,$(id).value||null]));
     }
     choice.confirmed = true;
@@ -201,7 +201,8 @@
     const generation = sessionGeneration;
     dialog.dataset.private=String(privateCall);
     for(const id of ['join-avatar','join-devices','join-status'])$(id).hidden=!privateCall;
-    $('join-audio').hidden=privateCall;
+    if(window.OchatAndroid)$('join-devices').hidden=true;
+    $('join-audio').hidden=privateCall || !!window.OchatAndroid;
     $('join-confirm').disabled=privateCall;
     if(privateCall){
       const person=conversationContext(room).peer;
@@ -214,9 +215,10 @@
     $('join-voice-title').textContent = privateCall?'Start a private call':'Join voice';
     $('join-confirm').textContent = privateCall?'Call':'Join voice';
     const result = await new Promise(resolve=>{
-      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall};
+      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall&&!window.OchatAndroid};
       show('join-voice');
-      if(privateCall)loadDevices(choice);
+      if(privateCall && !window.OchatAndroid)loadDevices(choice);
+      else if(privateCall)sync();
     });
     if(!result || !unlocked || sessionGeneration!==generation || selectedRoom!==room)return false;
     if(privateCall && (activeVoice() || state.call))return false;

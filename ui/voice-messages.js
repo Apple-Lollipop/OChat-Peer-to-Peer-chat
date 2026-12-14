@@ -113,6 +113,15 @@
       button.onclick = start; stop.onclick = finish; cancel.onclick = () => { reset(); button.focus(); }; send.onclick = submit;
       document.addEventListener('keydown', event => { if (event.key === 'Escape' && mode !== 'idle' && mode !== 'sending') { event.preventDefault(); reset(); button.focus(); } });
       window.addEventListener('beforeunload', reset);
+      if (window.OchatAndroid) {
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) return;
+          player.pause();
+          // A permission sheet may hide the page during startup. The native
+          // plugin invalidates any pending request if the activity stops.
+          if (mode === 'recording' || mode === 'ready' || mode === 'stopping') reset();
+        });
+      }
       update();
     }, update, reset
   });

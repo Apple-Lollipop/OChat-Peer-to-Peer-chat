@@ -144,29 +144,31 @@
   const body=element('div','cast-body',hint,presets,advanced,soundRow,compatRow);
   form.prepend(body);
   form.append(error,footer);
+  const mobile=!!window.OchatAndroid;
+  const maxFps=()=>mobile && native ? 10 : 15;
   function rateLabel(height,rate,compatible){
-    return height+'p · '+(compatible?Math.min(15,rate):rate)+' FPS';
+    return height+'p · '+(compatible?Math.min(maxFps(),rate):rate)+' FPS';
   }
   let native=false;
   fps.addEventListener('change',()=>{delete fps.dataset.preferred;});
   function refresh(){
     const compatible=native || compatibility.checked;
-    if(compatible && Number(fps.value)>15){
+    if(compatible && Number(fps.value)>maxFps()){
       fps.dataset.preferred=fps.value;
-      fps.value='15';
+      fps.value=String(maxFps());
     }else if(!compatible && fps.dataset.preferred){
       fps.value=fps.dataset.preferred;
       delete fps.dataset.preferred;
     }
     for(const [id,,height,rate] of profiles){
       const card=presets.querySelector('[data-preset="'+id+'"]');
-      const selected=Number(resolution.value)===height && Number(fps.value)===(compatible?Math.min(15,rate):rate) && quality.value===id;
+      const selected=Number(resolution.value)===height && Number(fps.value)===(compatible?Math.min(maxFps(),rate):rate) && quality.value===id;
       card.setAttribute('aria-pressed',String(selected));
       card.querySelector('small').textContent=rateLabel(height,rate,compatible);
     }
     const selected=presets.querySelector('[aria-pressed=true]');
     summary.querySelector('output').textContent=(selected?'':t('Custom')+' · ')+rateLabel(resolution.value,fps.value,compatible);
-    for(const item of fps.options)item.disabled=compatible && Number(item.value)>15;
+    for(const item of fps.options)item.disabled=compatible && Number(item.value)>maxFps();
   }
   function destination(voice){
     const channel=voice.channels?.find(c=>c.id===voice.voice_channel);
@@ -189,10 +191,20 @@
       'Includes all other apps, even when your mic is muted. Excludes Ochat and call audio.':
       'System audio is unavailable on this device.');
     if(!soundAvailable)sound.checked=false;
-    compatibility.disabled=native;
-    if(native)compatibility.checked=true;
+    compatibility.disabled=native || mobile;
+    if(native || mobile)compatibility.checked=true;
+    if(mobile){
+      // MediaProjection uses a bounded JPEG stream. Camera quality is separate.
+      presets.hidden=true;
+      compatRow.hidden=screen;
+      for(const item of resolution.options)item.disabled=screen && Number(item.value)>720;
+      if(screen && Number(resolution.value)>720)resolution.value='720';
+      if(screen)hint.textContent=document.documentElement.lang.startsWith('fr')
+        ? 'Vérifiez l’aperçu privé avant de partager. Gardez Ochat visible en écran partagé. Maximum 720p à 10 images/s, sans le son système.'
+        : 'Check the private preview before sharing. Keep Ochat visible in split screen. Up to 720p at 10 FPS without device audio.';
+    }
     refresh();
-    advanced.open=!screen || !presets.querySelector('[aria-pressed=true]');
+    advanced.open=mobile || !screen || !presets.querySelector('[aria-pressed=true]');
     body.scrollTop=0;
   }
   const previewHead=heading($('preview-title'),'lock');

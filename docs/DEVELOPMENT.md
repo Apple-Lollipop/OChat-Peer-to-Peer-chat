@@ -145,25 +145,28 @@ Direct connections expose the connected endpoints' IP addresses to each other. E
 
 ## Backup and recovery
 
-Choose **Settings → Account → Export encrypted backup** and keep the `.ochat-backup` archive separate from the private recovery key. To move devices, close Ochat on the previous device, choose **Import encrypted backup** on the new device, supply both items and set a new local password. Keep a separate copy of downloaded files. The archive excludes those files, transfer checkpoints and transfer-center history.
+Choose **Settings → Account → Export encrypted backup** and keep the `.ochat-backup` archive separate from the private recovery key. To move devices, close Ochat on the previous device, choose **Import encrypted backup** on the new device, supply both items and set a new local password. Keep the original account until you have verified the restored data. Leave enough disk space for the archive, the staging profile and any existing profile during replacement.
 
-| Archive format | Ochat 0.0.7 | Ochat 0.0.8 |
-|---|---|---|
-| v1 | Import | Import |
-| v2 | Import and export | Import and export for up to 100,000 portable records |
-| v3 | Unsupported | Import and export for more than 100,000 portable records |
+| Archive format | Ochat 0.0.7 | Ochat 0.0.8 | Current build |
+|---|---|---|---|
+| v1 | Import | Import | Import |
+| v2 | Import and export | Import and export up to 100,000 records | Import. Export up to 100,000 records, 16 MiB and 100 saved images |
+| v3 | Unsupported | Import and export above 100,000 records | Import. Export above 100,000 records, up to 16 MiB and 100 saved images |
+| v4 | Unsupported | Unsupported | Import. Streaming export above 16 MiB or 100 saved images |
 
-Ochat chooses the format automatically. The record count includes settings, history and delivery data. One message can occupy several records. A profile containing more than 100,000 local records can still produce v2 if enough records are local-only.
+Ochat chooses the format automatically using portable records. They include settings, history, delivery data, saved images and locally stored images referenced by chat history. One message can occupy several records. Device-specific image quotas, file transfer checkpoints, downloaded attachments and transfer-center history stay local. Keep separate copies of any attachments you need.
 
-The encrypted file is limited to 256 MiB in both versions of Ochat. Encryption metadata and Base64 encoding leave slightly less than 192 MiB for serialized data. If export exceeds the limit, no complete portable backup is available. Keep the original account on the device until you have a verified backup.
+The export thresholds apply to serialized data and images saved as favorites. Earlier clients reject libraries with more than 100 favorites, even if the images are small. Imports of existing v1–v3 archives retain the historical 256 MiB file limit. A v4 archive has no fixed total size limit. Each serialized record is limited to 32 MiB to bound memory use when reading an untrusted archive. Before moving a v4 backup, check that the receiving build supports v4.
 
-Before migrating a legacy profile containing rooms, Ochat creates a safety copy in the account directory. If the portable archive would exceed its size limit, Ochat stores the encrypted database and profile header in a `pre-0.10-<uuid>.local` directory. Keep this directory intact. The **Import encrypted backup** dialog accepts only portable archives.
+Use an encrypted backup to move between versions. Current builds store new and restored favorites in separate encrypted image rows, keeping history scans small. Existing favorites remain readable in their original location. Older builds cannot read the new storage layout directly. A portable backup includes the full image for both layouts.
 
-For maintainers, v3 retains the v2 JSON envelope and record layout. It uses a separate HKDF context (`ochat/v3/backup`) so changing the version field cannot turn a v3 archive into a v2 archive.
+Before migrating a legacy profile containing rooms, Ochat creates a safety copy in the account directory using the same format selection. If an individual record exceeds the v4 limit, Ochat stores the encrypted database and profile header in a `pre-0.10-<uuid>.local` directory. Keep this directory intact. The **Import encrypted backup** dialog accepts only portable archives.
+
+For maintainers, v3 retains the v2 JSON envelope and record layout with a separate HKDF context (`ochat/v3/backup`). The [v4 codec](../crates/ochat-core/src/vault_backup.rs) derives a fresh key using a random salt and `ochat/v4/backup`. It authenticates the header, order and length of XChaCha20-Poly1305 blocks of up to 256 KiB. An authenticated empty block must immediately precede EOF. Import verifies the stream and validates the records inside an encrypted staging profile before the journaled directory swap. A missing end marker, reordered blocks, trailing bytes or a failed staging write prevent replacement.
 
 Offline messages remain queued on the sending device until the recipients reconnect. SQLite commits the history row and its delivery record together. Each room still has a limit of 1,000 pending messages. A group member who stays offline can keep deliveries pending. There is no central offline mailbox.
 
-Downloaded attachments are ordinary files at the chosen destination, outside the encrypted account store. Saving a copy requires a new file name. Local paths are scoped to the room, file and sender. For pre-0.0.8 downloads, a path is reused only when exactly one corresponding transfer record identifies the sender.
+Copies exported to a chosen destination are ordinary files outside the encrypted account store. Saving a copy requires a new file name. Android keeps accepted attachments encrypted in the app until exported and retains that encrypted copy after export. Local paths on desktop are scoped to the room, file and sender. For pre-0.0.8 downloads, a path is reused only when exactly one corresponding transfer record identifies the sender.
 
 ## Local artifacts
 

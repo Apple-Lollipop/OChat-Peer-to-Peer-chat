@@ -1,5 +1,6 @@
 use super::*;
 use serde::Deserialize;
+#[cfg(desktop)]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -16,12 +17,22 @@ fn trusted_main(window: &tauri::Webview) -> Reply<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
+pub fn close_controls(app: &tauri::AppHandle, state: &DesktopState) {
+    state.effects.viewer.close(app);
+    state.effects.toolbar.close(app, None);
+    shortcuts::clear(app);
+    state.shortcuts_paused.store(false, Ordering::Release);
+}
+
+#[cfg(desktop)]
 struct TrayLabels {
     open: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
     stop: MenuItem<tauri::Wry>,
 }
 
+#[cfg(desktop)]
 fn tray_labels(french: bool) -> [&'static str; 3] {
     if french {
         ["Ouvrir Ochat", "Quitter Ochat", "Arrêter le partage"]
@@ -30,6 +41,7 @@ fn tray_labels(french: bool) -> [&'static str; 3] {
     }
 }
 
+#[cfg(desktop)]
 pub fn sync_language(app: &tauri::AppHandle, french: bool) {
     if let Some(menu) = app.try_state::<TrayLabels>() {
         let [open, quit, stop] = tray_labels(french);
@@ -39,6 +51,7 @@ pub fn sync_language(app: &tauri::AppHandle, french: bool) {
     }
 }
 
+#[cfg(desktop)]
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let [open_label, quit_label, stop_label] = tray_labels(locale::system_french());
     let open = MenuItem::with_id(app, "desktop-open", open_label, true, None::<&str>)?;
@@ -86,6 +99,7 @@ pub async fn save_workspace(
     let mut next = account.settings();
     next.workspace = workspace.clone();
     account.update_settings(next).await.map_err(error)?;
+    #[cfg(desktop)]
     sync_language(webview.app_handle(), locale::french(&account.settings()));
     Ok(workspace)
 }
@@ -319,6 +333,7 @@ fn download_paths_never_cross_senders_and_unambiguous_legacy_paths_still_work() 
     assert_eq!(path("bob"), None);
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn reveal_download(
     app: tauri::AppHandle,
@@ -334,4 +349,49 @@ pub async fn reveal_download(
     let path = download_path(&account, room, &peer, id)?
         .ok_or("This file is stored inside Ochat. Use the save button on its message first")?;
     app.opener().reveal_item_in_dir(path).map_err(error)
+}
+
+#[cfg(desktop)]
+pub fn on_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
+    // A hidden main window must remain reachable through the macOS Dock.
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = event {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }
+    if matches!(event,tauri::RunEvent::WindowEvent{label,event:tauri::WindowEvent::Destroyed,..} if label=="visual-viewer")
+    {
+        app.state::<DesktopState>().effects.viewer.destroyed();
+    }
+    if let tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::CloseRequested { api, .. },
+        ..
+    } = event
+    {
+        if label == "main" {
+            // A hidden share toolbar or a detached viewer keeps the event loop
+            // alive after the last visible window closes. Quit the whole app.
+            api.prevent_close();
+            app.exit(0);
+        }
+    }
+    if matches!(
+        event,
+        tauri::RunEvent::WindowEvent {
+            event: tauri::WindowEvent::Focused(false),
+            ..
+        }
+    ) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<DesktopState>();
+            if let Some(session) = state.session.lock().await.as_ref() {
+                session.node.release_to_talk();
+            }
+        });
+    }
 }

@@ -29,8 +29,9 @@
     const offline=list.querySelectorAll('.member.offline');if(offline.length)offline[0].before(node('h4','member-group-title','Offline — '+offline.length));
   }
   function bioChanged(){
-    const input=$('profile-bio-input'),preview=$('bio-preview-text');preview.textContent=input.value||'Your bio will appear here.';preview.classList.toggle('empty',!input.value);
-    window.OchatEmoji?.render(preview);
+    const input=$('profile-bio-input'),preview=$('bio-preview-text'),text=input.value||'Your bio will appear here.';
+    preview.classList.toggle('empty',!input.value);
+    if(preview.textContent!==text){preview.textContent=text;window.OchatEmoji?.render(preview);}
   }
   function setupBio(){
     const field=$('profile-bio-input').closest('fieldset'),input=$('profile-bio-input'),save=field.querySelector('button');save.id='save-bio';

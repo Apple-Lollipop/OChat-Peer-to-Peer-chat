@@ -1,6 +1,9 @@
 //! Central native boundary, before command arguments are deserialized.
 //! All application commands pass through this guard, including future additions.
 pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
+    if cfg!(target_os = "android") {
+        return android_main(label, url);
+    }
     super::capture_permissions::trusted_url(url)
         && match label {
             "main" => true,
@@ -12,9 +15,101 @@ pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
         }
 }
 
+// The Android APK embeds its assets. Desktop auxiliary windows and HTTP
+// development origins do not need access to the Android account.
+fn android_main(label: &str, url: &tauri::Url) -> bool {
+    label == "main"
+        && url.scheme() == "https"
+        && url.host_str() == Some("tauri.localhost")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ANDROID_ONLY: &str = "#[cfg(target_os = \"android\")]";
+    #[test]
+    fn android_accepts_only_the_packaged_main_origin() {
+        let local = "https://tauri.localhost/index.html".parse().unwrap();
+        assert!(android_main("main", &local));
+        assert!(!android_main("visual-viewer", &local));
+        assert!(!android_main("share-toolbar", &local));
+        for origin in [
+            "http://tauri.localhost/",
+            "https://tauri.localhost:9443/",
+            "https://tauri.localhost.example.org/",
+            "https://user@tauri.localhost/",
+            "https://example.org/",
+        ] {
+            assert!(!android_main("main", &origin.parse().unwrap()));
+        }
+    }
+
+    #[test]
+    fn android_exposes_chat_but_no_desktop_devices_or_native_file_paths() {
+        let commands = include_str!("lib.rs")
+            .split_once("tauri::generate_handler![")
+            .unwrap()
+            .1
+            .split_once("];")
+            .unwrap()
+            .0;
+        let available: std::collections::HashSet<_> = commands
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.starts_with("#[cfg(desktop)]"))
+            .map(|s| s.trim_start_matches(ANDROID_ONLY).trim())
+            .map(|s| s.rsplit("::").next().unwrap())
+            .collect();
+        for name in [
+            "local_network_access",
+            "account_status",
+            "storage_space",
+            "storage_status",
+            "set_storage_quota",
+            "create_account",
+            "unlock_account",
+            "lock_account",
+            "contact_id",
+            "copy_text",
+            "open_direct",
+            "join_room",
+            "history",
+            "send_text",
+            "start_voice",
+            "start_voice_message",
+            "join_voice_channel",
+            "send_file",
+            "receive_file",
+            "export_backup",
+            "choose_backup",
+            "clear_backup_selection",
+            "import_backup",
+            "save_chat_media",
+            "choose_photo_source",
+            "test_notification",
+            "android_notification_status",
+            "android_connection_service",
+            "import_personal_emoji",
+            "import_emoji",
+            "prepare_capture",
+            "watch_visual",
+        ] {
+            assert!(available.contains(name), "{name}");
+        }
+        for name in [
+            "send_dropped_files",
+            "reveal_download",
+            "pause_shortcuts",
+            "open_visual_viewer",
+            "open_screen_source",
+        ] {
+            assert!(!available.contains(name), "{name}");
+        }
+    }
+
     #[test]
     fn viewer_has_no_general_event_bus_access() {
         let capability: serde_json::Value =
@@ -26,9 +121,10 @@ mod tests {
                 .all(|p| !p.as_str().unwrap().starts_with("core:event:"))
         );
     }
+    #[cfg(desktop)]
     #[test]
     fn every_registered_command_is_confined_to_its_window_and_origin() {
-        let source = include_str!("main.rs");
+        let source = include_str!("lib.rs");
         let commands = source
             .split("tauri::generate_handler![")
             .nth(1)
@@ -40,6 +136,16 @@ mod tests {
         let remote: tauri::Url = "https://example.com/".parse().unwrap();
         let mut count = 0;
         for entry in commands.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(command) = entry.strip_prefix(ANDROID_ONLY) {
+                let name = command.trim().rsplit("::").next().unwrap();
+                let origin = "https://tauri.localhost/".parse().unwrap();
+                assert!(!name.is_empty());
+                assert!(android_main("main", &origin));
+                assert!(!android_main("main", &remote));
+                assert!(!android_main("visual-viewer", &origin));
+                continue;
+            }
+            let entry = entry.trim_start_matches("#[cfg(desktop)]").trim();
             let name = entry.rsplit("::").next().unwrap();
             count += 1;
             assert!(allowed("main", &local, name));
@@ -57,7 +163,7 @@ mod tests {
             assert!(!allowed("main", &remote, name));
             assert!(!allowed("unrecognized-window", &local, name));
         }
-        assert_eq!(count, 174);
+        assert_eq!(count, 178);
         assert!(allowed("main", &local, "history_on_date"));
         assert!(!allowed("visual-viewer", &local, "history_on_date"));
         assert!(!allowed("share-toolbar", &local, "history_on_date"));

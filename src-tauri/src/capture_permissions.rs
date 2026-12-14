@@ -1,7 +1,8 @@
 //! Short-lived grants for capture initiated from the trusted main webview.
+use std::sync::OnceLock;
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -50,7 +51,8 @@ impl CapturePermissions {
     }
 
     pub fn consume(&self, kind: &str, active: impl FnOnce(Uuid, Uuid, Uuid) -> bool) -> bool {
-        self.0.lock().unwrap().remove(kind).is_some_and(|grant| {
+        let grant = self.0.lock().unwrap().remove(kind);
+        grant.is_some_and(|grant| {
             grant.prepared.elapsed() < Duration::from_secs(300)
                 && active(grant.room, grant.media, grant.lease)
         })
@@ -60,6 +62,7 @@ impl CapturePermissions {
         self.0.lock().unwrap().clear();
     }
 
+    #[cfg(any(desktop, test))]
     pub fn prepared_screen(&self, room: Uuid, media: Uuid, lease: Uuid) -> bool {
         self.0.lock().unwrap().get("screen").is_some_and(|grant| {
             (grant.room, grant.media, grant.lease) == (room, media, lease)

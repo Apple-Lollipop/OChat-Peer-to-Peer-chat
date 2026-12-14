@@ -1,5 +1,6 @@
 /* Capture controls, compressed media and ephemeral viewers. No browser storage. */
 (() => {
+  const android=!!window.OchatAndroid;
   const $=id=>document.getElementById(id),captures=new Map(),pending=new Map(),remote=new Map(),audioStates=new Map();
   let api,epoch=0,options=null,collapsed=false,soundAvailable=false,soundMedia=null,nativeScreen=false,focusedCard=null,layoutFrame=0;
   const ctx=()=>api?.context() || {};
@@ -45,7 +46,7 @@
     $('capture-system-audio').disabled=!soundAvailable;
     $('capture-options-hint').textContent='Targets depend on the source, device and connection. Compatibility encoding is limited to 15 FPS.';
     if(kind==='screen' && nativeScreen)$('capture-options-hint').textContent='The desktop portal lets you choose a screen or window. Native compatibility capture uses JPEG up to 15 FPS. Applying quality asks you to choose a source again.';
-    if(kind==='screen' && !soundAvailable)$('capture-options-hint').textContent+=' System sound capture is unavailable on this platform.';
+    if(kind==='screen' && !soundAvailable && !android)$('capture-options-hint').textContent+=' System sound capture is unavailable on this platform.';
     $('capture-options-error').textContent='';$('capture-start').textContent=captures.has(kind)?'Apply changes':kind==='camera'?'Start camera':'Choose screen or window…';
     window.OchatScreenShare?.prepare({kind,voice,editing:captures.has(kind),nativeScreen,soundAvailable});
     $('portal-details')?.remove();
@@ -63,6 +64,7 @@
       .catch(error=>{if(!choice.dismissed && options===choice && ctx().generation===choice.generation)$('capture-options-error').textContent=t(String(error));});
   }
   function captureError(error,kind){
+    if(android && kind==='screen')return String(error);
     if(nativeScreen&&kind==='screen'){
       const failures={
         screen_portal_cancelled:['Selection cancelled. Choose a source to try again.','Sélection annulée. Choisissez une source pour réessayer.'],
@@ -128,11 +130,13 @@
     const caption=document.createElement('figcaption'),label=document.createElement('span'),tools=document.createElement('span');tools.className='visual-card-tools';label.textContent=`${local?t('You'):name} · ${t(kind==='screen'?'Screen':'Camera')}`;
     const button=(text,fn)=>{const b=document.createElement('button');b.type='button';b.className='visual-expand';b.textContent=text;b.onclick=fn;tools.append(b);return b;};
     const popout=button('Pop out',()=>{const current=source();if(current)api.invoke('open_visual_viewer',{room:current.room,peer:local?ctx().voice?.id:current.peer,kind,session:current.control?.session || current.session,french:document.documentElement.lang.startsWith('fr')}).catch(api.toast);});
+    if(android)popout.remove();
     const expand=button('Expand',()=>window.OchatFullscreen.toggle(card).catch(api.toast));
     const focus=button('Focus',()=>focusCard(card));focus.classList.add('visual-focus');focus.setAttribute('aria-pressed','false');focus.disabled=!local;
     const qualityButton=local?button(t('Quality…'),()=>openOptions(kind)):null;
     const audio=kind==='screen'?button(local?t('Share sound'):'Sound off',()=>{if(local)requestAudio(source());}):null;
     if(audio && (!local || !soundAvailable))audio.disabled=true;
+    if(audio && android && local)audio.remove();
     caption.append(label,tools);card.append(surface,caption);$('visual-grid').append(card);card.streamLabel=label;
     const ui={card,surface,label,audio,focus,expand,popout,qualityButton};
     window.OchatScreenStage?.prepare(ui,local);
@@ -279,7 +283,8 @@
       const width=Math.max(2,Math.floor(sourceWidth*scale/2)*2),actualHeight=Math.max(2,Math.floor(sourceHeight*scale/2)*2);
       let codec='jpeg',encoderConfig;
       const bitrate=Math.round(width*actualHeight*(prefs.quality==='economy'?1.1:prefs.quality==='detail'?4:2.2)*Math.max(1,fps/30));
-      if(!prefs.compatibility && window.VideoEncoder && window.VideoFrame){
+      // Some Android WebViews advertise VP8 but never produce a usable frame.
+      if(!android && !prefs.compatibility && window.VideoEncoder && window.VideoFrame){
         encoderConfig={codec:'vp8',width,height:actualHeight,framerate:fps,bitrate:Math.max(150000,Math.min(24000000,bitrate)),latencyMode:'realtime'};
         try{if((await VideoEncoder.isConfigSupported(encoderConfig)).supported)codec='vp8';}catch{}
       }
@@ -419,7 +424,17 @@
     if(low)low.copyTo(payload.subarray(data.byteLength));
     c.networkBusy=true;
     const valid=()=>!c.stopped&&c.control===control&&ctx().generation===c.generation;
-    api.invoke('send_visual_packet',packet).then(stats=>{
+    let body=packet;
+    if(android){
+      // The WebView bridge uses JSON for Android IPC. Keep the same bounded
+      // binary payload on the network, including both VP8 layers when present.
+      const chunks=[];
+      for(let i=0;i<packet.length;i+=0x4000){
+        chunks.push(String.fromCharCode(...packet.subarray(i,i+0x4000)));
+      }
+      body={packet:btoa(chunks.join(''))};
+    }
+    api.invoke('send_visual_packet',body).then(stats=>{
       if(valid()&&!c.reconfiguring)feedback(c,stats);
     }).catch(error=>{
       if(valid()&&!c.reconfiguring){api.toast(`Sharing stopped: ${error}`);stop(c.kind,c);}
@@ -658,6 +673,9 @@
   for(const id of ['conversation-panel','voice-bar','composer','reply-draft','typing-status']){
     const target=$(id);if(target)geometry?.observe(target);
   }
+  if(android)document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && (captures.has('camera')||pending.has('camera')))stop('camera');
+  });
   window.addEventListener('resize',queueLayout);
   window.addEventListener('ochat-language',()=>{
     if(!api||!captures.size)return;

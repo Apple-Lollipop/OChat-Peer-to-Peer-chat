@@ -4,6 +4,8 @@ Encrypted peer-to-peer conversations, voice calls and shared spaces for desktop.
 
 **[Download the latest release](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/releases/latest)** · [Build from source](#build-and-run) · [Backup and recovery](docs/DEVELOPMENT.md#backup-and-recovery)
 
+**[Android ARM64 preview](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/releases/tag/android-v0.0.10)** for phones and tablets is still in development. Testing has been limited to emulators. Background notifications, calls and camera features may have bugs. Back up your account before trying it and use a separate account for simultaneous desktop and Android tests. See [Android test results and limitations](docs/ANDROID.md).
+
 | Platform | Choose a file from the release assets |
 |---|---|
 | Windows x64 | `_x64-setup.exe` to install, or `_x64.exe` to run directly |
@@ -20,7 +22,9 @@ Each release includes `SHA256SUMS.txt` for checking downloads. Ochat follows you
 
 Messages wait on the sender's device until both people reconnect. Direct connections can reveal your IP address to the other person. See [connection and storage limits](docs/DEVELOPMENT.md#architecture).
 
-**Back up your account** in **Settings → Account → Export encrypted backup**. Store the `.ochat-backup` file separately from your recovery key. You need both to move your account or restore lost data. Ochat 0.0.8 reads v1 and v2 backups and uses v3 for more than 100,000 portable records. Restore v3 with Ochat 0.0.8 or later. [Check compatibility before moving devices](docs/DEVELOPMENT.md#backup-and-recovery).
+**Settings → Storage** shows conversation images, saved favorites and available disk space. The default has no total image quota. You can apply an optional device-local limit in MiB. Lowering it preserves existing messages and images. New images that exceed the limit can be retried after raising or removing it. Ochat keeps the 8 MiB limit per inline image and warns when free space is low.
+
+**Back up your account** in **Settings → Account → Export encrypted backup** or from **Storage**. Store the `.ochat-backup` file separately from your recovery key. You need both to move your account or restore lost data. Large backups use the encrypted v4 stream. Update the receiving device to a build with v4 support before migrating. [Check compatibility before moving devices](docs/DEVELOPMENT.md#backup-and-recovery).
 
 ## Conversations
 

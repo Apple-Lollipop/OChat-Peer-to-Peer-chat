@@ -96,15 +96,43 @@ fn unpack_visual(bytes: &[u8]) -> Reply<(PacketMetadata, &[u8], Option<&[u8]>)> 
     Ok((packet, main, (!low.is_empty()).then_some(low)))
 }
 
+// Android's WebView bridge serializes binary IPC requests as JSON. Bound
+// the encoded payload before decoding, then apply the same packet checks.
+#[cfg(any(target_os = "android", test))]
+fn decode_android_packet(value: &serde_json::Value) -> Reply<Vec<u8>> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    const LIMIT: usize = 2 + 1024 + 2 * ochat_core::visual::MAX_PACKET;
+    let data = value
+        .get("packet")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty() && s.len() <= LIMIT.div_ceil(3) * 4)
+        .ok_or("Invalid video packet")?;
+    let bytes = STANDARD.decode(data).map_err(|_| "Invalid video packet")?;
+    if bytes.len() > LIMIT {
+        return Err("Invalid video packet".into());
+    }
+    Ok(bytes)
+}
+
 #[tauri::command]
 pub async fn send_visual_packet(
-    app: tauri::AppHandle,
+    #[allow(unused_variables)] app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     request: tauri::ipc::Request<'_>,
 ) -> Reply<ochat_core::visual::VisualSendStats> {
+    #[cfg(desktop)]
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err("Missing video packet".into());
+    #[cfg(target_os = "android")]
+    let decoded;
+    let body = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes,
+        #[cfg(target_os = "android")]
+        tauri::ipc::InvokeBody::Json(value) => {
+            decoded = decode_android_packet(value)?;
+            &decoded
+        }
+        #[cfg(not(target_os = "android"))]
+        _ => return Err("Missing video packet".into()),
     };
     let (
         PacketMetadata {
@@ -131,6 +159,7 @@ pub async fn send_visual_packet(
         )
         .await
         .map_err(error)?;
+    #[cfg(desktop)]
     if state
         .effects
         .viewer
@@ -167,6 +196,18 @@ fn binary_video_ipc_is_bounded_and_preserves_frame_bytes() {
     }
     let frame = [0xff, 0xd8, 0x00, 0x80, 0xff, 0xd9];
     packet.extend(frame);
+    {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let encoded = serde_json::json!({"packet":STANDARD.encode(&packet)});
+        assert_eq!(decode_android_packet(&encoded).unwrap(), packet);
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"packet":"%bad"}),
+            serde_json::json!({"packet":"A".repeat(1_500_000)}),
+        ] {
+            assert!(decode_android_packet(&invalid).is_err());
+        }
+    }
     let (header, bytes, low) = unpack_visual(&packet).unwrap();
     assert!(low.is_none());
     assert_eq!(header.room, id);
@@ -195,6 +236,7 @@ fn binary_video_ipc_is_bounded_and_preserves_frame_bytes() {
     assert!(unpack_visual(&two(7)).is_err());
     assert!(unpack_visual(&two(8)).is_err());
 }
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn start_system_audio(
     state: State<'_, DesktopState>,
@@ -207,6 +249,7 @@ pub async fn start_system_audio(
         .await
         .map_err(error)
 }
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn stop_system_audio(
     state: State<'_, DesktopState>,
@@ -233,12 +276,14 @@ pub async fn start_visual(
 }
 #[tauri::command]
 pub async fn stop_visual(
-    app: tauri::AppHandle,
+    #[allow(unused_variables)] app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     room: Uuid,
     control: VisualControl,
 ) -> Reply<()> {
+    #[cfg(desktop)]
     let account = node(&state).await?;
+    #[cfg(desktop)]
     state
         .effects
         .viewer
@@ -289,12 +334,14 @@ pub async fn set_peer_volume(
         .await
         .map_err(error)
 }
+#[cfg(desktop)]
 #[derive(Serialize)]
 pub struct DropFailure {
     index: usize,
     code: &'static str,
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn send_dropped_files(
     state: State<'_, DesktopState>,
@@ -321,6 +368,8 @@ pub async fn send_dropped_files(
         if let Err(e) = send_chat_path(&node, room, channel, path, reply_to.clone()).await {
             let code = if e == "Use an image smaller than 8 MiB" {
                 "image_limit"
+            } else if e == ochat_core::vault::vault_storage::IMAGE_QUOTA_REACHED {
+                "image_quota"
             } else {
                 "send_failed"
             };
@@ -329,10 +378,7 @@ pub async fn send_dropped_files(
     }
     Ok(failed)
 }
-#[tauri::command]
-pub async fn personal_emojis(state: State<'_, DesktopState>) -> Reply<Vec<EmojiEdit>> {
-    node(&state).await?.personal_emojis().map_err(error)
-}
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn import_personal_emoji(
     app: tauri::AppHandle,
@@ -371,18 +417,7 @@ pub async fn import_personal_emoji(
     .map_err(error)?;
     Ok(true)
 }
-#[tauri::command]
-pub async fn edit_personal_emoji(
-    state: State<'_, DesktopState>,
-    id: Uuid,
-    name: String,
-    removed: bool,
-) -> Reply<()> {
-    node(&state)
-        .await?
-        .edit_personal_emoji(Some(id), &name, None, removed)
-        .map_err(error)
-}
+#[cfg(desktop)]
 #[tauri::command]
 pub fn pause_shortcuts(
     app: tauri::AppHandle,
@@ -405,7 +440,7 @@ pub fn pause_shortcuts(
 
 #[tauri::command]
 pub async fn watch_visual(
-    app: tauri::AppHandle,
+    #[allow(unused_variables)] app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     room: Uuid,
     peer: String,
@@ -417,6 +452,7 @@ pub async fn watch_visual(
     account
         .watch_visual(room, &peer, control.clone(), watching, volume)
         .map_err(error)?;
+    #[cfg(desktop)]
     if !watching {
         state
             .effects
@@ -427,12 +463,13 @@ pub async fn watch_visual(
 }
 #[tauri::command]
 pub async fn request_visual_keyframe(
-    webview: tauri::Webview,
+    #[allow(unused_variables)] webview: tauri::Webview,
     state: State<'_, DesktopState>,
     room: Uuid,
     peer: String,
     control: VisualControl,
 ) -> Reply<()> {
+    #[cfg(desktop)]
     if webview.label() == "visual-viewer"
         && !state.effects.viewer.allows_keyframe(room, &peer, &control)
     {

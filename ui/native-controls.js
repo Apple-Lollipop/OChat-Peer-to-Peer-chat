@@ -70,7 +70,7 @@
  const privacy=panelFor('privacy');
  for(const id of ['link-previews','read-receipts'])privacy.append(document.getElementById(id).closest('.preference-group'));
  privacy.append(document.getElementById('privacy-help').content);
- const order=['profile','appearance','audio','notifications','privacy','shortcuts','workspace','account'];
+ const order=['profile','appearance','audio','notifications','privacy','shortcuts','workspace','storage','account'];
  function refreshSections(){
   const selected=chooser.value||'appearance';
   chooser.replaceChildren();
@@ -78,6 +78,7 @@
    const tab=tabFor(id),panel=panelFor(id);
    if(!tab||!panel)continue;
    tab.id='settings-tab-'+id;panel.id='settings-panel-'+id;
+   if(window.OchatAndroid?.desktopSections.has(id)){tab.hidden=true;continue;}
    tab.setAttribute('aria-controls',panel.id);panel.setAttribute('aria-labelledby',tab.id);
    tab.onclick=()=>select(id);
    tab.setAttribute('aria-current',String(id===selected));
@@ -87,7 +88,7 @@
   chooser.value=selected;
  }
  function select(id){
-  if(!order.includes(id)||!tabFor(id))id='appearance';
+  if(!order.includes(id)||!tabFor(id)||tabFor(id).hidden)id='appearance';
   if(id!=='audio'&&!panelFor('audio').hidden)stopSettingsMicrophoneTest();
   for(const tab of nav.querySelectorAll('[data-settings-tab]')){
    const active=tab.dataset.settingsTab===id;
@@ -99,6 +100,7 @@
   if(id==='audio')syncTalkMode();
   content.scrollTop=0;
   window.OchatPreferences?.sync();
+  if(id==='storage'&&settings.open)window.OchatStorage?.show();
   window.OchatWorkspace?.showPrivacy?.(id==='privacy'&&settings.open);
  }
  chooser.onchange=()=>select(chooser.value);

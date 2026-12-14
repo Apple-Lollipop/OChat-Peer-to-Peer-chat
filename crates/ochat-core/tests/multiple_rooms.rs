@@ -47,6 +47,12 @@ async fn rooms_share_one_identity_and_keep_background_connections_and_offline_me
         alice.snapshots().len() == 2 && alice.snapshots().iter().all(|s| s.peers.len() == 1)
     })
     .await;
+    // Resuming on Android refreshes the endpoint. Both rooms must keep
+    // using the same identity and be able to exchange messages afterwards.
+    let identity = alice.id();
+    alice.network_change().await;
+    assert_eq!(alice.id(), identity);
+    assert_eq!(alice.snapshot().room.unwrap().id, second);
     assert!(alice.snapshots().iter().all(|s| s.id == alice.id()));
     assert!(bob.snapshots().iter().all(|s| s.id == bob.id()));
     let mut events = bob.subscribe();

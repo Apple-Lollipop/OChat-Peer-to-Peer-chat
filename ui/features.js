@@ -98,6 +98,7 @@
         const detail=document.createElement('small');
         detail.textContent=code==='not_file'?dropText('Choose an accessible file.','Choisissez un fichier accessible.'):
           code==='image_limit'?dropText('Choose an image up to 8 MiB.','Choisissez une image de 8 Mio maximum.'):
+          code==='image_quota'?dropText('Image quota reached. Increase the limit in Settings > Storage.','Quota d’images atteint. Augmentez la limite dans Réglages > Stockage.'):
           dropText('Could not send this file.','Impossible d’envoyer ce fichier.');
         row.append(detail);row.setAttribute('aria-label',row.getAttribute('aria-label')+' · '+detail.textContent);
       }
@@ -156,9 +157,14 @@
   }
   window.OchatFeatures={sync,reset,mediaEvent,profile,drop,fillShortcuts(settings){stopRecording();for(const key of ['microphone','deafen'])labelShortcut(key+'-shortcut',settings[key+'_shortcut']);},readShortcuts(){return {microphone_shortcut:$('microphone-shortcut-input').value.trim() || null,deafen_shortcut:$('deafen-shortcut-input').value.trim() || null};},
     init(callbacks){
-      api=callbacks;connectWindowChrome();window.OchatMedia?.init(callbacks);const native=window.__TAURI__?.window?.getCurrentWindow?.();
-      for(const [id,method] of [['window-minimize','minimize'],['window-maximize','toggleMaximize'],['window-close','close']])$(id).onclick=()=>native?.[method]().catch(api.toast);
-      const header=document.querySelector('.app-header');header.addEventListener('mousedown',event=>{if(event.button===0 && !event.target.closest('button')){event.detail===2?native?.toggleMaximize().catch(api.toast):native?.startDragging().catch(api.toast);}});
+      api=callbacks;
+      const native=window.OchatAndroid ? null : window.__TAURI__?.window?.getCurrentWindow?.();
+      if (!window.OchatAndroid) {
+        connectWindowChrome();
+        for(const [id,method] of [['window-minimize','minimize'],['window-maximize','toggleMaximize'],['window-close','close']])$(id).onclick=()=>native?.[method]().catch(api.toast);
+        const header=document.querySelector('.app-header');header.addEventListener('mousedown',event=>{if(event.button===0 && !event.target.closest('button')){event.detail===2?native?.toggleMaximize().catch(api.toast):native?.startDragging().catch(api.toast);}});
+      }
+      window.OchatMedia?.init(callbacks);
       $('deafen-button').onclick=()=>{const voice=ctx().voice;if(voice)api.action($('deafen-button'),()=>api.invoke('set_deafened',{room:voice.room.id,deafened:!voice.deafened}));};
       for(const key of ['microphone','deafen']){
         const id=key+'-shortcut';

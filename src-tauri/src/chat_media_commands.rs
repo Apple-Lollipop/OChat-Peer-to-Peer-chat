@@ -5,13 +5,50 @@ use ochat_core::{
     StoredMedia,
     chat_media::{MAX_MEDIA_PREVIEW, MEDIA_CHUNK, MEDIA_SNIFF_LEN, media_mime},
 };
-use std::{
-    io::{Read, Seek, SeekFrom, Write},
-    path::Path,
-};
+use std::io::{Read, Seek, SeekFrom};
+use std::{io::Write, path::Path};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 const UNAVAILABLE: &str = "This file is no longer available";
+
+/// SAF display names and remote offer names are untrusted metadata.
+#[cfg(any(test, target_os = "android"))]
+pub(super) fn document_name(name: &str) -> Reply<&str> {
+    let name = name.trim();
+    if matches!(name, "" | "." | "..")
+        || name.len() > 255
+        || name.contains(['/', '\\'])
+        || name.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
+        return Err("Invalid document name".into());
+    }
+    Ok(name)
+}
+
+#[test]
+fn document_names_are_bounded_single_components() {
+    for name in [
+        "",
+        "  ",
+        ".",
+        " .. ",
+        "../report",
+        "/data/test",
+        "C:\\test",
+        "first\0last",
+        "a\nb",
+        "safe\u{202e}exe.pdf",
+        "b\u{2066}c",
+    ] {
+        assert!(document_name(name).is_err(), "{name:?}");
+    }
+    assert!(document_name(&"é".repeat(128)).is_err());
+    assert_eq!(document_name(" devis été.pdf ").unwrap(), "devis été.pdf");
+    assert_eq!(document_name("photo 👋.jpg").unwrap(), "photo 👋.jpg");
+}
 
 #[derive(Serialize)]
 pub struct ChatMediaInfo {
@@ -212,6 +249,7 @@ fn media_copies_leave_existing_files_intact_and_remove_incomplete_output() {
 }
 
 /// Saves a copy wherever the user chooses. Returns false when the dialog is cancelled.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn save_chat_media(
     app: tauri::AppHandle,
@@ -255,4 +293,23 @@ pub async fn save_chat_media(
         )
         .map_err(error)?;
     Ok(true)
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn save_chat_media(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+    room: Uuid,
+    peer: String,
+    id: Uuid,
+    name: String,
+) -> Reply<bool> {
+    let account = vault(&state).await?;
+    let source = source(&state, room, &peer, id).await?.ok_or(UNAVAILABLE)?;
+    let saved = android_documents::save(&app, &state, &account, &name, move |path| {
+        write_copy(&source, id, path)
+    })
+    .await?;
+    Ok(saved.is_some())
 }

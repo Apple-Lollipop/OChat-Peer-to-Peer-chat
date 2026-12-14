@@ -1,6 +1,6 @@
 const {test}=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(t,override){
+async function setup(t,override,android=false){
  const {Window}=await import('happy-dom');
  const w=new Window({settings:{enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});
  t.after(()=>w.happyDOM.close());
@@ -10,6 +10,7 @@ async function setup(t,override){
  const blobs=[],revoked=[],calls=[],errors=[];
  w.URL.createObjectURL=blob=>{blobs.push(blob);return 'blob:recording'};w.URL.revokeObjectURL=url=>revoked.push(url);
  const context={unlocked:true,room:'room-a',channel:'text-a',connected:true,voice:false};
+ if(android)w.OchatAndroid={};
  w.eval(fs.readFileSync('ui/audio-waveform.js','utf8'));
  w.eval(fs.readFileSync('ui/voice-messages.js','utf8'));
  w.OchatVoiceMessages.init({context:()=>({...context}),error:error=>errors.push(String(error)),invoke:async(command,args)=>{
@@ -63,4 +64,58 @@ test('microphone failure discards capture and the three-minute limit produces a 
  const b=await setup(t,command=>command==='voice_message_status'?{seconds:180,level:0,full:true}:undefined);
  await b.click('voice-message-button');await new Promise(r=>setTimeout(r,240));await flush();
  assert.equal(b.get('voice-message-preview-wrap').hidden,false);assert.ok(b.calls.some(c=>c.command==='finish_voice_message'));assert.ok(!b.calls.some(c=>c.command==='send_voice_message'));
+});
+
+test('Android permission refusal leaves a usable recorder and never sends',async t=>{
+ const a=await setup(t,cmd=>cmd==='start_voice_message'?Promise.reject(Error('Microphone denied')):undefined,true);
+ assert.deepEqual(a.calls,[]);
+ await a.click('voice-message-button');
+ assert.match(a.errors[0],/denied/);
+ assert.equal(a.get('voice-message-button').disabled,false);
+ assert.equal(a.get('voice-message-panel').hidden,true);
+ assert.ok(!a.calls.some(c=>c.command==='send_voice_message'));
+});
+
+test('Android discards capture and local preview when the activity leaves the screen',async t=>{
+ for(const preview of [false,true]){
+  const a=await setup(t,null,true);
+  await a.click('voice-message-button');
+  if(preview)await a.click('voice-message-stop');
+  Object.defineProperty(a.w.document,'hidden',{value:true});
+  a.w.document.dispatchEvent(new a.w.Event('visibilitychange'));
+  await flush();
+  assert.equal(a.get('voice-message-panel').hidden,true);
+  assert.ok(a.calls.some(c=>c.command==='cancel_voice_message'&&c.args.id==='recording-a'));
+  assert.ok(!a.calls.some(c=>c.command==='send_voice_message'));
+  assert.deepEqual(a.revoked,preview?['blob:recording']:[]);
+ }
+});
+
+test('Android asks for the call only after confirmation and preserves the system audio route',async t=>{
+ const {Window}=await import('happy-dom');
+ const w=new Window({settings:{enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});
+ t.after(()=>w.happyDOM.close());
+ w.document.body.innerHTML=fs.readFileSync('ui/index.html','utf8').match(/<body[^>]*>([\s\S]*)<\/body>/i)[1];
+ const calls=[];
+ Object.assign(w,{
+  OchatAndroid:{},unlocked:true,sessionGeneration:1,selectedRoom:'private',
+  state:{room:{id:'private'},peers:[{online:true}]},roomSnapshots:new Map(),deletedRooms:new Set(),
+  snapshotFor:()=>w.state,activeVoice:()=>null,conversationContext:()=>({}),profileAvatar:()=>{},
+  show:id=>w.document.getElementById(id).showModal(),releaseTalk:()=>{},
+  invoke:async(command,args)=>{calls.push({command,args})}
+ });
+ w.eval(fs.readFileSync('ui/call-preview.js','utf8'));
+ const get=id=>w.document.getElementById(id);
+ const first=w.OchatCalls.join('private',null,'Test',true);
+ assert.equal(get('join-devices').hidden,true);
+ assert.equal(get('join-audio').hidden,true);
+ get('join-cancel').click();
+ assert.equal(await first,false);
+ assert.deepEqual(calls,[]);
+ const second=w.OchatCalls.join('private',null,'Test',true);
+ get('join-muted').checked=true;
+ get('join-confirm').click();
+ assert.equal(await second,true);
+ assert.deepEqual(calls.map(c=>c.command),['call_peer']);
+ assert.equal(calls[0].args.muted,true);
 });

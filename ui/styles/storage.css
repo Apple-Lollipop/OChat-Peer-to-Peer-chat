@@ -1,0 +1,37 @@
+#settings-dialog [data-settings-tab=storage] { --control-icon:url("../icons/archive.svg"); }
+#settings-panel-storage :is(.storage-heading,.storage-row,.storage-controls) {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 14px;
+}
+#settings-panel-storage :is(.storage-heading,.storage-row) {
+  justify-content:space-between;
+  font-variant-numeric:tabular-nums;
+}
+#settings-panel-storage .storage-controls { align-items:end; }
+#settings-panel-storage .storage-controls > div { flex:1 1 175px; min-width:0; }
+#settings-panel-storage :is(input,select) { width:100%; min-width:0; }
+#settings-panel-storage label { display:block; margin:0 0 5px; }
+#settings-panel-storage button { white-space:normal; height:auto; max-width:100%; }
+#storage-usage { color:var(--oc-text); font-size:17px; }
+#storage-meter { display:block; margin:10px 0; width:100%; height:9px; accent-color:var(--accent); }
+#settings-panel-storage .storage-warning {
+  padding:10px 12px;
+  margin:8px 0;
+  line-height:1.45;
+  color:var(--oc-text);
+  background:var(--p-soft);
+  border-inline-start:3px solid #d99028;
+  border-radius:4px;
+}
+#storage-applied { color:var(--oc-text); font-weight:600; }
+#storage-rooms { list-style:none; margin:0; padding:0; }
+#settings-panel-storage .storage-row { font-size:14px; padding:9px 0; }
+#storage-rooms li { border-top:1px solid var(--p-line); }
+#storage-rooms span { color:var(--oc-muted); }
+#storage-rooms bdi { min-width:0; flex:1 1 120px; overflow-wrap:anywhere; }
+#settings-panel-storage [hidden] { display:none!important; }
+@media (pointer:coarse) {
+  #settings-dialog #settings-panel-storage :is(button,input,select) { min-height:44px; }
+}

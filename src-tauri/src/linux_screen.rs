@@ -1,6 +1,8 @@
 //! Native portal/PipeWire capture. The webview never chooses a Wayland screen itself.
 use super::*;
 use ochat_core::visual::VisualControl;
+#[cfg(target_os = "android")]
+use std::sync::atomic::AtomicBool;
 use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Capture {
@@ -18,12 +20,17 @@ impl Capture {
 
 #[tauri::command]
 pub fn screen_capture_capabilities() -> serde_json::Value {
-    let portal = cfg!(target_os = "linux");
-    serde_json::json!({
-        "native": portal,
-        "gallery": screen_sources::gallery_available(),
-        "backend": if portal { "portal" } else { "webview" }
-    })
+    #[cfg(target_os = "android")]
+    return serde_json::json!({"native":true,"gallery":false,"backend":"projection"});
+    #[cfg(desktop)]
+    {
+        let portal = cfg!(target_os = "linux");
+        serde_json::json!({
+            "native": portal,
+            "gallery": screen_sources::gallery_available(),
+            "backend": if portal { "portal" } else { "webview" }
+        })
+    }
 }
 #[tauri::command]
 pub fn confirm_linux_screen(state: State<'_, DesktopState>, request: Uuid) -> Reply<()> {
@@ -41,6 +48,7 @@ pub fn confirm_linux_screen(state: State<'_, DesktopState>, request: Uuid) -> Re
 }
 #[tauri::command]
 pub fn stop_linux_screen(state: State<'_, DesktopState>, request: Uuid) {
+    #[cfg(desktop)]
     state.effects.screen_sources.stop(request);
     if let Some(capture) = state
         .effects
@@ -127,7 +135,11 @@ pub async fn start_linux_screen(
         .await
         .map_err(error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "android")]
+    {
+        android_projection::start(app, account, room, media, lease, capture, prefs).await
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = (app, account, capture);
         Err("Use the system screen chooser on this platform".into())

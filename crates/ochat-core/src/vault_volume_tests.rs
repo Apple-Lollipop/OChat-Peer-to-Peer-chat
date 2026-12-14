@@ -203,28 +203,102 @@ fn archive_write_failures_and_size_limit_leave_no_partial_file() {
     assert!(result.is_err());
     assert_eq!(temp.path().read_dir().unwrap().count(), 0);
     let source = temp.path().join("source");
-    let (vault, _) = Vault::create(&source, "Large", PASSWORD).unwrap();
+    let (vault, recovery) = Vault::create(&source, "Large", PASSWORD).unwrap();
     let error = vault.export_bounded(&path, 8).unwrap_err();
     assert!(error.is::<BackupTooLarge>());
     assert!(error.to_string().contains("256 MiB"));
     assert!(!path.exists());
     vault.migration_copy(&path, 8).unwrap();
-    let snapshot = source
-        .read_dir()
-        .unwrap()
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .find(|path| path.extension().is_some_and(|ext| ext == "local"))
-        .unwrap();
-    let local = Vault::unlock(&snapshot, PASSWORD).unwrap();
+    let restored = temp.path().join("restored");
+    Vault::import(&restored, &path, &recovery, PASSWORD, false).unwrap();
+    let local = Vault::unlock(&restored, PASSWORD).unwrap();
     assert_eq!(local.identity().public(), vault.identity().public());
     assert_eq!(
         local.get::<String>("profile/name").unwrap().as_deref(),
         Some("Large")
     );
-    assert!(!path.exists());
+    assert!(path.exists());
     fs::write(&path, b"existing").unwrap();
     assert!(vault.export(&path).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"existing");
+}
+
+#[test]
+fn v4_preserves_images_favorites_and_history_but_excludes_device_preferences() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let (vault, recovery) = Vault::create(&source, "Streamed account", PASSWORD).unwrap();
+    let room = Uuid::new_v4();
+    let identity = vault.identity();
+    let invitation = Invitation {
+        version: 2,
+        room,
+        name: "Images".into(),
+        capacity: 2,
+        secret: [7; 32],
+        endpoint: iroh::EndpointAddr::new(identity.public()),
+        ownership: Some(Ownership::create(&identity, room)),
+    };
+    vault
+        .put(
+            &format!("room/{room}"),
+            &json!({"invitation": invitation, "members": []}),
+        )
+        .unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(16, 16)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let image = ImageAsset::from_bytes(bytes.get_ref()).unwrap();
+    let image_key = format!("inline/{room}/direct/{}", image.hash);
+    let id = Uuid::new_v4();
+    let message = format!("history/{room}/{}/{id}", identity.public());
+    let history = json!({"room":room,"timestamp":1,"event":{"type":"message","room":room,"peer":identity.public().to_string(),"id":id,"text":format!("ochat-image:{}", image.hash)}});
+    vault.put(&message, &history).unwrap();
+    vault.put_referenced_blob(&image_key, &image).unwrap();
+    vault
+        .set_saved_image(&image.hash, "Saved", Some(image.clone()))
+        .unwrap();
+    vault.put("local/image-quota", &(1024 * 1024)).unwrap();
+    vault.put("desktop_download/test", &"local only").unwrap();
+    let text = "Original secret data".repeat(34_000);
+    vault.put("fixture/large", &text).unwrap();
+    let path = temp.path().join("stream.ochat-backup");
+    assert_eq!(vault.export_with_threshold(&path, 4096).unwrap(), 4);
+    let contents = fs::read(&path).unwrap();
+    assert!(!contents.windows(20).any(|s| s == b"Original secret data"));
+    let target = temp.path().join("restored");
+    Vault::import(&target, &path, &recovery, PASSWORD, false).unwrap();
+    let restored = Vault::unlock(&target, PASSWORD).unwrap();
+    assert_eq!(restored.identity().public(), identity.public());
+    assert_eq!(restored.get::<String>("fixture/large").unwrap(), Some(text));
+    assert_eq!(
+        restored.get::<serde_json::Value>(&message).unwrap(),
+        Some(history)
+    );
+    assert_eq!(
+        restored
+            .get_blob::<ImageAsset>(&image_key)
+            .unwrap()
+            .unwrap()
+            .data,
+        image.data
+    );
+    assert_eq!(
+        restored
+            .get::<ImageAsset>(&format!("favorite-image/{}", image.hash))
+            .unwrap()
+            .unwrap()
+            .data,
+        image.data
+    );
+    assert!(restored.get::<u64>("local/image-quota").unwrap().is_none());
+    assert!(
+        restored
+            .get::<String>("desktop_download/test")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

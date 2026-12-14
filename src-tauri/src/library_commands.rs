@@ -1,5 +1,42 @@
 use super::*;
 use ochat_core::media_library::MediaLibrary;
+use ochat_core::vault::vault_storage::{DiskSpace, StorageStatus, disk_space};
+
+#[tauri::command]
+pub async fn storage_space(state: State<'_, DesktopState>) -> Reply<DiskSpace> {
+    let path = vault(&state).await?.directory().to_owned();
+    tauri::async_runtime::spawn_blocking(move || disk_space(&path))
+        .await
+        .map_err(error)
+}
+
+#[tauri::command]
+pub async fn storage_status(state: State<'_, DesktopState>) -> Reply<StorageStatus> {
+    let account = vault(&state).await?;
+    let source = account.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || source.storage_status())
+        .await
+        .map_err(error)?
+        .map_err(error)?;
+    if !Arc::ptr_eq(&account, &vault(&state).await?) {
+        return Err("The active account changed".into());
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn set_storage_quota(
+    state: State<'_, DesktopState>,
+    bytes: Option<u64>,
+) -> Reply<StorageStatus> {
+    let _guard = state.account_guard.lock().await;
+    let account = vault(&state).await?;
+    tauri::async_runtime::spawn_blocking(move || account.set_storage_quota(bytes))
+        .await
+        .map_err(error)?
+        .map_err(error)
+}
+
 #[tauri::command]
 pub async fn network_privacy_status(state: State<'_, DesktopState>) -> Reply<serde_json::Value> {
     node(&state).await?;
@@ -206,4 +243,21 @@ pub async fn favorite_risibank(
 pub async fn save_profile_bio(state: State<'_, DesktopState>, bio: String) -> Reply<()> {
     let _guard = state.account_guard.lock().await;
     node(&state).await?.set_bio(&bio).await.map_err(error)
+}
+
+#[tauri::command]
+pub async fn personal_emojis(state: State<'_, DesktopState>) -> Reply<Vec<EmojiEdit>> {
+    node(&state).await?.personal_emojis().map_err(error)
+}
+#[tauri::command]
+pub async fn edit_personal_emoji(
+    state: State<'_, DesktopState>,
+    id: Uuid,
+    name: String,
+    removed: bool,
+) -> Reply<()> {
+    node(&state)
+        .await?
+        .edit_personal_emoji(Some(id), &name, None, removed)
+        .map_err(error)
 }

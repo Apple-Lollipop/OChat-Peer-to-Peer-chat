@@ -15,6 +15,11 @@
 *.db-*
 *.p12
 *.pfx
+*.jks
+*.keystore
+*.apk
+*.aab
+*.idsig
 *.key
 *.pem
 *.mobileprovision

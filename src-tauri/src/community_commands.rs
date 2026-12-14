@@ -144,6 +144,7 @@ pub async fn thread_history(
         serde_json::json!({"entries":matches.into_iter().skip(offset).take(50).collect::<Vec<_>>(),"total":total,"offset":offset}),
     )
 }
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn echo_check(state: State<'_, DesktopState>) -> Reply<serde_json::Value> {
     let hub = node(&state).await?;

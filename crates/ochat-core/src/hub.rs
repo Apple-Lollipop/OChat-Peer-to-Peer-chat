@@ -466,6 +466,11 @@ impl ChatHub {
     pub fn id(&self) -> String {
         self.root.id()
     }
+    /// Ask Iroh to recheck the shared endpoint after the app resumes or
+    /// changes networks. A single check covers every open conversation.
+    pub async fn network_change(&self) {
+        self.root.network_change().await;
+    }
     pub fn snapshot(&self) -> Snapshot {
         self.current().snapshot()
     }

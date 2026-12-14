@@ -122,6 +122,8 @@ fn pending_limit_survives_reopen_and_releases_a_slot_after_cancellation() {
 pub(super) struct HistoryIndex {
     rooms: HashMap<Uuid, BTreeMap<HistoryCursor, Meta>>,
     pending: HashMap<Uuid, std::collections::BTreeSet<Uuid>>,
+    // Only the hash-based reference and row key, never the message body.
+    images: HashMap<String, String>,
 }
 
 struct Meta {
@@ -133,6 +135,13 @@ impl HistoryIndex {
     // Older backups may contain unrelated keys under history/. Only canonical
     // timeline rows can be addressed, and a bad row must not hide other rooms.
     pub(super) fn observe(&mut self, object: &Object) {
+        if object.key.starts_with("history/") {
+            if let Some(image) = vault_blobs::image_reference(object) {
+                self.images.insert(object.key.clone(), image);
+            } else {
+                self.images.remove(&object.key);
+            }
+        }
         let _ = self.insert(object);
     }
 
@@ -173,6 +182,10 @@ impl HistoryIndex {
 }
 
 impl Vault {
+    pub(super) fn has_image_reference(&self, db: &Connection, key: &str) -> Result<bool> {
+        self.with_history_index(db, |index| Ok(index.images.values().any(|v| v == key)))
+    }
+
     fn with_history_index<T>(
         &self,
         db: &Connection,

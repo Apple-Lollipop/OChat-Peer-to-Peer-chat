@@ -1,11 +1,43 @@
 //! Large ciphertext rows live apart from metadata, keeping history scans small.
 use super::*;
 #[derive(Serialize, Deserialize)]
-struct BlobIndex {
+pub(super) struct BlobIndex {
     key: String,
     bytes: usize,
+    #[serde(default)]
+    raw_bytes: Option<u64>,
 }
-fn image_reference(object: &Object) -> Option<String> {
+// Store the decoded size in new indexes. Legacy indexes only contain the
+// length of the data URL. Read the original payload lazily, without rewriting it.
+fn image_bytes(data: &str) -> u64 {
+    let payload = data.split_once(',').map_or(data, |(_, encoded)| encoded);
+    (payload.trim_end_matches('=').len() as u64 * 3) / 4
+}
+impl BlobIndex {
+    pub(super) fn usage(&self, vault: &Vault, db: &Connection) -> Result<(Uuid, u64)> {
+        let room = self
+            .key
+            .split('/')
+            .nth(1)
+            .context("Invalid image index")?
+            .parse()?;
+        let bytes = match self.raw_bytes {
+            Some(size) => size,
+            None => {
+                let Some((nonce, data)) = vault.read_blob_in(db, &self.key)? else {
+                    // A legacy dangling reference can be downloaded again. Do
+                    // not mask failed authentication of an existing payload.
+                    return Ok((room, 0));
+                };
+                let asset: crate::inline_images::ImageAsset =
+                    vault.decode_blob(&self.key, &nonce, &data)?;
+                image_bytes(&asset.data)
+            }
+        };
+        Ok((room, bytes))
+    }
+}
+pub(super) fn image_reference(object: &Object) -> Option<String> {
     if !object.key.starts_with("history/") {
         return None;
     }
@@ -28,7 +60,11 @@ impl Vault {
         row.map(|(nonce, data)| self.decode_blob(key, &nonce, &data))
             .transpose()
     }
-    fn read_blob_in(&self, db: &Connection, key: &str) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    pub(super) fn read_blob_in(
+        &self,
+        db: &Connection,
+        key: &str,
+    ) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
         use rusqlite::OptionalExtension;
         let id = self.storage_id(&format!("blob/{key}"));
         let mut query = db.prepare_cached("SELECT nonce,data FROM blobs WHERE id=?1")?;
@@ -36,7 +72,12 @@ impl Vault {
             .query_row(params![id.as_slice()], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?)
     }
-    fn decode_blob<T: DeserializeOwned>(&self, key: &str, nonce: &[u8], data: &[u8]) -> Result<T> {
+    pub(super) fn decode_blob<T: DeserializeOwned>(
+        &self,
+        key: &str,
+        nonce: &[u8],
+        data: &[u8],
+    ) -> Result<T> {
         let id = self.storage_id(&format!("blob/{key}"));
         let clear = decrypt(&self.key, nonce.try_into()?, &self.aad(&id), data)?;
         let object: Object = serde_json::from_slice(&clear)?;
@@ -70,10 +111,9 @@ impl Vault {
             Some(parts[2].parse::<Uuid>()?)
         };
         let value = serde_json::to_value(value)?;
-        let size = value["data"]
-            .as_str()
-            .context("Invalid image payload")?
-            .len();
+        let url = value["data"].as_str().context("Invalid image payload")?;
+        let size = url.len();
+        let raw_bytes = image_bytes(url);
         ensure!(
             size <= crate::inline_images::MAX_IMAGE * 4 / 3 + 128 && value["hash"] == parts[3],
             "Invalid image payload"
@@ -115,43 +155,45 @@ impl Vault {
                 "Text channel was removed"
             );
         }
-        let mut used = 0usize;
-        if let Some(total) = restored_bytes {
-            used = *total;
-            *total = used.saturating_add(size);
-        } else {
-            let mut found = false;
-            self.visit_in(&tx, |object| {
-                if object.key.starts_with("blob-index/inline/") {
-                    let index: BlobIndex = serde_json::from_value(object.value)?;
-                    if index.key != key {
-                        used = used.saturating_add(index.bytes);
-                    }
-                } else if reference && image_reference(&object).as_deref() == Some(key) {
-                    found = true;
-                }
-                Ok(())
-            })?;
-            ensure!(!reference || found, "Image message was removed");
-        }
         ensure!(
-            used.saturating_add(size) <= 128 * 1024 * 1024,
-            "Image storage is full. Remove an older conversation to free space"
+            !reference || self.has_image_reference(&tx, key)?,
+            "Image message was removed"
         );
+        let index_key = format!("blob-index/{key}");
+        let previous = self
+            .get_in::<BlobIndex>(&tx, &index_key)?
+            .map(|index| index.usage(self, &tx))
+            .transpose()?
+            .map(|(_, size)| size);
+        if restored_bytes.is_none() {
+            self.check_image_quota(&tx, raw_bytes.saturating_sub(previous.unwrap_or(0)))?;
+        }
         tx.execute("INSERT INTO blobs(id,nonce,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET nonce=excluded.nonce,data=excluded.data",params![id.as_slice(),nonce.as_slice(),data])?;
         self.put_in(
             &tx,
-            &format!("blob-index/{key}"),
+            &index_key,
             &BlobIndex {
                 key: key.into(),
                 bytes: size,
+                raw_bytes: Some(raw_bytes),
             },
         )?;
         tx.commit()?;
+        if let Some(total) = restored_bytes {
+            *total = total.saturating_add(size);
+        }
+        if let Some(usage) = self.image_usage.lock().unwrap().as_mut() {
+            usage.record(room, previous, raw_bytes);
+        }
         Ok(())
     }
     pub(super) fn delete_record_in(&self, db: &Connection, key: &str) -> Result<()> {
-        if let Some(key) = key.strip_prefix("blob-index/") {
+        let inline = key.strip_prefix("blob-index/");
+        if inline.is_some() {
+            // Recompute after the transaction (it may still roll back).
+            *self.image_usage.lock().unwrap() = None;
+        }
+        if let Some(key) = inline.or_else(|| key.starts_with("favorite-image/").then_some(key)) {
             let id = self.storage_id(&format!("blob/{key}"));
             db.execute("DELETE FROM blobs WHERE id=?1", params![id.as_slice()])?;
         }
@@ -170,10 +212,11 @@ impl Vault {
         let tx = db.transaction()?;
         let mut references = std::collections::HashSet::new();
         let mut images = Vec::new();
-        self.visit_in(&tx, |object| {
+        self.visit_in(&tx, |mut object| {
             if let Some(key) = object.key.strip_prefix("blob-index/") {
                 images.push(key.to_owned());
             } else if portable_key(&object.key) {
+                self.resolve_favorite(&tx, &mut object)?;
                 if let Some(key) = image_reference(&object) {
                     references.insert(key);
                 }

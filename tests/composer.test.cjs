@@ -126,6 +126,33 @@ test('manual sensitivity supports quiet thresholds without changing other audio 
  const a=await setup(t);a.session(connected);a.get('settings-button').click();await flush();a.get('automatic-sensitivity').checked=false;a.get('automatic-sensitivity').dispatchEvent(new a.window.Event('change'));a.get('voice-sensitivity').value='100';a.get('voice-sensitivity').dispatchEvent(new a.window.Event('input'));assert.equal(Number(a.get('voice-threshold').value),.0001);assert.match(a.get('voice-sensitivity-label').textContent,/-80 dBFS/);a.get('settings-save').click();await flush();const next=a.calls.find(([c])=>c==='save_settings')[1].settings;assert.equal(next.audio.voice_threshold,.0001);assert.equal(next.audio.echo_cancellation,true);
 });
 
+test('a large favorite image collection renders one page of previews at a time',async t=>{
+ const a=await setup(t);a.session(connected);
+ const saved_images=Array.from({length:101},(_,index)=>({name:'Photo '+index,hash:index.toString(16).padStart(64,'0'),bytes:32}));
+ const original=a.window.__TAURI__.core.invoke,previews=[];
+ a.window.__TAURI__.core.invoke=async(command,args)=>{
+   if(command==='media_library')return {saved_images,recent:[],favorites:[]};
+   if(command==='saved_image'){previews.push(args.hash);return 'data:image/png;base64,AAAA';}
+   return original(command,args);
+ };
+ a.get('gif-button').click();await flush();
+ a.window.document.querySelector('[data-meme-mode="favorites"]').click();await flush();
+ const count=()=>a.get('risibank-grid').querySelectorAll('.risibank-item').length;
+ assert.equal(count(),30);
+ assert.equal(previews.length,30);
+ assert.ok(a.get('risibank-previous').disabled);
+ for(const length of [30,30,11]){
+   assert.ok(!a.get('risibank-next').disabled);
+   a.get('risibank-next').click();await flush();
+   assert.equal(count(),length);
+ }
+ assert.equal(new Set(previews).size,101);
+ assert.ok(a.get('risibank-next').disabled);
+ a.get('risibank-previous').click();await flush();
+ assert.equal(count(),30);
+ assert.equal(previews.length,101);
+});
+
 test('a received image can be saved and resent from Favorites without touching the draft',async t=>{
  const a=await setup(t);a.session(connected);a.input('My draft');const hash='e'.repeat(64),library={recent:[],favorites:[],saved_images:[]},original=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>{if(c==='media_library')return structuredClone(library);if(c==='message_image'||c==='saved_image')return 'data:image/png;base64,AAAA';if(c==='favorite_chat_image'){a.calls.push([c,args]);library.saved_images=args.active?[{hash,name:'Image from Peer',bytes:32}]:[];return structuredClone(library);}return original(c,args);};
  await a.app.handleEvent({type:'message',room:'room',id:'save-received',peer:'peer',name:'Peer',text:'ochat-image:'+hash,emojis:[],timestamp:1});await flush();await a.get('timeline').querySelector('.inline-image')._load();await flush();const star=a.get('timeline').querySelector('[data-favorite-image]');assert.ok(star);star.click();await flush();assert.equal(star.getAttribute('aria-pressed'),'true');assert.equal(a.get('message').value,'My draft');a.get('gif-button').click();await flush();a.window.document.querySelector('[data-meme-mode="favorites"]').click();await flush();const item=a.get('risibank-grid').querySelector('.risibank-item');assert.ok(item);item.click();await flush();assert.equal(a.calls.some(([command])=>command==='send_saved_image'),false);await confirmMeme(a);assert.ok(a.calls.some(([c,args])=>c==='send_saved_image'&&args.hash===hash));assert.equal(a.get('message').value,'My draft');
@@ -245,6 +272,24 @@ test('room profiles float independently, keep members visible and restore focus'
  member.click();await a.app.lockAccount();assert.equal(a.get('floating-profile').open,false);assert.equal(a.get('peer-bio').textContent,'');assert.equal(a.get('members').textContent,'');
 });
 
+test('profile updates keep decoded sunglasses emoji until the bio actually changes',async t=>{
+ const a=await setup(t),original='Paris 😎 🕶️';
+ const update=(bio,latency_ms)=>a.session({...connected,peers:[{...connected.peers[0],bio,latency_ms}]});
+ update(original,10);a.get('conversation-identity').click();await flush();
+ const bio=a.get('peer-bio'),images=[...bio.querySelectorAll('img.twemoji')];
+ assert.equal(images.length,2);assert.equal(bio.textContent,original);
+ for(const image of images)image.dispatchEvent(new a.window.Event('load'));
+ for(const latency of [42,68,31]){
+  update(original,latency);await flush();
+  assert.equal(a.get('peer-connection').textContent,'Direct · '+latency+' ms');
+  assert.ok(images.every((image,i)=>image===bio.querySelectorAll('img.twemoji')[i]),'Presence refresh replaced an existing emoji');
+  assert.equal(bio.querySelector('.twemoji-loading'),null);
+ }
+ update('Lyon 🕶️',20);await flush();
+ assert.equal(bio.textContent,'Lyon 🕶️');assert.equal(bio.querySelectorAll('img.twemoji').length,1);
+ await a.app.lockAccount();assert.equal(bio.textContent,'');
+});
+
 test('profile route follows observed paths, independently of the peer Tor report',async t=>{
  const a=await setup(t);a.session({...connected,peers:[{...connected.peers[0],tor_enabled:true,route:'direct'}]});a.get('conversation-identity').click();assert.equal(a.get('peer-connection').textContent,'Direct');assert.equal(a.get('peer-name').querySelectorAll('.peer-tor').length,1);
  a.session({...connected,peers:[{...connected.peers[0],tor_enabled:false,route:'relay',latency_ms:93}]});assert.equal(a.get('peer-connection').textContent,'Relayed · 93 ms');assert.equal(a.get('peer-name').querySelectorAll('.peer-tor').length,0);
@@ -255,6 +300,8 @@ test('profile route follows observed paths, independently of the peer Tor report
 test('bio emoji selection replaces only its selection and saves Unicode separately from chat',async t=>{
  const a=await setup(t);a.session({...connected,bio:'Hello'});a.input('Chat draft stays');const original=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>c==='snapshot'?{...connected,bio:'Hello 😀'}:original(c,args);
  a.get('settings-button').click();await flush();a.window.document.querySelector('[data-settings-tab="profile"]').click();const input=a.get('profile-bio-input');input.value='Hello world';input.setSelectionRange(6,11);a.get('bio-emoji-button').click();await flush();const emoji=[...a.get('bio-emoji-grid').children].find(b=>b.getAttribute('aria-label')==='😀');assert.ok(emoji.querySelector('img.twemoji'));emoji.click();await flush();assert.equal(input.value,'Hello 😀');assert.equal(a.get('bio-preview-text').textContent,'Hello 😀');assert.equal(a.get('message').value,'Chat draft stays');assert.equal(a.get('bio-emoji-picker').hidden,true);
+ const preview=a.get('bio-preview-text'),art=preview.querySelector('img.twemoji');assert.ok(art);
+ a.window.OchatProfiles.bioChanged();assert.ok(art===preview.querySelector('img.twemoji'),'Unchanged preview reloaded an emoji');
  a.get('save-bio').click();await flush();assert.ok(a.calls.some(([c,args])=>c==='save_profile_bio'&&args.bio==='Hello 😀'));assert.equal(a.calls.some(([c])=>c==='send_text'),false);
  input.value='x'.repeat(300);input.setSelectionRange(300,300);a.get('bio-emoji-button').click();[...a.get('bio-emoji-grid').children].find(b=>b.getAttribute('aria-label')==='😀').click();assert.equal([...input.value].length,300);assert.match(a.get('toast').textContent,/300/);
  await a.app.lockAccount();assert.equal(a.get('bio-preview-text').textContent,'');assert.equal(a.get('bio-preview-name').textContent,'');assert.equal(a.get('bio-emoji-grid').children.length,0);

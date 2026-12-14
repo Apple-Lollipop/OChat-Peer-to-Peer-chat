@@ -1,0 +1,93 @@
+//! Android grants microphone access to the native AAudio worker only.
+//! Request it at explicit capture entry points, never on a ring or on unlock.
+use super::*;
+use tauri::{ipc::Channel, plugin::PluginHandle};
+
+struct Microphone {
+    handle: PluginHandle<tauri::Wry>,
+    stopped: Channel,
+    prompt: Mutex<()>,
+}
+
+pub(super) fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("ochat-audio")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin("app.ochat.mobile", "OchatAudioPlugin")?;
+            let owner = app.clone();
+            let stopped = Channel::new(move |_| {
+                // Invalidate a pending grant or microphone start immediately.
+                owner.state::<DesktopState>().effects.stop_test();
+                let app = owner.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<DesktopState>();
+                    let _guard = state.account_guard.lock().await;
+                    if let Ok(hub) = node(&state).await {
+                        for snapshot in hub.snapshots() {
+                            let Some(room) = snapshot.room else { continue };
+                            if let Some(call) = snapshot.call {
+                                if call.status != "incoming" {
+                                    let _ = hub.end_call_in(Some(room.id)).await;
+                                }
+                            } else if snapshot.voice {
+                                let _ = hub.stop_voice_in(Some(room.id)).await;
+                            }
+                        }
+                    }
+                });
+                Ok(())
+            });
+            app.manage(Microphone {
+                handle,
+                stopped,
+                prompt: Mutex::new(()),
+            });
+            Ok(())
+        })
+        .build()
+}
+
+// Window::is_focused is a stub on Android. A press may open the transmit gate
+// only while the activity has focus and the existing permission is still valid.
+pub(super) async fn focused(app: &tauri::AppHandle) -> bool {
+    app.state::<Microphone>()
+        .handle
+        .run_mobile_plugin_async("audioFocused", serde_json::json!({}))
+        .await
+        .unwrap_or(false)
+}
+
+// Keep the account switch barrier through the actual device start, but never
+// keep the vault unlocked while waiting for an answer to a permission dialog.
+pub(super) async fn authorize<'a>(
+    app: &tauri::AppHandle,
+    state: &'a DesktopState,
+) -> Reply<tokio::sync::MutexGuard<'a, ()>> {
+    let mic = app.state::<Microphone>();
+    let _prompt = mic
+        .prompt
+        .try_lock()
+        .map_err(|_| "Microphone request pending")?;
+    let epoch = state.effects.recording_epoch.load(Ordering::SeqCst);
+    let french = locale::french(&node(state).await?.settings());
+    let granted: bool = mic
+        .handle
+        .run_mobile_plugin_async(
+            "requestMicrophone",
+            serde_json::json!({"stopped": &mic.stopped}),
+        )
+        .await
+        .map_err(error)?;
+    let guard = state.account_guard.lock().await;
+    if epoch != state.effects.recording_epoch.load(Ordering::SeqCst) {
+        return Err("Microphone request cancelled".into());
+    }
+    if !granted {
+        return Err(locale::text(
+            french,
+            "Allow microphone access in Android settings for Ochat.",
+            "Autorisez le micro dans les réglages Android d’Ochat.",
+        )
+        .into());
+    }
+    Ok(guard)
+}

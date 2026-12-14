@@ -21,8 +21,7 @@ impl MediaLibrary {
         let unique: std::collections::HashSet<_> =
             self.saved_images.iter().map(|image| &image.hash).collect();
         ensure!(
-            self.saved_images.len() <= 100
-                && unique.len() == self.saved_images.len()
+            unique.len() == self.saved_images.len()
                 && self
                     .saved_images
                     .iter()
@@ -34,15 +33,6 @@ impl MediaLibrary {
                         && image.bytes <= crate::inline_images::MAX_IMAGE as u64),
             "Invalid saved image library"
         );
-        ensure!(
-            self.saved_images
-                .iter()
-                .map(|image| image.bytes)
-                .sum::<u64>()
-                <= 32 * 1024 * 1024,
-            "Saved image storage is full. Remove a favorite first"
-        );
-
         ensure!(
             self.recent.len() <= 48
                 && self.favorites.len() <= 500

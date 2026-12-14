@@ -104,6 +104,57 @@ async fn accepted_video_is_stored_encrypted_and_readable_after_the_room_is_gone(
     );
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
+    // Saving a document explicitly is separate from previewing it as media.
+    // In particular a misleading extension must not make it playable.
+    bob.receive_attachment(&alice.id(), fake).await.unwrap();
+    let document = StoredMedia::open(&vault, room, &alice.id(), fake)
+        .unwrap()
+        .unwrap();
+    let (_, bytes) = document.read(0, usize::MAX).unwrap();
+    assert_eq!(bytes, b"<!doctype html><script>alert(1)</script>");
+    assert!(ochat_core::chat_media::media_mime(&bytes).is_none());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+
+    let contents = vec![b'x'; 150_000];
+    let text = offered(&alice, &bob, temp.path(), "notes.txt", &contents).await;
+    // Poll up to the first suspension and cancel before accepting any bytes.
+    // The failed attempt must neither settle the offer nor persist a key.
+    let sender = alice.id();
+    let receiving = bob.receive_attachment(&sender, text);
+    tokio::pin!(receiving);
+    tokio::select! {
+        biased;
+        result = &mut receiving => panic!("transfer completed before cancellation: {result:?}"),
+        _ = std::future::ready(()) => {}
+    }
+    bob.cancel_transfer(&sender, text).await.unwrap();
+    assert!(
+        receiving
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("cancelled")
+    );
+    assert!(
+        StoredMedia::open(&vault, room, &sender, text)
+            .unwrap()
+            .is_none()
+    );
+    assert!(bob.incoming_offer(&sender, text).is_ok());
+    bob.receive_attachment(&alice.id(), text).await.unwrap();
+    let document = StoredMedia::open(&vault, room, &alice.id(), text)
+        .unwrap()
+        .unwrap();
+    assert_eq!(document.read(0, usize::MAX).unwrap().1, contents);
+    for file in std::fs::read_dir(&folder).unwrap() {
+        assert!(
+            !std::fs::read(file.unwrap().path())
+                .unwrap()
+                .windows(32)
+                .any(|window| window == &contents[..32])
+        );
+    }
+
     vault.purge_room(room).unwrap();
     assert!(!folder.exists());
     assert!(

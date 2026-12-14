@@ -334,7 +334,40 @@ struct Peer {
 // A distinct QUIC application close code is safe for older peers (which simply
 // disconnect). Only an explicit Leave action sends it, never lock or shutdown.
 const ROOM_LEFT: u32 = 0x4f4301;
+
+// Keep a fast response after the text we just received, even when the
+// sender's clock is slightly ahead. Never extend the read-marker tolerance.
+const READ_CLOCK_TOLERANCE_MS: u64 = 1_000;
+
+#[derive(Default)]
+struct MessageTimes(HashMap<Option<Uuid>, u64>);
+
+impl MessageTimes {
+    fn observe(&mut self, channel: Option<Uuid>, timestamp: u64, local: u64) {
+        if timestamp >= local && timestamp < local.saturating_add(READ_CLOCK_TOLERANCE_MS) {
+            let last = self.0.entry(channel).or_default();
+            *last = (*last).max(timestamp);
+        }
+    }
+
+    fn next(&mut self, channel: Option<Uuid>, local: u64) -> u64 {
+        let last = self.0.entry(channel).or_default();
+        let limit = local.saturating_add(READ_CLOCK_TOLERANCE_MS);
+        // A system clock reset must not carry a stale future date forward.
+        *last = if *last < local || *last > limit {
+            local
+        } else {
+            last.saturating_add(1).min(limit)
+        };
+        *last
+    }
+}
+
 struct Room {
+    // The registry must route incoming handshakes during a simultaneous dial.
+    // An unverified invitation must not yet become a saved conversation.
+    pending_join: bool,
+    message_times: MessageTimes,
     departed: HashSet<String>,
     ownership: Option<Ownership>,
     voice_started_at: Option<u64>,
@@ -343,6 +376,24 @@ struct Room {
     capacity: usize,
     secret: [u8; 32],
     peers: HashMap<String, Peer>,
+}
+
+// Drop before the transition lock, including on registration errors and
+// cancellation while waiting for the remote peer.
+struct PendingJoin<'a>(&'a ChatNode);
+impl Drop for PendingJoin<'_> {
+    fn drop(&mut self) {
+        let pending = self
+            .0
+            .room
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|r| r.pending_join);
+        if pending {
+            self.0.clear_room();
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -354,7 +405,7 @@ pub struct TransferCheckpoint {
     pub partial: PathBuf,
 }
 
-/// Received audio or video kept in encrypted app storage. Readable without a live room.
+/// A verified attachment kept in encrypted app storage. Readable without a live room.
 pub struct StoredMedia(Arc<file_snapshot::StagedFile>);
 impl StoredMedia {
     pub fn open(vault: &Vault, room: Uuid, peer: &str, id: Uuid) -> Result<Option<Self>> {
@@ -403,6 +454,7 @@ pub struct ChatNode {
     received: Mutex<HashMap<(String, Uuid), FileOffer>>,
     downloads: Arc<Semaphore>,
     transfer_locks: Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>,
+    receiving: Mutex<HashMap<(String, Uuid), Weak<tokio::sync::Notify>>>,
     audio: Mutex<Option<AudioSession>>,
     muted: Arc<AtomicBool>,
     talk_gate: Arc<crate::transmission::TalkGate>,
@@ -623,6 +675,7 @@ impl ChatNode {
             received: Mutex::new(HashMap::new()),
             downloads: Arc::new(Semaphore::new(2)),
             transfer_locks: Mutex::new(HashMap::new()),
+            receiving: Mutex::new(HashMap::new()),
             audio: Mutex::new(None),
             muted: Arc::new(AtomicBool::new(false)),
             talk_gate: Arc::new(crate::transmission::TalkGate::default()),
@@ -1325,8 +1378,16 @@ impl ChatNode {
     pub fn id(&self) -> String {
         self.endpoint.id().to_string()
     }
+    pub(crate) async fn network_change(&self) {
+        self.endpoint.network_change().await;
+    }
     pub(crate) fn room_id(&self) -> Option<Uuid> {
-        self.room.lock().unwrap().as_ref().map(|room| room.id)
+        self.room
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|r| !r.pending_join)
+            .map(|room| room.id)
     }
     pub fn snapshot(&self) -> Snapshot {
         let role_policy = self.room_policy();
@@ -1373,7 +1434,7 @@ impl ChatNode {
             speaking,
             id: self.id(),
             name: self.display_name(),
-            room: room.as_ref().map(|r| RoomView {
+            room: room.as_ref().filter(|r| !r.pending_join).map(|r| RoomView {
                 image_hash: self.room_illustration(r.id).and_then(|image| image.hash),
                 owner: r.ownership.as_ref().map(|o| o.owner.clone()),
                 id: r.id,
@@ -1708,6 +1769,8 @@ impl ChatNode {
             ensure!(room.is_none(), "Leave the current room first");
             let id = Uuid::new_v4();
             *room = Some(Room {
+                pending_join: false,
+                message_times: MessageTimes::default(),
                 departed: HashSet::new(),
                 ownership: Some(Ownership::create(self.endpoint.secret_key(), id)),
                 voice_started_at: None,
@@ -1776,6 +1839,8 @@ impl ChatNode {
             let mut room = self.room.lock().unwrap();
             ensure!(room.is_none(), "Leave the current room first");
             *room = Some(Room {
+                pending_join: true,
+                message_times: MessageTimes::default(),
                 departed: HashSet::new(),
                 ownership: invite.ownership,
                 voice_started_at: None,
@@ -1786,13 +1851,14 @@ impl ChatNode {
                 peers: HashMap::new(),
             });
         }
+        let pending = PendingJoin(self);
         self.register_room()?;
         let restore = self.is_forgotten(invite.room);
         if let Err(e) = self
             .connect_member(invite.room, invite.endpoint, restore)
             .await
         {
-            self.clear_room();
+            drop(pending);
             if restore {
                 self.forget_room(invite.room)?;
             }
@@ -1800,6 +1866,13 @@ impl ChatNode {
                 "Could not connect. Check the invitation and make sure its sender is online. All participants must update to Ochat 0.12 or later",
             ));
         }
+        self.room
+            .lock()
+            .unwrap()
+            .as_mut()
+            .filter(|r| r.id == invite.room)
+            .context("Room closed")?
+            .pending_join = false;
         self.select_invitation_channel(invite.room, channel, true)
             .await;
         self.emit_state();
@@ -1834,7 +1907,14 @@ impl ChatNode {
         self.muted.store(false, Ordering::Relaxed);
         if let Some(room) = self.room.lock().unwrap().take() {
             self.release_media(room.id);
-            self.registry.lock().unwrap().remove(&room.id);
+            let mut registry = self.registry.lock().unwrap();
+            if registry
+                .get(&room.id)
+                .is_some_and(|node| std::ptr::eq(node.as_ptr(), self))
+            {
+                registry.remove(&room.id);
+            }
+            drop(registry);
             for peer in room.peers.values() {
                 if explicit && room.capacity != 2 {
                     peer.conn.close(ROOM_LEFT.into(), b"left group");
@@ -2770,6 +2850,17 @@ impl ChatNode {
                     .filter(|hash| emoji::valid_hash(hash))
                     .map(str::to_owned);
                 if seen.insert(id) && !already_saved {
+                    let local = now();
+                    let timestamp = received_message_time(timestamp, local);
+                    if let Some(room) = self
+                        .room
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .filter(|r| r.id == room_id)
+                    {
+                        room.message_times.observe(channel, timestamp, local);
+                    }
                     self.emit(Event::Message {
                         channel,
                         reply_to,
@@ -2779,7 +2870,7 @@ impl ChatNode {
                         peer: peer.into(),
                         name,
                         text,
-                        timestamp: received_message_time(timestamp, now()),
+                        timestamp,
                         emojis,
                     });
                 }
@@ -3288,7 +3379,15 @@ impl ChatNode {
                 .filter(|e| !names.contains(&e.name))
                 .take(64 - emojis.len()),
         );
-        let timestamp = now();
+        let timestamp = self
+            .room
+            .lock()
+            .unwrap()
+            .as_mut()
+            .filter(|r| r.id == room)
+            .context("No active room")?
+            .message_times
+            .next(channel, now());
         let message = Event::Message {
             channel,
             reply_to: reply_to.clone(),
@@ -3665,6 +3764,16 @@ impl ChatNode {
     /// Downloads accepted audio or video into encrypted app storage: no plaintext reaches the disk.
     /// An interrupted download is discarded and restarts from the beginning.
     pub async fn receive_media(&self, peer: &str, id: Uuid) -> Result<()> {
+        self.receive_stored(peer, id, true).await
+    }
+
+    /// Keep a verified document encrypted so a cancelled Android save dialog
+    /// can be reopened later, even after the sender has gone offline.
+    pub async fn receive_attachment(&self, peer: &str, id: Uuid) -> Result<()> {
+        self.receive_stored(peer, id, false).await
+    }
+
+    async fn receive_stored(&self, peer: &str, id: Uuid, media_only: bool) -> Result<()> {
         let vault = self.vault.clone().context("Unlock your account first")?;
         let lock = self.transfer_lock(id);
         let _transfer = lock
@@ -3677,7 +3786,7 @@ impl ChatNode {
             .context("Two downloads are already in progress")?;
         let offer = self.incoming_offer(peer, id)?;
         ensure!(
-            offer.size <= MAX_MEDIA_PREVIEW,
+            !media_only || offer.size <= MAX_MEDIA_PREVIEW,
             "This file is too large to keep in chat"
         );
         let room = self
@@ -3699,8 +3808,15 @@ impl ChatNode {
             .map(|p| p.conn.clone())
             .context("Participant disconnected")?;
         let directory = file_snapshot::received_directory(&vault, room);
+        let token = Arc::new(tokio::sync::Notify::new());
+        let key = (peer.to_owned(), id);
+        {
+            let mut active = self.receiving.lock().unwrap();
+            active.retain(|_, entry| entry.strong_count() > 0);
+            active.insert(key.clone(), Arc::downgrade(&token));
+        }
         let mut count = 0;
-        let result: Result<()> = async {
+        let transfer = async {
             let mut writer =
                 tokio::task::spawn_blocking(move || file_snapshot::StageWriter::create(&directory))
                     .await??;
@@ -3727,7 +3843,7 @@ impl ChatNode {
                 count += len as u64;
                 ensure!(count <= offer.size, "File is too large");
                 hash.update(&buf[..len]);
-                if head.len() < MEDIA_SNIFF_LEN {
+                if media_only && head.len() < MEDIA_SNIFF_LEN {
                     let take = (MEDIA_SNIFF_LEN - head.len()).min(len);
                     head.extend_from_slice(&buf[..take]);
                     ensure!(
@@ -3749,8 +3865,17 @@ impl ChatNode {
                 count == offer.size && hash.finalize().to_hex().as_str() == offer.hash,
                 "File verification failed"
             );
-            ensure!(media_mime(&head).is_some(), MEDIA_NOT_PLAYABLE);
+            ensure!(
+                !media_only || media_mime(&head).is_some(),
+                MEDIA_NOT_PLAYABLE
+            );
             let stage = tokio::task::spawn_blocking(move || writer.finish()).await??;
+            // Withdraw cancellation before committing. Once persisted, a lost
+            // acknowledgement cannot turn a verified attachment into a failure.
+            ensure!(
+                self.receiving.lock().unwrap().remove(&key).is_some(),
+                "Transfer cancelled"
+            );
             {
                 let _barrier = self.tool_room_guard(room)?;
                 ensure!(
@@ -3764,8 +3889,13 @@ impl ChatNode {
             let _ = write_frame(&mut send, &true).await;
             let _ = send.finish();
             Ok(())
-        }
-        .await;
+        };
+        let result: Result<()> = tokio::select! {
+            biased;
+            _ = token.notified() => Err(anyhow::anyhow!("Transfer cancelled")),
+            result = transfer => result,
+        };
+        self.receiving.lock().unwrap().remove(&key);
         self.progress(
             &offer,
             peer,
@@ -3913,6 +4043,16 @@ impl ChatNode {
             .map(Option::flatten)
     }
     pub async fn cancel_transfer(&self, peer: &str, id: Uuid) -> Result<()> {
+        if let Some(active) = self
+            .receiving
+            .lock()
+            .unwrap()
+            .remove(&(peer.to_owned(), id))
+            .and_then(|entry| entry.upgrade())
+        {
+            active.notify_one();
+            return Ok(());
+        }
         let _guard = self
             .transfer_lock(id)
             .try_lock_owned()
@@ -3959,7 +4099,7 @@ impl ChatNode {
             let Some(r) = room.as_ref() else {
                 return Ok(());
             };
-            if deleted.contains_key(&r.id) || self.is_forgotten(r.id) {
+            if r.pending_join || deleted.contains_key(&r.id) || self.is_forgotten(r.id) {
                 return Ok(());
             }
             RoomArchive {
@@ -4144,7 +4284,7 @@ impl ChatNode {
             "This room was permanently deleted"
         );
         ensure!(
-            through <= now() + 1000 && ids.len() <= 500,
+            through <= now().saturating_add(READ_CLOCK_TOLERANCE_MS) && ids.len() <= 500,
             "Invalid read marker"
         );
         let mut marker = self.read_marker_in_channel(room, channel)?;
@@ -4174,12 +4314,17 @@ impl ChatNode {
     pub fn delete_history(&self, room: Uuid) -> Result<()> {
         self.purge_tool_memory(room);
         if let Some(vault) = &self.vault {
-            vault.delete_prefix(&format!("updates/{room}/"))?;
-            vault.delete_prefix(&format!("delivery/{room}/"))?;
-            vault.delete_prefix(&format!("missed_call/{room}/"))?;
-            vault.delete_prefix(&format!("history/{room}/"))?;
+            // Only explicit history deletion releases these images. Keep
+            // independent favorites and other conversations intact.
+            vault.delete_prefixes(&[
+                &format!("updates/{room}/"),
+                &format!("delivery/{room}/"),
+                &format!("missed_call/{room}/"),
+                &format!("history/{room}/"),
+                &format!("blob-index/inline/{room}/"),
+                &format!("file_decisions/{room}/"),
+            ])?;
             friend_activity::clear(vault, room)?;
-            vault.delete_prefix(&format!("file_decisions/{room}/"))?;
         }
         Ok(())
     }
@@ -4207,6 +4352,8 @@ impl ChatNode {
             .map(|m| (m.address.id.to_string(), m.clone()))
             .collect();
         *self.room.lock().unwrap() = Some(Room {
+            pending_join: false,
+            message_times: MessageTimes::default(),
             departed: HashSet::new(),
             ownership: invite.ownership,
             voice_started_at: None,
@@ -5346,6 +5493,80 @@ mod tests {
         assert_eq!(received_message_time(Some(0), 1000), 1000);
         assert_eq!(received_message_time(Some(u64::MAX), 1000), 1000);
     }
+    #[test]
+    fn message_times_are_bounded_and_independent_per_channel() {
+        let mut times = MessageTimes::default();
+        let channel = Some(Uuid::new_v4());
+        times.observe(channel, 10_665, 10_000);
+        times.observe(channel, 10_010, 10_000);
+        times.observe(channel, 8_000, 10_000);
+        times.observe(channel, 250_000, 10_000);
+        assert_eq!(times.next(Some(Uuid::new_v4()), 10_000), 10_000);
+        assert_eq!(times.next(channel, 10_000), 10_666);
+        assert_eq!(times.next(channel, 10_000), 10_667);
+        assert_eq!(times.next(channel, 12_000), 12_000);
+        assert_eq!(times.next(channel, 9_000), 9_000);
+        times.observe(None, u64::MAX, 10_000);
+        assert_eq!(times.next(None, 10_000), 10_000);
+        times.observe(None, 10_999, 10_000);
+        assert_eq!(times.next(None, 10_000), 11_000);
+        assert_eq!(times.next(None, 10_000), 11_000);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fast_response_follows_a_slightly_ahead_peer_on_both_clients() {
+        let sender = ChatNode::start("Sender", false).await.unwrap();
+        let receiver = ChatNode::start("Receiver", false).await.unwrap();
+        let invitation = sender.create_room("Clock skew", 0).await.unwrap();
+        receiver.join(&invitation).await.unwrap();
+        let room = receiver.snapshot().room.unwrap().id;
+        let mut events = sender.subscribe();
+        let question = now() + 665;
+        receiver
+            .handle_wire(
+                room,
+                &sender.id(),
+                Wire::Chat {
+                    timestamp: Some(question),
+                    id: Uuid::new_v4(),
+                    text: "Question".into(),
+                    channel: None,
+                    reply_to: None,
+                    emojis: vec![],
+                    mentions: vec![],
+                },
+                &mut HashSet::new(),
+            )
+            .unwrap();
+        receiver.send_text("Answer").await.unwrap();
+        let answer = timeout(Duration::from_secs(8), async {
+            loop {
+                if let Event::Message {
+                    timestamp, text, ..
+                } = events.recv().await.unwrap()
+                {
+                    assert_eq!(text, "Answer");
+                    break timestamp;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(answer > question);
+        let messages: Vec<_> = receiver
+            .history(room)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.event["type"] == "message")
+            .collect();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].timestamp, question);
+        assert_eq!(messages[1].timestamp, answer);
+        assert_eq!(messages[1].event["timestamp"], answer);
+        receiver.close().await;
+        sender.close().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn reversed_message_arrival_retains_sender_time_and_duplicate_cannot_change_it() {
         let sender = ChatNode::start("Sender", false).await.unwrap();

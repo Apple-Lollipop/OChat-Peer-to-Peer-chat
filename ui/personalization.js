@@ -92,6 +92,7 @@
    avatar.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();avatar.click();}});
   }
   const observer=window.IntersectionObserver;if(observer)imageObserver=new observer(entries=>{for(const entry of entries)if(entry.isIntersecting){imageObserver.unobserve(entry.target);entry.target._load?.();}},{rootMargin:'200px'});
+  if (window.OchatAndroid) return;
   document.addEventListener('paste',paste);
   document.addEventListener('keydown',event=>{
     if(event.target!==$('message') || event.repeat || !(event.ctrlKey||event.metaKey) || event.altKey || event.key.toLowerCase()!=='v')return;
@@ -125,7 +126,13 @@
  async function pollPrivacy(){const c=api.context();if(!c.unlocked||!c.settings?.tor_enabled)return;try{const value=await api.invoke('network_privacy_status');if(valid(c.generation)){torReady=!!value?.ready;/* Latched: a later failed request must not bring the startup indicator back. */if(torReady&&!torConnectedAt)torConnectedAt=Date.now();routeStatus();}}catch{}}
  function preview(){if(previewFrame)return;previewFrame=requestAnimationFrame(()=>{previewFrame=0;if(api.context().unlocked&&$('settings-dialog').open)apply(read().appearance);});}
  function settingsOpened(){const c=api.context();fillAppearance(c.settings?.appearance);$('tor-enabled').checked=!!c.settings?.tor_enabled;$('relay-only').checked=!!c.settings?.relay_only;publishedBio??=c.state?.bio||'';$('profile-bio-input').value=bioDraft??publishedBio;const failed=bioFailed;$('profile-bio-input').oninput();bioFailed=failed;updateBioStatus();window.OchatProfiles?.settings(c.state);routeStatus();pollPrivacy();}
- function profile(person){$('peer-bio').textContent=person.bio||'No bio yet.';const rooms=api.commonRooms?.(person.id)||[];$('peer-shared-rooms').textContent=rooms.length?'Shared rooms · '+rooms.join(', '):'';$('peer-avatar').tabIndex=person.avatar_hash?0:-1;$('peer-avatar').setAttribute('aria-label','View '+person.name+'’s profile photo');}
+ function profile(person){
+  const bio=$('peer-bio'),text=person.bio||'No bio yet.';
+  // Twemoji retains the original Unicode in textContent. Keep its loaded images across presence updates.
+  if(bio.textContent!==text)bio.textContent=text;
+  const rooms=api.commonRooms?.(person.id)||[];$('peer-shared-rooms').textContent=rooms.length?'Shared rooms · '+rooms.join(', '):'';
+  $('peer-avatar').tabIndex=person.avatar_hash?0:-1;$('peer-avatar').setAttribute('aria-label','View '+person.name+'’s profile photo');
+ }
  async function showPhoto(src,name,hash,origin=null){
   const context=api.context(),token=epoch,image=$('photo-viewer-image');
   if(!context.unlocked || (origin && !origin.isConnected))return;

@@ -3,12 +3,16 @@ use ochat_core::channels::{Channel, ChannelKind};
 
 #[tauri::command]
 pub async fn join_voice_channel(
+    _app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     room: Uuid,
     channel: Uuid,
     muted: Option<bool>,
 ) -> Reply<()> {
+    #[cfg(target_os = "android")]
+    let _guard = android_audio::authorize(&_app, &state).await?;
     state.effects.stop_test();
+    #[cfg(desktop)]
     state.effects.capture_permissions.clear();
     node(&state)
         .await?
