@@ -6,14 +6,22 @@ pub async fn choose_photo_source(
     state: State<'_, DesktopState>,
     profile: bool,
 ) -> Reply<Option<ochat_core::photo::PhotoSource>> {
-    node(&state).await?;
+    let french = locale::french(&node(&state).await?.settings());
     let selected = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
             .set_title(if profile {
-                "Choose your profile photo"
+                locale::text(
+                    french,
+                    "Choose your profile photo",
+                    "Choisir votre photo de profil",
+                )
             } else {
-                "Choose room illustration"
+                locale::text(
+                    french,
+                    "Choose room illustration",
+                    "Choisir l’image du groupe",
+                )
             })
             .add_filter("Image", &["png", "jpg", "jpeg", "webp", "gif"][..])
             .blocking_pick_file()

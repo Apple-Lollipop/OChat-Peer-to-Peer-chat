@@ -59,7 +59,7 @@
     checkButton.disabled = true;
     status.textContent = t('Checking for updates…');
     status.setAttribute('aria-busy', 'true');
-    checkedAt.hidden = true;
+    // Keep the last confirmed result while retrying or after a network error.
     if (manual) revealResult();
     const request = Promise.resolve().then(() => api.invoke('check_for_updates'));
     pending = request;

@@ -16,18 +16,40 @@ fn trusted_main(window: &tauri::Webview) -> Reply<()> {
     Ok(())
 }
 
+struct TrayLabels {
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+    stop: MenuItem<tauri::Wry>,
+}
+
+fn tray_labels(french: bool) -> [&'static str; 3] {
+    if french {
+        ["Ouvrir Ochat", "Quitter Ochat", "Arrêter le partage"]
+    } else {
+        ["Open Ochat", "Quit Ochat", "Stop sharing"]
+    }
+}
+
+pub fn sync_language(app: &tauri::AppHandle, french: bool) {
+    if let Some(menu) = app.try_state::<TrayLabels>() {
+        let [open, quit, stop] = tray_labels(french);
+        let _ = menu.open.set_text(open);
+        let _ = menu.quit.set_text(quit);
+        let _ = menu.stop.set_text(stop);
+    }
+}
+
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let open = MenuItem::with_id(app, "desktop-open", "Open Ochat", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "desktop-quit", "Quit Ochat", true, None::<&str>)?;
-    let stop = MenuItem::with_id(
-        app,
-        "desktop-stop-share",
-        "Stop sharing",
-        false,
-        None::<&str>,
-    )?;
+    let [open_label, quit_label, stop_label] = tray_labels(locale::system_french());
+    let open = MenuItem::with_id(app, "desktop-open", open_label, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "desktop-quit", quit_label, true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "desktop-stop-share", stop_label, false, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
-    app.state::<DesktopState>().effects.toolbar.menu(stop);
+    app.state::<DesktopState>()
+        .effects
+        .toolbar
+        .menu(stop.clone());
+    app.manage(TrayLabels { open, quit, stop });
     let mut tray = TrayIconBuilder::with_id("ochat-desktop")
         .tooltip("Ochat")
         .menu(&menu)
@@ -64,6 +86,7 @@ pub async fn save_workspace(
     let mut next = account.settings();
     next.workspace = workspace.clone();
     account.update_settings(next).await.map_err(error)?;
+    sync_language(webview.app_handle(), locale::french(&account.settings()));
     Ok(workspace)
 }
 

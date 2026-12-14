@@ -19,7 +19,7 @@
       try{previous?.close();}catch{}
     }
     function showStatus(message){
-      const label=window.OchatI18n?.t(message)??message;
+      const label=options.translate?.(message)??window.OchatI18n?.t(message)??message;
       if(status.dataset.message!==message)status.dataset.message=message;
       if(status.textContent!==label)status.textContent=label;
       if(status.hidden)status.hidden=false;
@@ -62,6 +62,22 @@
       jitter=Math.max(arrival-offset,jitter*.985);
       hold=Math.min(15,480/fps,Math.max(0,jitter-2));
     }
+    function displayed(){
+      if(!status.hidden)status.hidden=true;
+      options.presented?.();
+    }
+    image.onload=()=>{
+      if(disposed||!image.naturalWidth||!image.hasAttribute('src'))return;
+      if(image.hidden)image.hidden=false;
+      if(!canvas.hidden)canvas.hidden=true;
+      displayed();
+    };
+    image.onerror=()=>{
+      if(disposed||!image.hasAttribute('src'))return;
+      image.hidden=true;
+      showStatus('Resuming video…');
+      options.unreadable?.();
+    };
     function present(item){
       if(item.frame){
         const frame=item.frame;
@@ -72,13 +88,11 @@
           context.drawImage(frame,0,0);
           if(canvas.hidden)canvas.hidden=false;
           if(!image.hidden)image.hidden=true;
+          displayed();
         }finally{frame.close();}
       }else{
         image.src=item.url;
-        if(image.hidden)image.hidden=false;
-        if(!canvas.hidden)canvas.hidden=true;
       }
-      if(!status.hidden)status.hidden=true;
     }
     function flush(){
       const item=pending;

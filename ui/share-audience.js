@@ -14,7 +14,7 @@
   const pane=document.createElement('section');
   pane.id='share-audience';pane.tabIndex=-1;pane.hidden=true;pane.translate=false;
   pane.setAttribute('aria-labelledby','audience-heading');
-  pane.innerHTML='<h3 id="audience-heading"></h3><div class="audience-list"></div>';
+  pane.innerHTML='<h3 id="audience-heading"></h3><p id="audience-warning" role="status" hidden></p><div class="audience-list" tabindex="0"></div>';
   document.body.append(pane);
   const list=pane.lastElementChild;
   let current=null,serial=0;
@@ -40,7 +40,7 @@
   }
   function updateViewer(row,id){
     const person=current.people.get(id);
-    const name=person?.name||'Participant';
+    const name=person?.name||tr('Nom en attente','Name pending')+' '+(current.ids.indexOf(id)+1);
     const avatar=row.firstElementChild,text=row.lastElementChild;
     if(text.title!==name){text.textContent=name;text.title=name;}
     // The global presence pass looks in the selected conversation. This
@@ -67,10 +67,18 @@
     const count=current.ids.length;
     const label=count===1?tr('spectateur','viewer'):tr('spectateurs','viewers');
     const number=current.loaded?String(count):'…';
-    if(button.title!==number+' '+label){
+    const warning=current.failed?(current.loaded?
+      tr('Dernière liste confirmée à ','Last confirmed list at ')+current.confirmed.toLocaleTimeString(fr()?'fr':'en')+tr('. Mise à jour indisponible.','. Update unavailable.'):
+      tr('Liste des spectateurs indisponible. Nouvelle tentative en cours.','Viewer list unavailable. Retrying.')):'';
+    const accessible=number+' '+label+(warning?' · '+warning:'');
+    const notice=$('audience-warning');
+    if(notice.textContent!==warning)notice.textContent=warning;
+    notice.hidden=!warning;
+    button.classList.toggle('audience-stale',!!warning);
+    if(button.title!==accessible){
       button.querySelector('strong').textContent=number;
       button.querySelector('span').textContent=label;
-      button.title=number+' '+label;
+      button.title=accessible;
       button.setAttribute('aria-label',button.title);
     }
     if(pane.hidden)return;
@@ -79,7 +87,7 @@
     if(count){
       syncKeyed(list,current.ids,id=>id,createViewer,updateViewer);
     }else{
-      const message=current.loaded?tr('Personne ne regarde pour le moment.','No one is watching yet.'):tr('Mise à jour…','Updating…');
+      const message=current.failed?'':current.loaded?tr('Personne ne regarde pour le moment.','No one is watching yet.'):tr('Mise à jour…','Updating…');
       if(!list.querySelector('p'))list.replaceChildren(document.createElement('p'));
       if(list.firstElementChild.textContent!==message)list.firstElementChild.textContent=message;
     }
@@ -111,7 +119,9 @@
       const capture=local();
       const request=capture?.request||capture?.gallery?.request||null;
       const data=await invoke('screen_audience',{room:s.room,session:s.session,request,french:fr(),floating});
-      if(!unlocked||current!==s||id!==serial||!Array.isArray(data?.ids))return;
+      if(!unlocked||current!==s||id!==serial)return;
+      if(!Array.isArray(data?.ids))throw Error('Missing audience');
+      s.failed=false;s.confirmed=new Date();
       s.ids=[...new Set(data.ids)];s.loaded=true;updatePeople();paint();
       if(floating&&!s.warned&&(data.available===false||data.protected===false)){
         s.warned=true;
@@ -122,7 +132,7 @@
     }catch{
       // Only a successful empty response (or session reset) means everyone left.
       // Retry on the next voice update without blanking the last confirmed list.
-      if(current===s)s.last=0;
+      if(current===s&&unlocked){s.failed=true;paint();}
     }
     finally{s.pending=false;if(s.dirty&&current===s){s.dirty=false;refresh();}}
   }
@@ -157,14 +167,7 @@
     if(value.type==='screen_viewers_changed'){refresh();return;}
     if(value.action==='stop'){window.OchatMedia.stop('screen',capture);return;}
     if(value.action==='viewers'){open();return;}
-    if(value.action==='audio'&&capture.audio&&!capture.audio.disabled){
-      if(capture.audioActive)capture.audio.click();
-      else confirm(tr('Partager le son des applications ?','Share app audio?'),
-        tr('Les autres participants entendront aussi vos applications, même si votre micro est coupé.','Participants will hear your other apps even with your microphone muted.'),
-        tr('Partager le son','Share sound'),async()=>{
-          if(capture===local()&&capture.control.session===value.session&&!capture.audioActive)capture.audio.click();
-        });
-    }
+    if(value.action==='audio'&&capture.audio&&!capture.audio.disabled)capture.audio.click();
   }
   for(const name of ['focus','blur','ochat-language'])window.addEventListener(name,()=>{if(current)refresh();});
   document.addEventListener('visibilitychange',refresh);

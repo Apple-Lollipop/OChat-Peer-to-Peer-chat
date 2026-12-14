@@ -20,7 +20,23 @@ const output=path.resolve(process.env.OCHAT_QA_OUTPUT||path.join(__dirname,'../.
    const geometry=await dialog.evaluate(n=>({top:n.getBoundingClientRect().top,bottom:n.getBoundingClientRect().bottom,client:n.clientHeight,scroll:n.scrollHeight,overflow:getComputedStyle(n).overflowY,viewport:innerHeight}));
    console.log(JSON.stringify({theme,width,height,...geometry}));
    assert.ok(geometry.bottom<=height-10,'Expanded profile must stay above the bottom of the window');
-   const bounds=await dialog.boundingBox();await page.mouse.move(bounds.x+bounds.width/2,Math.min(height-20,bounds.y+bounds.height/2));await page.mouse.wheel(0,1600);
+   // The actions popup can open above its trigger and cover the center of the card.
+   // Wheel the profile itself, outside nested scroll areas, with the popup still open.
+   const point=await dialog.evaluate(profile=>{
+    const r=profile.getBoundingClientRect();
+    for(const dy of [.5,.65,.25,.8])for(const dx of [.1,.35,.7,.9]){
+     const x=r.left+dx*r.width,y=r.top+dy*r.height;
+     const target=document.elementFromPoint(x,y);
+     if(!target||!profile.contains(target)||target.closest('#profile-more-menu'))continue;
+     let nested=false;
+     for(let node=target;node!==profile;node=node.parentElement){
+      if(/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)){nested=true;break;}
+     }
+     if(!nested)return {x,y};
+    }
+   });
+   assert.ok(point,'The profile itself has a reachable scroll surface');
+   await page.mouse.move(point.x,point.y);await page.mouse.wheel(0,1600);
    await page.waitForFunction(()=>{const n=document.querySelector('#floating-profile');return n.scrollHeight<=n.clientHeight||n.scrollTop>0;});
    const identity=page.locator('#peer-identity');await identity.scrollIntoViewIfNeeded();
    const identityBounds=await identity.boundingBox();assert.ok(identityBounds.y>=0&&identityBounds.y+identityBounds.height<=height,'Full identity is visible');

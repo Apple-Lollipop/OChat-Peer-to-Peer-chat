@@ -4,6 +4,12 @@
   const $ = id => document.getElementById(id);
   const t = label => window.OchatI18n?.t(label) ?? label;
   Object.assign(window.OchatFR ||= {}, {
+    'Microphone devices and levels':'Périphériques et niveaux du micro',
+    'Output devices and levels':'Périphériques et niveaux de sortie',
+    'Active voice session':'Session vocale active','Voice session duration':'Durée de la session vocale',
+    'End your call before testing':'Terminez l’appel avant de tester le micro',
+    'Start a local microphone test':'Démarrer un test local du micro',
+    'Processed microphone level':'Niveau du micro après traitement',
     'Show voice participants':'Afficher les participants du salon vocal',
     'Hide voice participants':'Masquer les participants du salon vocal',
     'Search participants':'Rechercher un participant', 'Find…':'Chercher…',
@@ -44,7 +50,7 @@
           ${peopleIcon}<span id="roster-name" translate="no"></span><span id="roster-size"></span>
           ${icon('m6 9 6 6 6-6')}
         </button>
-        <span id="roster-speakers" translate="no">${soundIcon}<span></span></span>
+        <span id="roster-speakers" role="group" tabindex="0" translate="no">${soundIcon}<span></span><b></b></span>
         <input id="roster-search" type="search" autocomplete="off" spellcheck="false">
         <button id="roster-join" type="button"></button>
         <button id="roster-expand" type="button">${icon('M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6')}</button>
@@ -52,6 +58,17 @@
       </div>
       <p id="roster-empty" role="status"></p>`;
     view.before(panel);
+    const speakers=$('roster-speakers'),names=document.createElement('div');
+    names.id='speaker-names';names.translate=false;names.hidden=true;names.setAttribute('aria-hidden','true');
+    panel.append(names);
+    const showNames=()=>{names.hidden=!speakers.title;};
+    speakers.addEventListener('focus',showNames);
+    speakers.addEventListener('mouseenter',showNames);
+    speakers.addEventListener('blur',()=>names.hidden=true);
+    speakers.addEventListener('mouseleave',()=>names.hidden=document.activeElement!==speakers);
+    speakers.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!names.hidden){names.hidden=true;event.stopPropagation();event.preventDefault();}
+    });
     window.OchatMedia?.observeLayout?.(panel);
     window.OchatMedia?.observeLayout?.(view);
     toggle=$('roster-toggle');
@@ -268,7 +285,19 @@
     const activity=$('roster-speakers');
     activity.hidden=!speakers.length;
     activity.title=speakers.length?t('Speaking')+' · '+speakers.join(', '):'';
-    setText(activity.lastElementChild,speakers.slice(0,2).join(', ')+(speakers.length>2?' +'+(speakers.length-2):''));
+    activity.setAttribute('aria-label',activity.title);
+    setText($('speaker-names'),activity.title);
+    if(!speakers.length)$('speaker-names').hidden=true;
+    const speakerText=activity.querySelector('span');
+    if(activity.summaryTitle!==activity.title||activity.summaryWidth!==innerWidth){
+      activity.summaryTitle=activity.title;activity.summaryWidth=innerWidth;
+      setText(speakerText,speakers.slice(0,2).join(', '));
+      setText(activity.lastElementChild,speakers.length>2?'+'+(speakers.length-2):'');
+      if(speakers.length>1&&speakerText.scrollWidth>speakerText.clientWidth){
+        setText(speakerText,speakers[0]);
+        setText(activity.lastElementChild,'+'+(speakers.length-1));
+      }
+    }
     filter();
   }
 
@@ -289,7 +318,11 @@
     data=preview=null;
     panel.hidden=true;
     for(const id of ['roster-name','roster-size','voice-channel-title'])$(id).textContent='';
+    $('roster-speakers').querySelector('span').textContent='';
     $('roster-speakers').lastElementChild.textContent='';
+    $('speaker-names').hidden=true;$('speaker-names').textContent='';
+    $('roster-speakers').removeAttribute('aria-label');
+    $('roster-speakers').summaryTitle=null;
     $('roster-speakers').title='';
     toggle.removeAttribute('title');
     toggle.removeAttribute('aria-label');

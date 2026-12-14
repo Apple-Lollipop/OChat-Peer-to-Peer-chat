@@ -66,6 +66,19 @@ impl ChatNode {
         Ok(item)
     }
 
+    pub fn history_on_date(
+        &self,
+        room: Uuid,
+        channel: Option<Uuid>,
+        start: u64,
+        end: u64,
+    ) -> Result<Option<crate::conversations::MessageRef>> {
+        self.vault
+            .as_ref()
+            .context("Unlock your account first")?
+            .history_on_date(room, channel, start, end)
+    }
+
     pub fn history_page(
         &self,
         room: Uuid,

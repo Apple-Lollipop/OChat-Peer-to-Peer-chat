@@ -19,6 +19,18 @@
   panel.replaceChildren(...groups);
  }
  reorderAudio();
+ const voiceMode=document.getElementById('voice-mode'),talkKey=document.getElementById('talk-key');
+ const talkHint=talkKey.nextElementSibling;
+ const openHint=document.createElement('p');
+ openHint.className='field-hint';openHint.id='open-mic-hint';
+ openHint.textContent='With an open microphone, mute yourself to stop transmitting. The shortcut is used only in push-to-talk mode.';
+ talkHint.after(openHint);
+ function syncTalkMode(){
+  const open=voiceMode.value!=='ptt';
+  talkKey.disabled=open;talkHint.hidden=open;openHint.hidden=!open;
+ }
+ voiceMode.addEventListener('change',syncTalkMode);
+ syncTalkMode();
  if(/Mac/i.test(navigator.platform || '')){
   const hint=document.querySelector('#audio-shortcuts .field-hint');
   if(hint)hint.textContent='Record a key combination such as Command + Shift + M. Global shortcuts work outside Ochat when macOS allows them. Control, Option, Shift or Command alone are not supported as global shortcuts on macOS. Deafen mutes playback and your microphone; undeafening keeps the microphone muted.';
@@ -47,6 +59,13 @@
  general.classList.add('preference-group');general.open=true;
  general.querySelector('summary').textContent='Navigation and messages';
  audio.querySelector('summary').textContent='Voice shortcuts';
+ for(const [key,record,clear]of [
+  ['microphone','Record microphone shortcut','Clear microphone shortcut'],
+  ['deafen','Record deafen shortcut','Clear deafen shortcut']
+ ]){
+  document.getElementById(key+'-shortcut').setAttribute('aria-label',record);
+  document.getElementById('clear-'+key+'-shortcut').setAttribute('aria-label',clear);
+ }
  addSection('shortcuts','Shortcuts',general,audio);
  const privacy=panelFor('privacy');
  for(const id of ['link-previews','read-receipts'])privacy.append(document.getElementById(id).closest('.preference-group'));
@@ -69,6 +88,7 @@
  }
  function select(id){
   if(!order.includes(id)||!tabFor(id))id='appearance';
+  if(id!=='audio'&&!panelFor('audio').hidden)stopSettingsMicrophoneTest();
   for(const tab of nav.querySelectorAll('[data-settings-tab]')){
    const active=tab.dataset.settingsTab===id;
    tab.classList.toggle('selected',active);
@@ -76,6 +96,7 @@
    panelFor(tab.dataset.settingsTab).hidden=!active;
   }
   chooser.value=id;
+  if(id==='audio')syncTalkMode();
   content.scrollTop=0;
   window.OchatPreferences?.sync();
   window.OchatWorkspace?.showPrivacy?.(id==='privacy'&&settings.open);

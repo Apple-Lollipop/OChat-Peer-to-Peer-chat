@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>fr</string></array>
   <key>NSCameraUsageDescription</key><string>Ochat uses your camera only when you explicitly enable it during an accepted call or a voice conversation you joined.</string>
   <key>NSMicrophoneUsageDescription</key><string>Ochat uses your microphone for voice calls, voice messages and microphone tests you start.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Ochat connects directly to other participants on your local network to exchange messages, files and calls.</string>

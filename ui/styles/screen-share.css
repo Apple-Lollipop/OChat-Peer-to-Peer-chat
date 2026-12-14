@@ -125,6 +125,8 @@ body.discord-shell #capture-options-form .cast-option input[type=checkbox]:check
   color:var(--oc-danger);font-size:13px;overflow-wrap:anywhere;
 }
 #capture-options-error:empty {display:none}
+#capture-options-form #portal-details{margin:0 var(--cast-pad) 8px;flex:none;color:var(--oc-muted);font-size:12px;overflow-wrap:anywhere}
+#capture-options-form #portal-details summary{cursor:pointer;line-height:28px;color:var(--oc-text)}
 body.discord-shell :is(#capture-options-dialog,#screen-preview) .dialog-actions {
   flex:none;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;
   padding:15px var(--cast-pad);margin:0;border-top:1px solid var(--oc-line);background:var(--oc-bg);
@@ -152,6 +154,7 @@ body.discord-shell #screen-preview .preview-slot video {height:100%;width:100%;m
 }
 #screen-preview .cast-facts span+span::before {content:'·';margin-right:8px}
 #screen-preview .cast-facts span.has-audio {color:var(--oc-accent)}
+#screen-preview .cast-facts .preview-source{flex:1 1 124px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--oc-text);font-weight:600}
 body.discord-shell #screen-preview #preview-audio {margin:0 0 10px;font-size:12px;color:var(--oc-text)}
 @media(max-height:650px),(max-width:550px){
   body.discord-shell dialog:is(#capture-options-dialog,#screen-preview):modal:not(#navigation-dialog) {--cast-pad:16px}

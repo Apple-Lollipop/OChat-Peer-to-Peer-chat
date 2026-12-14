@@ -3,11 +3,12 @@
 .discord-shell #conversation-panel #typing-status,
 .discord-shell #conversation-panel:has(#composer-status:empty) #typing-status {
   min-height:24px;height:24px;line-height:24px;font-size:13px;font-weight:400;
+  padding-inline:var(--typing-start,var(--chat-inset)) var(--chat-inset);flex:none;color:var(--oc-muted);
   opacity:0;transition:opacity 150ms ease;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .discord-shell #conversation-panel #typing-status.has-typing,
 .discord-shell #conversation-panel:has(#composer-status:empty) #typing-status.has-typing {opacity:1}
-#typing-status .typing-words bdi {font-weight:600;color:var(--oc-text)}
+#typing-status .typing-words bdi {display:inline-block;max-width:clamp(50px,21%,16ch);vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--oc-text)}
 #typing-status .typing-dots {display:inline-flex;gap:3px;vertical-align:middle;margin:0 9px 2px 0}
 #typing-status .typing-dots i {
   border-radius:50%;width:4px;height:4px;background:currentColor;animation:typing-dot 1.2s ease-in-out infinite;
@@ -59,6 +60,14 @@ body #toast.toast {
   color:var(--oc-text);text-align:left;animation:none;
 }
 body #toast.toast[hidden] {display:none}
+body dialog #toast.toast.inline-feedback {
+  position:static;inset:auto;grid-column:1/-1;grid-row:-1;
+  width:100%;max-width:none;box-sizing:border-box;flex:none;
+  padding:6px 12px 10px;overflow:auto;max-height:min(132px,24dvh);
+  justify-content:flex-start;pointer-events:auto;
+}
+body dialog #toast.inline-feedback .notification-card {flex:none;box-shadow:none}
+body #settings-dialog #toast.inline-feedback button.notification-close {width:32px;min-width:32px;padding:0}
 #toast .notification-card {
   --note-color:var(--oc-accent);display:grid;grid-template-columns:20px minmax(0,1fr) 32px;
   gap:10px;align-items:center;box-sizing:border-box;min-height:48px;pointer-events:auto;

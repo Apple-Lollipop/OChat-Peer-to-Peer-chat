@@ -1,6 +1,15 @@
 /* Presentation for friends, privacy and shared controls. Network state is supplied by the app. */
 (() => {
   const $=id=>document.getElementById(id);
+  const fold=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
+  function focusFriend(peer,retry=false){
+    if($('navigation-friends').hidden||document.querySelector('dialog:modal:not(#navigation-dialog)'))return;
+    const list=$(retry?'sent-friend-list':'accepted-friend-list');
+    const row=[...(list?.querySelectorAll('.friend-row:not([hidden])')||[])].find(el=>el.dataset.peer===peer);
+    const target=row?.querySelector(retry?'.friend-controls button':'.friend-more summary');
+    const fallback=$('friends-start').hidden?$('friends-search'):$('add-friend-toggle');
+    (target?.getClientRects().length?target:fallback).focus();
+  }
   const node=(tag,className,text)=>{const n=document.createElement(tag);n.className=className||'';if(text!==undefined)n.textContent=text;return n;};
   let filter='friends',chosen=false,counts={accepted:0,incoming:0,outgoing:0},privacy={enabled:false,ready:false};
   function onion(){const icon=node('span','onion-glyph');icon.setAttribute('aria-hidden','true');return icon;}
@@ -17,7 +26,7 @@
   }
   function filterFriends(){
     if(!$('friends-search'))return;
-    const query=$('friends-search').value.trim().toLocaleLowerCase(),accepted=$('accepted-friend-list');let visible=0;
+    const query=fold($('friends-search').value.trim()),accepted=$('accepted-friend-list');let visible=0;
     const first=!counts.accepted&&!counts.incoming&&!counts.outgoing;
     $('friends-start').hidden=!first;
     $('friends-search').closest('.friends-toolbar').hidden=first;
@@ -29,6 +38,11 @@
       const active=(filter==='requests')===(kind==='requests');
       for(const row of list.querySelectorAll('.friend-row')){row.hidden=!active||!matchesTab(row,kind)||(!!query&&!row.dataset.search?.includes(query));if(!row.hidden)matches++;}
       for(const group of list.querySelectorAll('.friend-group')){const shown=group.querySelectorAll('.friend-row:not([hidden])').length;group.hidden=!shown;group.firstElementChild.textContent=group.dataset.label+' — '+shown;}
+      if(kind==='requests'&&active){
+        const total=list.querySelectorAll('.friend-row').length;
+        const counter=list.parentElement.querySelector('h3 span');
+        if(counter)counter.textContent=matches===total?String(total):matches+(document.documentElement.lang==='fr'?' sur ':' of ')+total;
+      }
       list.parentElement.hidden=!active||matches===0;if(active)visible+=matches;
     }
     $('friends-empty').hidden=first||visible!==0;
@@ -123,13 +137,18 @@
     const search=node('input');search.type='search';search.id='friends-search';search.placeholder='Search friends';search.setAttribute('aria-label','Search friends by name or identity');search.oninput=filterFriends;const searchField=node('span','friends-search-field');searchField.append(search);
     toolbar.append(tabs,searchField);$('friend-list').before(toolbar);const empty=node('p','friends-empty');empty.id='friends-empty';empty.setAttribute('role','status');$('friend-list').after(empty);
     document.addEventListener('click',event=>{for(const menu of document.querySelectorAll('.friend-more[open]'))if(!menu.contains(event.target))menu.open=false;});
-    document.addEventListener('keydown',event=>{if(event.key==='Escape'){const menu=document.querySelector('.friend-more[open]');if(menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}}});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented){const menu=event.target.closest?.('.friend-more[open]');if(menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}}});
     friends(counts);
   }
   function setupSearch(){
     const scope=$('search-scope'),channel=$('search-channel'),filters=node('div','search-filters');
     const scopeLabel=document.querySelector('label[for="search-scope"]');scope.before(filters);scopeLabel.remove();
     for(const [select,text]of [[scope,'Conversation'],[channel,'Text channel']]){const field=node('div','search-filter'),label=node('label','',text);label.htmlFor=select.id;field.append(label,select);filters.append(field);}
+    const details=node('details','search-options'),summary=node('summary');
+    summary.id='search-summary';summary.translate=false;
+    const hint=$('search-dialog').querySelector('.field-hint');
+    filters.before(details);details.append(summary,filters);
+    if(hint)details.append(hint);
   }
   function privacyState(state){
     privacy=state;const card=$('tor-status-card');if(!card)return;
@@ -165,5 +184,5 @@
     privacyState({enabled:false,ready:false});
     for(const mark of document.querySelectorAll('.peer-tor'))mark.remove();
   }
-  window.OchatCommunity={init,friends,refresh:filterFriends,badge,privacyState,reset,revealFriend,invitationInContactField};
+  window.OchatCommunity={init,friends,refresh:filterFriends,badge,privacyState,reset,revealFriend,invitationInContactField,fold,focusFriend};
 })();

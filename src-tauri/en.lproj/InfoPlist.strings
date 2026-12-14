@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Ochat uses your camera only when you explicitly enable it during an accepted call or a voice conversation you joined.";
+"NSMicrophoneUsageDescription" = "Ochat uses your microphone for voice calls, voice messages and microphone tests you start.";
+"NSLocalNetworkUsageDescription" = "Ochat connects directly to other participants on your local network to exchange messages, files and calls.";

@@ -404,10 +404,14 @@
           frame = null;
           if (composerWidth) {
             const threshold = matchMedia('(pointer:coarse)').matches ? 540 : 390;
-            composer.classList.toggle('stacked-tools',composerWidth < threshold);
+            composer.classList.toggle('stacked-tools',composerWidth < Math.max(threshold,bar.classList.contains('formatting-hidden')?0:565));
           }
           if (fieldWidth && priorWidth !== fieldWidth) {
             priorWidth = fieldWidth;
+            fitComposerLabel();
+            const fieldBox=field.getBoundingClientRect(),panelBox=get('conversation-panel').getBoundingClientRect();
+            const inset=fieldBox.left-panelBox.left+parseFloat(getComputedStyle(field).paddingLeft);
+            get('conversation-panel').style.setProperty('--typing-start',Math.max(0,inset-30)+'px');
             if (field.value) {
               field.style.height = 'auto';
               field.style.height = Math.min(130,field.scrollHeight)+'px';
@@ -416,6 +420,10 @@
         });
       });
       resize.observe(composer);
+      new MutationObserver(()=>{
+        const threshold=bar.classList.contains('formatting-hidden')?(matchMedia('(pointer:coarse)').matches?540:390):565;
+        if(composerWidth)composer.classList.toggle('stacked-tools',composerWidth<threshold);
+      }).observe(bar,{attributes:true,attributeFilter:['class']});
       resize.observe(field);
     }
     function collapse() {

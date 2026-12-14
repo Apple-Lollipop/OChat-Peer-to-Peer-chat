@@ -14,7 +14,25 @@ body.discord-shell #voice-bar #voice-hint{display:block;margin:0;font-size:12px;
 body.discord-shell #voice-bar:has(#mute-button[aria-pressed=true]) #voice-hint{color:var(--oc-danger)}
 body.discord-shell #voice-bar #stop-voice{background:#bc263b;color:white;border-radius:10px}
 body.discord-shell #voice-bar .visual-controls{grid-template-columns:1.6fr 1.6fr 1fr 1fr}
-body.discord-shell #voice-bar .visual-controls .dock-split .quick-device-menu{width:20px;min-width:20px!important;font-size:11px}
+body.discord-shell #voice-bar .visual-controls .dock-split .quick-device-menu{width:28px;min-width:28px!important;font-size:12px}
+body.discord-shell #voice-bar #voice-diagnostics-button{width:32px;height:32px;min-width:32px;min-height:32px;border-radius:8px}
+body.discord-shell #voice-bar :is(.quick-device-menu,#voice-diagnostics-button):focus-visible{outline:2px solid var(--oc-accent);outline-offset:-2px}
+body.discord-shell #voice-bar .visual-controls{grid-template-columns:minmax(57px,1.7fr) minmax(57px,1.7fr) minmax(28px,1fr) minmax(28px,1fr)}
+body.discord-shell dialog:is(#voice-diagnostics-dialog,#join-voice):modal[open]{display:flex;flex-direction:column;overflow:hidden}
+body.discord-shell dialog:is(#voice-diagnostics-dialog,#join-voice):modal>.call-scroll{
+  min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-block:6px;
+  margin:4px -6px 0;padding:4px 6px;
+}
+body.discord-shell dialog:is(#voice-diagnostics-dialog,#join-voice):modal>.dialog-actions{position:static;flex:none;margin-top:8px}
+body.discord-shell #call-title{overflow-wrap:anywhere;outline:none}
+@media(max-height:620px){
+  #join-voice:modal #join-avatar{margin:2px auto 4px;width:42px;height:42px;font-size:17px}
+  #join-voice:modal #join-status{margin-bottom:5px}
+  #voice-diagnostics-dialog:modal .quality-overview{margin-top:5px;padding:8px 12px}
+  #voice-diagnostics-dialog:modal .quality-section{margin-top:9px}
+  #voice-diagnostics-dialog:modal #quality-details{margin-top:7px}
+  #voice-diagnostics-dialog:modal #quality-details summary{padding-top:8px}
+}
 body.discord-shell #voice-bar .visual-controls :is(#mute-button,#deafen-button){min-width:28px}
 body.discord-shell #screen-stop-now{background:#ba2539;color:white;font-size:13px;border:0;border-radius:8px;min-height:34px}
 body.discord-shell #voice-channel-view{padding:clamp(16px,3vw,36px);background:var(--oc-bg);text-align:center;overflow:auto}
@@ -38,6 +56,8 @@ body.discord-shell #join-voice h2,body.discord-shell #call-dialog h2{font-size:2
 body.discord-shell #conversation-panel>#voice-bar{margin:6px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,1fr);align-items:center;gap:6px 12px;max-height:33vh;overflow-y:auto}
 #conversation-panel>#voice-bar .visual-controls{grid-row:1;grid-column:2}
 #conversation-panel>#voice-bar #voice-hint{grid-row:2;grid-column:1}
+#conversation-panel>#voice-bar.private-call #voice-roster{grid-column:1/-1;grid-row:auto}
+#conversation-panel>#voice-bar.private-call #voice-hint{grid-row:auto;grid-column:1/-1}
 @media(max-width:550px){
   body.discord-shell #conversation-panel>#voice-bar{grid-template-columns:1fr;gap:4px;padding:7px 10px}
   #conversation-panel>#voice-bar .visual-controls{grid-row:auto;grid-column:auto}

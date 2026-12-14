@@ -24,9 +24,20 @@ function communityFixture(theme){
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>document.body.dataset.qaReady==='true');
   const check=async id=>{const b=await page.locator('#'+id).boundingBox();assert.ok(b&&b.x>=0&&b.y>=0&&b.x+b.width<=width+1&&b.y+b.height<=height+1,JSON.stringify({id,width,b}));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);};
   await page.locator('#message').fill('Main draft stays here');await page.locator('#room-actions-toggle').click();await page.locator('#room-access-button').click();await page.locator('#role-members select').last().waitFor();await check('room-management');await page.screenshot({path:path.join(output,`${theme}-${width}-roles.png`)});
+  await page.locator('#access-invites').click();
+  assert.equal(await page.locator('#access-invites').getAttribute('aria-pressed'),'true');
   await page.locator('#invite-uses').fill('5');await page.locator('#create-controlled-invite').click();await page.locator('#controlled-invitation-output').filter({visible:true}).waitFor();assert.equal(await page.locator('#controlled-invitation-output').inputValue(),'ochat-invite:synthetic-preview-only');await page.screenshot({path:path.join(output,`${theme}-${width}-invitations.png`)});await page.keyboard.press('Escape');
   await page.evaluate(()=>window.OchatWorkspace.openDashboard());await page.locator('#blocked-contacts button').waitFor();await check('privacy-dashboard');await page.screenshot({path:path.join(output,`${theme}-${width}-privacy.png`)});await page.keyboard.press('Escape');
-  await page.locator('#timeline .message').first().hover();await page.locator('#timeline .message-toolbar button').filter({hasText:'Thread'}).first().click();await page.locator('#thread-messages article').first().waitFor();await check('thread-dialog');await page.locator('#thread-message').fill('A reply in the thread');const sendBounds=await page.locator('#thread-composer button').boundingBox();assert.ok(sendBounds.y>=0&&sendBounds.y+sendBounds.height<=height-10,'Thread Send stays visible');await page.screenshot({path:path.join(output,`${theme}-${width}-thread.png`)});await page.keyboard.press('Escape');assert.equal(await page.locator('#message').inputValue(),'Main draft stays here');
+  await page.locator('#timeline article.message').first().click({button:'right'});
+  await page.locator('#message-tools-actions').getByRole('menuitem',{name:'Open thread',exact:true}).click();
+  await page.locator('#thread-messages article').first().waitFor();
+  await check('thread-dialog');
+  await page.locator('#thread-message').fill('A reply in the thread');
+  const sendBounds=await page.locator('#thread-composer button[type=submit]').boundingBox();
+  assert.ok(sendBounds.y>=0&&sendBounds.y+sendBounds.height<=height-10,'Thread Send stays visible');
+  await page.screenshot({path:path.join(output,`${theme}-${width}-thread.png`)});
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#message').inputValue(),'Main draft stays here');
   assert.deepEqual(errors,[]);report.push({theme,width,height,roles:true,invitations:true,privacy:true,thread:true,draftPreserved:true,horizontalOverflow:false});await page.close();
  }}finally{await browser.close();await new Promise(r=>server.close(r));}
  fs.writeFileSync(path.join(output,'community.json'),JSON.stringify({engine:'Microsoft Edge headless',nativeIPC:'fixture only',checks:report},null,2));console.log(report.length+' community layouts passed');

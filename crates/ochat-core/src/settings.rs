@@ -55,6 +55,15 @@ impl Default for WorkspaceOptions {
     }
 }
 impl WorkspaceOptions {
+    // Older builds let users enable a schedule with no selected days. It
+    // never muted anything, so preserve that behavior when loading the vault.
+    pub(crate) fn normalize_legacy_quiet_hours(&mut self) -> bool {
+        if self.quiet_enabled && self.quiet_days.is_empty() {
+            self.quiet_enabled = false;
+            return true;
+        }
+        false
+    }
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (180..=420).contains(&self.sidebar_width) && (220..=480).contains(&self.details_width),
@@ -69,7 +78,7 @@ impl WorkspaceOptions {
             (self.friends_view.as_str(), &["cards", "list"][..]),
             (
                 self.density.as_str(),
-                &["compact", "standard", "comfortable"][..],
+                &["compact", "standard", "comfortable", "custom"][..],
             ),
             (
                 self.formatting_toolbar.as_str(),
@@ -85,6 +94,10 @@ impl WorkspaceOptions {
         ] {
             ensure!(allowed.contains(&value), "Invalid workspace preference");
         }
+        ensure!(
+            !self.quiet_enabled || !self.quiet_days.is_empty(),
+            "Select at least one day for quiet hours."
+        );
         ensure!(
             self.quiet_start < 1440
                 && self.quiet_end < 1440
@@ -266,6 +279,7 @@ pub struct Settings {
     pub room_notifications: HashMap<Uuid, RoomNotifications>,
     pub desktop_notifications: bool,
     pub notification_previews: bool,
+    pub hide_notification_identity: bool,
     pub notification_scope: String,
     pub theme: String,
     pub audio: AudioSettings,
@@ -298,6 +312,7 @@ impl Default for Settings {
             read_receipts: false,
             desktop_notifications: true,
             notification_previews: false,
+            hide_notification_identity: false,
             notification_scope: "mentions_and_direct".into(),
             theme: "system".into(),
             audio: AudioSettings::default(),
@@ -643,6 +658,23 @@ mod organization_tests {
 #[cfg(test)]
 mod workspace_tests {
     use super::*;
+    #[test]
+    fn active_quiet_hours_require_a_day_but_legacy_data_still_opens() {
+        let mut workspace = WorkspaceOptions {
+            quiet_enabled: true,
+            quiet_days: vec![],
+            density: "custom".into(),
+            ..WorkspaceOptions::default()
+        };
+        assert!(workspace.validate().is_err());
+        assert!(workspace.normalize_legacy_quiet_hours());
+        assert!(!workspace.quiet_enabled);
+        assert!(workspace.validate().is_ok());
+        assert!(!workspace.normalize_legacy_quiet_hours());
+        workspace.quiet_days.push(4);
+        workspace.quiet_enabled = true;
+        assert!(workspace.validate().is_ok());
+    }
     #[test]
     fn quiet_hours_cross_midnight_and_preserve_selected_start_day() {
         let mut w = WorkspaceOptions::default();

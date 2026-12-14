@@ -124,6 +124,78 @@ pub fn should_notify(
         && !reading
         && (settings.notification_scope == "all" || direct || mentioned)
 }
+/// Apply privacy after resolving channel overrides. A generic notification never
+/// embeds a sender or a portion of the message, even if a room enables previews.
+pub fn desktop_message(
+    settings: &crate::settings::Settings,
+    room: Uuid,
+    name: &str,
+    room_name: &str,
+    text: &str,
+    mentioned: bool,
+    french: bool,
+) -> (String, String) {
+    let title = match (settings.hide_notification_identity, mentioned, french) {
+        (true, _, _) => "Ochat".into(),
+        (_, true, true) => format!("{name} vous a mentionné · {room_name}"),
+        (_, true, false) => format!("{name} mentioned you · {room_name}"),
+        _ => format!("{name} · {room_name}"),
+    };
+    let preview = !settings.hide_notification_identity && room_previews(settings, room);
+    let body = if !preview && french {
+        if mentioned {
+            "Nouvelle mention"
+        } else {
+            "Nouveau message"
+        }
+        .to_owned()
+    } else {
+        notification_body(text, preview, mentioned)
+    };
+    (title, body)
+}
+
+#[test]
+fn desktop_text_preserves_names_but_can_hide_all_identity() {
+    let mut settings = crate::settings::Settings::default();
+    let room = Uuid::new_v4();
+    let render = |s: &crate::settings::Settings, mentioned, french| {
+        desktop_message(
+            s,
+            room,
+            "Settings",
+            "Members",
+            "Search ⚡",
+            mentioned,
+            french,
+        )
+    };
+    assert_eq!(render(&settings, false, false).1, "New message");
+    assert_eq!(
+        render(&settings, true, true).0,
+        "Settings vous a mentionné · Members"
+    );
+    settings.notification_previews = true;
+    assert_eq!(render(&settings, false, true).1, "Search ⚡");
+    settings.hide_notification_identity = true;
+    settings
+        .room_notifications
+        .entry(room)
+        .or_default()
+        .previews = Some(true);
+    for (mentioned, french, expected) in [
+        (true, true, "Nouvelle mention"),
+        (false, true, "Nouveau message"),
+        (true, false, "New mention"),
+        (false, false, "New message"),
+    ] {
+        assert_eq!(
+            render(&settings, mentioned, french),
+            ("Ochat".into(), expected.into())
+        );
+    }
+}
+
 pub fn notification_body(text: &str, preview: bool, mentioned: bool) -> String {
     if preview {
         if text

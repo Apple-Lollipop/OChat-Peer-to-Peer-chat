@@ -128,7 +128,7 @@ test('manual sensitivity supports quiet thresholds without changing other audio 
 
 test('a received image can be saved and resent from Favorites without touching the draft',async t=>{
  const a=await setup(t);a.session(connected);a.input('My draft');const hash='e'.repeat(64),library={recent:[],favorites:[],saved_images:[]},original=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>{if(c==='media_library')return structuredClone(library);if(c==='message_image'||c==='saved_image')return 'data:image/png;base64,AAAA';if(c==='favorite_chat_image'){a.calls.push([c,args]);library.saved_images=args.active?[{hash,name:'Image from Peer',bytes:32}]:[];return structuredClone(library);}return original(c,args);};
- await a.app.handleEvent({type:'message',room:'room',id:'save-received',peer:'peer',name:'Peer',text:'ochat-image:'+hash,emojis:[],timestamp:1});await flush();await a.get('timeline').querySelector('.inline-image')._load();await flush();const star=a.get('timeline').querySelector('[data-favorite-image]');assert.ok(star);star.click();await flush();assert.equal(star.getAttribute('aria-pressed'),'true');assert.equal(a.get('message').value,'My draft');a.get('gif-button').click();await flush();a.window.document.querySelector('[data-meme-mode="favorites"]').click();await flush();const item=a.get('risibank-grid').querySelector('.risibank-item');assert.ok(item);item.click();await flush();assert.ok(a.calls.some(([c,args])=>c==='send_saved_image'&&args.hash===hash));assert.equal(a.get('message').value,'My draft');
+ await a.app.handleEvent({type:'message',room:'room',id:'save-received',peer:'peer',name:'Peer',text:'ochat-image:'+hash,emojis:[],timestamp:1});await flush();await a.get('timeline').querySelector('.inline-image')._load();await flush();const star=a.get('timeline').querySelector('[data-favorite-image]');assert.ok(star);star.click();await flush();assert.equal(star.getAttribute('aria-pressed'),'true');assert.equal(a.get('message').value,'My draft');a.get('gif-button').click();await flush();a.window.document.querySelector('[data-meme-mode="favorites"]').click();await flush();const item=a.get('risibank-grid').querySelector('.risibank-item');assert.ok(item);item.click();await flush();assert.equal(a.calls.some(([command])=>command==='send_saved_image'),false);await confirmMeme(a);assert.ok(a.calls.some(([c,args])=>c==='send_saved_image'&&args.hash===hash));assert.equal(a.get('message').value,'My draft');
 });
 
 test('password reveal remains available after focus changes and Lock clears revealed fields',async t=>{
@@ -318,7 +318,7 @@ test('offline participants remain visible and background rooms keep their own me
   await a.app.handleEvent({type:'room_state',snapshot:other});
   await a.app.handleEvent({type:'message',room:'other',id:'background',peer:'peer',name:'Peer',text:'BACKGROUND ONLY',emojis:[]});
   assert.equal(a.get('timeline').textContent.includes('BACKGROUND ONLY'),false);
-  assert.match(a.get('room-list').textContent,/Other room.*2 online/);assert.equal(a.get('group-room-list').querySelector('.unread-badge').getAttribute('aria-label'),'1 unread messages');
+  assert.match(a.get('room-list').textContent,/Other room.*2 online/);assert.equal(a.get('group-room-list').querySelector('.unread-badge').getAttribute('aria-label'),'1 unread message');
   a.get('new-room').click();assert.equal(a.get('create-dialog').open,true);
   assert.equal(a.calls.some(([c])=>c==='leave_room'),false);
 });
@@ -601,7 +601,7 @@ test('declined transfers stay closed even after a delayed pause notification',as
   await a.window.OchatProductivity.openTransfers();
   assert.equal(a.get('transfer-center').querySelectorAll('.transfer-center-item').length,2);
   for(const record of a.get('transfer-center').querySelectorAll('.transfer-center-item')){
-    assert.match(record.textContent,/declined/);assert.doesNotMatch(record.textContent,/Resume/);
+    assert.match(record.textContent,/Declined/);assert.doesNotMatch(record.textContent,/Resume/);
   }
 });
 test('attachment startup, navigation and reconnect keep one card per offer without reopening resolved files',async t=>{
@@ -1037,7 +1037,7 @@ test('unopened tabs pulse once for live remote messages and stop on focused open
   const event={type:'message',room:'other',id:'new',peer:'peer',name:'Peer',text:'Hello',emojis:[],timestamp:Date.now()};
   await a.app.handleEvent(event);await a.app.handleEvent(event);
   const other=a.get('conversation-tabs').querySelector('[data-key="other"]');
-  assert.ok(other.classList.contains('needs-attention'));assert.equal(other._tab._badge.textContent,'1');assert.equal(other._tab._badge.getAttribute('aria-label'),'1 unread messages');
+  assert.ok(other.classList.contains('needs-attention'));assert.equal(other._tab._badge.textContent,'1');assert.equal(other._tab._badge.getAttribute('aria-label'),'1 unread message');
   const previous=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=(command,args)=>command==='select_room'?Promise.resolve({...connected,room:{id:'other',name:'Another',capacity:0}}):previous(command,args);
   other._tab.click();await flush();a.app.acknowledgeConversation();
   assert.equal(other.classList.contains('needs-attention'),false);
@@ -1681,10 +1681,16 @@ test('channel management belongs to the owner and is cleared on Lock',async t=>{
  await a.app.lockAccount();assert.equal(a.get('channel-editor-dialog').open,false);assert.equal(a.get('channel-name').value,'');assert.equal(a.get('room-channels').children.length,0);
  a.session({...structuredClone(channelRoom),room:{...channelRoom.room,owner:'other'}});assert.ok([...a.get('room-channels').querySelectorAll('.channel-manage,.channel-add')].every(button=>button.hidden));
 });
-test('Risibank sends the raw image immediately and preserves a draft',async t=>{
+async function confirmMeme(a){
+ const preview=a.get('risibank-dialog').querySelector('.meme-preview');
+ assert.ok(preview);assert.ok(preview.querySelector('img').src.startsWith('data:image/'));
+ if(a.get('meme-send').disabled)preview.querySelector('img').dispatchEvent(new a.window.Event('load'));
+ assert.equal(a.get('meme-send').disabled,false);a.get('meme-send').click();await flush();
+}
+test('Risibank waits for a preview confirmation and preserves a draft',async t=>{
  const a=await setup(t);a.session(connected);a.input('My unfinished draft');const previous=a.window.__TAURI__.core.invoke;
  a.window.__TAURI__.core.invoke=async(command,args)=>{if(command==='risibank_browse')return {medias:[{id:123,slug:'test-meme',cache_url:'https://risibank.fr/cache/medias/123/full.png'}],has_more:false};if(command==='risibank_image')return 'data:image/png;base64,AAAA';return previous(command,args);};
- a.get('gif-button').click();await flush();a.get('risibank-grid').querySelector('.risibank-item').click();await flush();assert.ok(a.calls.some(([command,args])=>command==='send_risibank_image' && args.room==='room'));assert.equal(a.get('message').value,'My unfinished draft');assert.equal(a.calls.some(([command])=>command==='send_text'),false);assert.equal(a.get('risibank-dialog').open,false);
+ a.get('gif-button').click();await flush();a.get('risibank-grid').querySelector('.risibank-item').click();await flush();assert.equal(a.calls.some(([command])=>command==='send_risibank_image'),false);await confirmMeme(a);assert.ok(a.calls.some(([command,args])=>command==='send_risibank_image' && args.room==='room'));assert.equal(a.get('message').value,'My unfinished draft');assert.equal(a.calls.some(([command])=>command==='send_text'),false);assert.equal(a.get('risibank-dialog').open,false);
 });
 test('Risibank search and late results cannot reveal content after Lock',async t=>{
  const a=await setup(t);a.session(connected);const invoke=a.window.__TAURI__.core.invoke;let finish;
@@ -1840,11 +1846,12 @@ test('group details summarize the room and show role, activity and connection on
 });
 test('voice card shows state, room and icon controls, and marks the joined channel',async t=>{
  const a=await setup(t);a.session({...channelRoom,voice:true,voice_channel:'voice-general',voice_started_at:Date.now()-5000});await flush();
- assert.equal(a.get('voice-bar').hidden,false);assert.equal(a.get('voice-state').textContent,'Voice connected');assert.equal(a.get('voice-label').textContent,'Studio → General');
+ assert.equal(a.get('voice-bar').hidden,false);assert.equal(a.get('voice-state').textContent,'Voice connected');assert.equal(a.get('voice-label').textContent,'General · Studio');
+ assert.equal(a.get('voice-label').title,'General · Studio');
  assert.equal(a.get('stop-voice').textContent,'Leave');assert.equal(a.get('voice-bar').querySelector('.dock-heading').contains(a.get('voice-diagnostics-button')),true);
  const joined=a.window.document.querySelectorAll('.channel-select.voice-connected');assert.equal(joined.length,1);assert.equal(joined[0].querySelector('.channel-name').textContent,'General');
  a.session({...connected,voice:true,call:{id:'call',peer:'peer',status:'outgoing'}});await flush();assert.equal(a.get('voice-state').textContent,'Connecting…');
- await a.app.lockAccount();assert.equal(a.get('voice-state').textContent,'Voice connected');assert.equal(a.get('voice-label').textContent,'');
+ await a.app.lockAccount();assert.equal(a.get('voice-state').textContent,'Voice connected');assert.equal(a.get('voice-label').textContent,'');assert.equal(a.get('voice-label').title,'');
 });
 test('account button shows availability and opens the status menu',async t=>{
  const a=await setup(t);a.session(connected);await flush();
@@ -2196,7 +2203,7 @@ test('compact GIF picker labels media formats, closes outside and preserves imag
  const a=await setup(t);a.session(connected);await a.app.handleEvent({type:'message',room:'room',id:'reply-target',peer:'peer',name:'Peer',text:'ochat-image:'+'a'.repeat(64),emojis:[],timestamp:1});a.get('timeline').querySelector('.reply-action').click();
  const previous=a.window.__TAURI__.core.invoke;a.window.__TAURI__.core.invoke=async(c,args)=>c==='risibank_browse'?{medias:[{id:1,slug:'animated',cache_url:'https://risibank.fr/cache/medias/1/full.gif'},{id:2,slug:'photo',cache_url:'https://risibank.fr/cache/medias/2/full.png'}],has_more:false}:c==='risibank_image'?'data:image/png;base64,AAAA':previous(c,args);
  a.get('gif-button').click();await flush();assert.equal(a.get('risibank-dialog').open,true);assert.equal(a.get('gif-button').getAttribute('aria-expanded'),'true');assert.deepEqual([...a.get('risibank-grid').querySelectorAll('.meme-kind')].map(n=>n.textContent),['GIF','Photo']);
- a.get('risibank-grid').querySelector('.risibank-item').click();await flush();assert.equal(JSON.stringify(a.calls.find(([c])=>c==='send_risibank_image')[1].replyTo),JSON.stringify({id:'reply-target',peer:'peer'}));assert.equal(a.get('reply-draft').hidden,true);
+ a.get('risibank-grid').querySelector('.risibank-item').click();await flush();await confirmMeme(a);assert.equal(JSON.stringify(a.calls.find(([c])=>c==='send_risibank_image')[1].replyTo),JSON.stringify({id:'reply-target',peer:'peer'}));assert.equal(a.get('reply-draft').hidden,true);
  a.get('gif-button').click();await flush();a.get('message').dispatchEvent(new a.window.PointerEvent('pointerdown',{bubbles:true}));assert.equal(a.get('risibank-dialog').open,false);
 });
 
@@ -2220,7 +2227,7 @@ test('link previews require explicit consent for legacy profiles and manual load
  await a.app.handleEvent({type:'message',room:'room',id:'private-tracking-link',peer:'peer',name:'Peer',text:'https://example.com/tracker',emojis:[],timestamp:1});await flush();
  const card=a.get('timeline').querySelector('.link-preview');await card._load();await flush();
  assert.equal(a.calls.some(([c])=>c==='link_preview'),false);
- assert.match(card.textContent,/may see your IP/);
+ assert.match(card.textContent,/may reveal your IP address to this site/);
  a.get('settings-button').click();await flush();assert.equal(a.get('link-previews').checked,false);a.get('settings-cancel').click();
  card.querySelector('button').click();await flush();
  const request=a.calls.find(([c])=>c==='link_preview');assert.equal(request[1].userActivated,true);

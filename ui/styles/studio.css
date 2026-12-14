@@ -138,17 +138,6 @@ body  {
   background:var(--bg);
   min-width:0;
 }
-.topbar  {
-  min-height:108px;
-  padding:6px 24px 20px;
-  border-bottom:1px solid var(--studio-hairline);
-  gap:18px;
-}
-.conversation-identity  {
-  gap:15px;
-  padding:5px;
-  margin-left:-5px;
-}
 .conversation-identity>.avatar  {
   width:60px;
   height:60px;
@@ -175,9 +164,6 @@ body  {
 .conversation-heading .subtitle  {
   font-size:11px;
   color:var(--muted);
-}
-.header-actions  {
-  gap:4px;
 }
 .header-actions .secondary  {
   font-size:11px;
@@ -389,14 +375,6 @@ body  {
   color:var(--muted);
   font-size:10px;
   margin:17px 0 23px;
-}
-.composer  {
-  margin:0 20px;
-  padding:12px;
-  border-radius:11px;
-  background:var(--field);
-  border:1px solid var(--line);
-  box-shadow:var(--studio-shadow);
 }
 .composer textarea  {
   font-size:14px;
@@ -643,15 +621,6 @@ dialog h2  {
   }
 }
 @container(max-width:660px)  {
-  .topbar  {
-    min-height:0;
-    padding:8px 15px 13px;
-    gap:8px;
-  }
-  .conversation-identity  {
-    flex-basis:100%;
-    gap:12px;
-  }
   .conversation-identity>.avatar  {
     width:46px;
     height:46px;
@@ -679,10 +648,6 @@ dialog h2  {
   }
   .chat-toolbar  {
     padding:0 15px;
-  }
-  .composer  {
-    margin:0 13px;
-    padding:9px;
   }
   .voice-bar  {
     margin-left:13px;
@@ -809,11 +774,6 @@ dialog h2  {
     height:22px;
     line-height:22px;
   }
-  .topbar  {
-    padding-top:3px;
-    padding-bottom:9px;
-    min-height:76px;
-  }
   .voice-bar  {
     margin-bottom:7px;
     padding-top:7px;
@@ -827,11 +787,6 @@ dialog h2  {
     height:16px;
   }
   @container(max-width:660px)  {
-    .topbar  {
-      min-height:0;
-      padding-top:1px;
-      padding-bottom:7px;
-    }
     .conversation-identity>.avatar  {
       width:38px;
       height:38px;
@@ -1213,15 +1168,6 @@ a  {
 .conversation  {
   border-radius:var(--radius-lg) var(--radius-lg) 0 0;
 }
-.topbar  {
-  min-height:88px;
-  padding:var(--space-2) var(--space-5) 15px;
-  gap:var(--space-3);
-  background:var(--bg);
-}
-.conversation-identity  {
-  gap:var(--space-3);
-}
 .conversation-identity>.avatar  {
   width:46px;
   height:46px;
@@ -1379,13 +1325,6 @@ a  {
 }
 .link-preview  {
   border-left:2px solid var(--accent);
-}
-.composer  {
-  margin:0 var(--space-4);
-  border-radius:var(--radius-lg);
-  padding:var(--space-2);
-  background:var(--field);
-  box-shadow:var(--shadow-floating);
 }
 .composer textarea  {
   background:var(--field);
@@ -1681,10 +1620,6 @@ dialog textarea  {
   }
 }
 @container(max-width:660px)  {
-  .topbar  {
-    padding:var(--space-2) 14px 10px;
-    gap:6px;
-  }
   .conversation-identity>.avatar  {
     width:42px;
     height:42px;
@@ -1846,9 +1781,6 @@ dialog textarea  {
   .conversation-heading .subtitle  {
     font-size:11px;
   }
-  .header-actions  {
-    gap:3px;
-  }
   .voice-bar .dock-heading strong  {
     max-width:92px;
   }
@@ -1857,9 +1789,6 @@ dialog textarea  {
   }
   .voice-bar .dock-tools  {
     gap:3px;
-  }
-  .composer  {
-    padding:5px;
   }
   .composer textarea  {
     padding:7px var(--space-1);
@@ -1920,10 +1849,6 @@ dialog textarea  {
   .workspace  {
     padding-top:5px;
   }
-  .topbar  {
-    padding-top:3px;
-    padding-bottom:7px;
-  }
   .conversation-identity>.avatar  {
     width:36px;
     height:36px;
@@ -1975,10 +1900,6 @@ dialog textarea  {
     opacity:0;
   }
 }
-.topbar  {
-  height:auto;
-  border-radius:var(--radius-lg);
-}
 .composer textarea:focus  {
   box-shadow:none;
   outline:none;
@@ -2000,17 +1921,6 @@ dialog textarea  {
   }
 }
 @media(pointer:coarse) and (max-width:650px)  {
-  .topbar  {
-    flex-wrap:nowrap;
-    padding:6px;
-    gap:6px;
-  }
-  .conversation-identity  {
-    flex:1;
-    flex-basis:auto;
-    min-width:0;
-    gap:var(--space-2);
-  }
   .conversation-identity>.avatar  {
     width:34px;
     height:34px;
@@ -2033,9 +1943,6 @@ dialog textarea  {
     overflow:hidden;
     text-overflow:ellipsis;
     white-space:nowrap;
-  }
-  .header-actions  {
-    gap:1px;
   }
   .header-actions .secondary  {
     font-size:0;

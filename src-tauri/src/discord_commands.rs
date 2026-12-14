@@ -1,6 +1,6 @@
 use super::*;
 use ochat_core::discord_webhook;
-fn require_main(webview: &tauri::Webview) -> Reply<()> {
+pub(super) fn require_main(webview: &tauri::Webview) -> Reply<()> {
     if webview.label() != "main"
         || !webview
             .url()

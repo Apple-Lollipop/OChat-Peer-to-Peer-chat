@@ -222,10 +222,15 @@ pub async fn save_chat_media(
     name: String,
 ) -> Reply<bool> {
     let account = vault(&state).await?;
+    let french = locale::french(&node(&state).await?.settings());
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Save a copy — choose a new file name")
+            .set_title(locale::text(
+                french,
+                "Save a copy — choose a new file name",
+                "Enregistrer une copie — choisissez un nouveau nom de fichier",
+            ))
             .set_file_name(&name)
             .blocking_save_file()
     })

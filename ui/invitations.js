@@ -282,6 +282,20 @@
     plain(text.slice(pos));
   }
 
+  // Match a locally issued ticket to its row. Never use these bytes to
+  // validate a received invitation or decide whether to admit a member.
+  function issuedTicketId(code) {
+    try {
+      const current=code.startsWith('ochat:');
+      if ((!current&&!code.startsWith('ochat-invite:'))||code.length>32000) return null;
+      const encoded=code.slice(code.indexOf(':')+1).replace(/-/g,'+').replace(/_/g,'/');
+      const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+      if (current&&(bytes[0]!==1||bytes[1]!==116)) return null;
+      const offset=current?3+(bytes[2]?16+bytes[2]:0):0;
+      const ticket=JSON.parse(new TextDecoder().decode(bytes.subarray(offset)));
+      return typeof ticket.id==='string' ? ticket.id : null;
+    } catch { return null; }
+  }
   function copyButton(anchor, getCode, contact = false) {
     if (!anchor) return;
     const control = button('Copy for older versions','text-button invitation-compatible',() => action(control,async () => {
@@ -295,7 +309,9 @@
     if (!contact) control.title = 'Copy a compatible code without the text channel destination';
     anchor.after(control);
     const sync = () => { control.disabled = anchor.disabled || !!control.dataset.busy; };
-    new MutationObserver(sync).observe(anchor,{attributes:true,attributeFilter:['disabled']});
+    const observer=new MutationObserver(sync);
+    observer.observe(anchor,{attributes:true,attributeFilter:['disabled']});
+    observer.observe(control,{attributes:true,attributeFilter:['data-busy']});
     sync();
   }
   const encoder = new TextEncoder();
@@ -325,5 +341,5 @@
   copyButton($('copy-controlled-invite'),() => $('controlled-invitation-output').value);
   copyButton($('copy-contact-id'),() => invoke('contact_id'),true);
   window.addEventListener('ochat-language',refresh);
-  window.OchatInvitations = {kind,summary,append,refresh,reset};
+  window.OchatInvitations = {kind,summary,append,refresh,reset,issuedTicketId};
 })();

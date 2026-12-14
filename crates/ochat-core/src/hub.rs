@@ -521,6 +521,18 @@ impl ChatHub {
             .unwrap_or_else(|| self.root.clone())
             .history_in_channel(room, channel)
     }
+    pub fn history_on_date(
+        &self,
+        room: Uuid,
+        channel: Option<Uuid>,
+        start: u64,
+        end: u64,
+    ) -> Result<Option<crate::conversations::MessageRef>> {
+        self.client(room)
+            .unwrap_or_else(|| self.root.clone())
+            .history_on_date(room, channel, start, end)
+    }
+
     pub fn history_page(
         &self,
         room: Uuid,
@@ -622,6 +634,23 @@ impl ChatHub {
     }
     pub async fn leave(&self) {
         let _guard = self.transition.lock().await;
+        self.leave_current().await;
+    }
+
+    /// Reject a confirmation that refers to a different selected room. Selection
+    /// and the explicit departure are serialized by the same transition lock.
+    pub async fn leave_if_selected(&self, expected: Uuid) -> Result<()> {
+        let _guard = self.transition.lock().await;
+        anyhow::ensure!(
+            self.snapshot().room.is_some_and(|room| room.id == expected),
+            "The selected conversation has changed"
+        );
+        self.current().set_typing(false).await?;
+        self.leave_current().await;
+        Ok(())
+    }
+
+    async fn leave_current(&self) {
         let room = self.current().snapshot().room.map(|r| r.id);
         self.current().leave_explicitly().await;
         if let Some(room) = room {
@@ -782,6 +811,32 @@ impl ChatHub {
         self.root.update_settings(settings.clone()).await?;
         for node in self.clients() {
             node.update_settings(settings.clone()).await?;
+        }
+        Ok(())
+    }
+    pub async fn update_settings_with_webhook(
+        &self,
+        settings: Settings,
+        vault: &Vault,
+        webhook: crate::discord_webhook::Pending,
+    ) -> Result<()> {
+        settings.validate()?;
+        let _guard = self.transition.lock().await;
+        let mut applied = Vec::new();
+        for node in std::iter::once(self.root.clone()).chain(self.clients()) {
+            applied.push((node.clone(), node.settings()));
+            if let Err(error) = node.apply_settings(settings.clone(), false).await {
+                for (node, old) in applied {
+                    let _ = node.apply_settings(old, false).await;
+                }
+                return Err(error);
+            }
+        }
+        if let Err(error) = webhook.commit(vault, &settings) {
+            for (node, old) in applied {
+                let _ = node.apply_settings(old, false).await;
+            }
+            return Err(error);
         }
         Ok(())
     }

@@ -98,6 +98,16 @@ async function inspect(browser,theme,language){
   assert.equal(await summary.locator('strong').textContent(),'2');
   await summary.press('Escape');
   assert.equal(await presence.evaluate(d=>d.open),false);
+  await page.evaluate(()=>handleEvent({type:'room_state',snapshot:{...roomSnapshots.get('background'),peers:[]}}));
+  assert.equal(await presence.textContent(),language==='fr'?'Aucun autre membre en ligne':'No other members online');
+  await presence.dblclick();
+  assert.equal(await page.evaluate(()=>getSelection().toString()),'');
+  const box=await presence.boundingBox();
+  await page.mouse.move(box.x+4,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width-4,box.y+box.height/2,{steps:8});
+  await page.mouse.up();
+  assert.equal(await page.evaluate(()=>getSelection().toString()),'');
   await page.evaluate(()=>handleEvent({type:'room_disconnected',room:'background'}));
   assert.equal(await presence.textContent(),language==='fr'?'Présence indisponible':'Presence unavailable');
   assert.deepEqual(await page.evaluate(()=>[selectedRoom,unread.get('background'),state.voice,$('message').value]),[beforeRoom,3,false,'Group draft']);

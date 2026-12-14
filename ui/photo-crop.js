@@ -10,7 +10,11 @@
   const c=api.context(),choice={...options,generation:c.generation};if(!c.unlocked)return false;
   const selected=await api.invoke('choose_photo_source',{profile:options.kind==='profile'});if(!selected||!current(choice))return false;
   if(request){api.toast('Finish the current crop first.');return false;}
-  source=selected;origin=document.activeElement;image.src=source.preview;zoom.value='1';$('photo-crop-title').textContent=options.kind==='profile'?'Crop profile photo':'Crop room illustration';$('photo-crop-hint').textContent=source.animated?'Drag to frame your photo. This crop applies to every GIF frame.':'Drag to frame your photo, or use the arrow keys. Zoom to adjust the crop.';
+  const t=message=>window.OchatI18n?.t?.(message)||message;
+  source=selected;origin=document.activeElement;image.src=source.preview;zoom.value='1';
+  $('photo-crop-title').textContent=t(options.kind==='profile'?'Crop profile photo':'Crop room illustration');
+  $('photo-crop-hint').textContent=t(source.animated?'Drag to frame your photo. This crop applies to every GIF frame.':'Drag to frame your photo, or use the arrow keys. Zoom to adjust the crop.');
+  image.alt=t('Crop preview');
   dialog.showModal();layout(true);stage.focus();
   return new Promise(resolve=>{request={choice,resolve};});
  }

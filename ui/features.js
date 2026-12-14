@@ -59,14 +59,92 @@
   }
   function sync(){if(!api)return;window.OchatMedia?.sync();const voice=ctx().voice;$('deafen-button').textContent=voice?.deafened?'Undeafen':'Deafen';$('deafen-button').setAttribute('aria-pressed',String(!!voice?.deafened));if(voice?.deafened)$('voice-hint').textContent='Deafened · microphone and playback muted';}
   function mediaEvent(event){window.OchatMedia?.event(event);}
+  const dropText=(en,fr)=>document.documentElement.lang.startsWith('fr')?fr:en;
+  function drawDrop(){
+    const pending=pendingDrop;
+    if(!pending)return;
+    const {items,group,title,channelTitle,retry,ambiguous}=pending;
+    const label=$('drop-room-name'),list=$('drop-file-list');
+    const destination=(group?dropText('Send in ','Envoyer dans '):dropText('Send to ','Envoyer à '))+title+(channelTitle?' › #'+channelTitle:'');
+    label.translate=false;label.textContent=destination;
+    let summary=$('drop-summary');
+    if(!summary){
+      summary=document.createElement('p');summary.id='drop-summary';summary.translate=false;
+      label.after(summary);
+      const heading=$('drop-dialog').querySelector('h2');heading.id='drop-title';
+      $('drop-dialog').setAttribute('aria-labelledby',heading.id);
+      $('drop-dialog').setAttribute('aria-describedby','drop-room-name drop-summary');
+      list.tabIndex=0;
+    }
+    let count=items.length+' '+(items.length===1?dropText('file','fichier'):dropText('files','fichiers'));
+    if(items.every(item=>Number.isSafeInteger(item.size)&&item.size>=0)){
+      const bytes=items.reduce((sum,item)=>sum+item.size,0);
+      count+=' · '+bytes.toLocaleString(document.documentElement.lang)+' '+dropText('bytes','octets');
+    }
+    summary.textContent=count;list.replaceChildren();
+    for(const {name,code,ordinal} of items){
+      const row=document.createElement('li'),stem=document.createElement('bdi'),suffix=document.createElement('strong');
+      const dot=name.lastIndexOf('.'),split=dot>0&&dot<name.length-1?dot:name.length;
+      const chars=Array.from(name.slice(0,split));
+      stem.textContent=chars.length>46?chars.slice(0,26).join('')+'…'+chars.slice(-16).join(''):chars.join('');
+      suffix.textContent=name.slice(split);row.title=name;row.setAttribute('aria-label',name);
+      row.append(stem,suffix);
+      if(ordinal){
+        const duplicate=document.createElement('span');
+        duplicate.textContent=' ('+ordinal+')';
+        row.append(duplicate);row.setAttribute('aria-label',name+duplicate.textContent);
+      }
+      if(code){
+        const detail=document.createElement('small');
+        detail.textContent=code==='not_file'?dropText('Choose an accessible file.','Choisissez un fichier accessible.'):
+          code==='image_limit'?dropText('Choose an image up to 8 MiB.','Choisissez une image de 8 Mio maximum.'):
+          dropText('Could not send this file.','Impossible d’envoyer ce fichier.');
+        row.append(detail);row.setAttribute('aria-label',row.getAttribute('aria-label')+' · '+detail.textContent);
+      }
+      list.append(row);
+    }
+    const send=$('drop-send'),cancel=$('drop-cancel'),error=$('drop-error');
+    send.translate=cancel.translate=error.translate=false;
+    send.hidden=!!ambiguous;
+    send.textContent=retry?dropText('Retry','Réessayer'):dropText('Send files','Envoyer les fichiers');
+    cancel.textContent=retry||ambiguous?dropText('Close','Fermer'):dropText('Cancel','Annuler');
+    error.textContent=ambiguous?dropText('Could not confirm which files were sent. Check the conversation before trying again.','Envoi non confirmé. Vérifiez la conversation avant de réessayer.'):
+      retry?dropText('Only unsent files are listed.','Seuls les fichiers non envoyés sont affichés.'):'';
+  }
+  async function sendDrop(){
+    const pending=pendingDrop;
+    if(!pending||pending.ambiguous||!ctx().unlocked||ctx().generation!==pending.generation)return;
+    const {room,channel,replyTo,items}=pending;
+    const active=()=>pending===pendingDrop&&ctx().unlocked&&ctx().generation===pending.generation;
+    try{
+      const failed=await api.invoke('send_dropped_files',{room,channel,replyTo,paths:items.map(item=>item.path)});
+      if(!active())return;
+      if(!Array.isArray(failed)||!failed.every(f=>Number.isInteger(f?.index)&&f.index>=0&&f.index<items.length))throw Error('Missing receipt');
+      if(!failed.length){pendingDrop=null;$('drop-dialog').close();return;}
+      const codes=new Map(failed.map(f=>[f.index,f.code]));
+      pending.items=items.flatMap((item,i)=>codes.has(i)?[{...item,code:codes.get(i)}]:[]);
+      pending.retry=true;
+    }catch{
+      if(!active())return;
+      pending.ambiguous=true;
+    }
+    drawDrop();
+    $('drop-file-list').focus();
+  }
+  window.addEventListener('ochat-language',drawDrop);
   function drop(payload){
     $('drop-overlay').hidden=true;
     const c=ctx();if(!c.unlocked || !c.room || !Array.isArray(payload.paths) || payload.paths.length===0)return;
     if(payload.paths.length>16){api.toast('Drop up to 16 files at a time.');return;}
     if(pendingDrop){api.toast('Finish or cancel the current file offers first.');return;}
-    pendingDrop={paths:[...payload.paths],room:c.room,channel:c.channel || null,replyTo:c.replyTo || null,generation:c.generation};$('drop-send').hidden=false;$('drop-cancel').textContent='Cancel';
-    $('drop-room-name').textContent=`Send to ${c.roomTitle(c.room)}`;$('drop-file-list').replaceChildren();$('drop-error').textContent='';
-    for(const path of payload.paths){const li=document.createElement('li');li.textContent=path.split(/[\\/]/).pop();$('drop-file-list').append(li);}
+    const group=c.state?.room?.capacity!==2,channelTitle=group&&c.channelTitle?.(c.channel);
+    if(group&&c.channel&&!channelTitle){api.toast(dropText('Open a text channel before dropping files.','Ouvrez un salon texte avant de déposer des fichiers.'));return;}
+    const names=payload.paths.map(path=>path.split(/[\\/]/).pop().replace(/[\u202A-\u202E\u2066-\u2069]/g,''));
+    pendingDrop={items:payload.paths.map((path,i)=>({path,size:payload.sizes?.[i],name:names[i],
+      ordinal:names.indexOf(names[i])===names.lastIndexOf(names[i])?0:names.slice(0,i+1).filter(n=>n===names[i]).length})),
+      room:c.room,channel:c.channel||null,replyTo:c.replyTo||null,generation:c.generation,
+      group,title:c.roomTitle(c.room),channelTitle};
+    drawDrop();
     api.show('drop-dialog');
   }
   function openVolume(person){volumeTarget=person;const value=ctx().settings?.peer_volumes?.[person.id]??1;$('peer-volume-name').textContent=`${person.name} · volume`;$('peer-volume').value=Math.round(value*100);$('peer-volume-label').textContent=`${Math.round(value*100)}%`;$('peer-volume-error').textContent='';api.show('peer-volume-dialog');}
@@ -118,8 +196,12 @@
       $('peer-volume').oninput=()=>$('peer-volume-label').textContent=$('peer-volume').value+'%';
       $('peer-volume-reset').onclick=()=>{$('peer-volume').value=100;$('peer-volume-label').textContent='100%';};
       $('peer-volume-save').onclick=()=>api.action($('peer-volume-save'),async()=>{const c=ctx(),person=volumeTarget;if(!person)return;const volume=Number($('peer-volume').value)/100;try{await api.invoke('set_peer_volume',{peer:person.id,volume});if(!ctx().unlocked || c.generation!==ctx().generation)return;const settings=await api.invoke('get_settings');if(ctx().unlocked && c.generation===ctx().generation){api.refreshSettings(settings);$('peer-volume-dialog').close();}}catch(error){if(ctx().unlocked && c.generation===ctx().generation)$('peer-volume-error').textContent=String(error);}});
-      $('drop-send').onclick=()=>api.action($('drop-send'),async()=>{const pending=pendingDrop;if(!pending || ctx().generation!==pending.generation)return;try{const errors=await api.invoke('send_dropped_files',pending);if(!ctx().unlocked || ctx().generation!==pending.generation)return;pendingDrop=null;if(errors?.length){$('drop-error').textContent=errors.join('\n');$('drop-file-list').replaceChildren();$('drop-send').hidden=true;$('drop-cancel').textContent='Close';}else $('drop-dialog').close();}catch(error){if(ctx().unlocked)$('drop-error').textContent=String(error);}});
-      $('drop-dialog').addEventListener('close',()=>{pendingDrop=null;$('drop-file-list').replaceChildren();});
+      $('drop-send').onclick=()=>api.action($('drop-send'),sendDrop);
+      $('drop-dialog').addEventListener('close',()=>{
+        if($('drop-dialog').open)return;
+        pendingDrop=null;$('drop-file-list').replaceChildren();$('drop-room-name').textContent='';
+        $('drop-summary')?.remove();$('drop-error').textContent='';
+      });
       native?.onDragDropEvent(({payload})=>{if(payload.type==='drop')drop(payload);else $('drop-overlay').hidden=!(ctx().unlocked && ctx().room && ['enter','over'].includes(payload.type));}).catch(api.toast);
       // Prevent webview navigation if a backend lets HTML drop events through.
       document.addEventListener('dragover',event=>{if(event.dataTransfer?.types?.includes('Files'))event.preventDefault();});

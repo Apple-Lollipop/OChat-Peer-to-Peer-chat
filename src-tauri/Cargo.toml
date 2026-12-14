@@ -16,6 +16,7 @@ anyhow = "1"
 base64 = "0.22"
 zeroize = "1"
 spellbook = "0.4.2"
+sys-locale = "0.3"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"

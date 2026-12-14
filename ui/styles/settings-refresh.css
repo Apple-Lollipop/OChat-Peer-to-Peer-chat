@@ -210,6 +210,13 @@
   grid-area:4/2/5/3;padding:8px var(--p-gutter);margin:0!important;max-height:16dvh;overflow:auto;overflow-wrap:anywhere;
 }
 #settings-dialog #settings-error:empty{display:none}
+#settings-dialog #fix-settings-error{
+  color:var(--oc-danger);font-weight:600;white-space:normal;text-align:left;
+  padding:3px 0;min-height:28px;text-decoration:underline;text-underline-offset:3px
+}
+#settings-dialog .settings-tab.has-settings-error::after{
+  content:"!";margin-left:auto;color:var(--oc-danger);font-weight:700
+}
 #settings-dialog>.dialog-actions {
   grid-area:5/2/6/3;display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:nowrap;
   position:static;margin:0;padding:15px var(--p-gutter);border-top:1px solid var(--p-line);background:var(--oc-bg);
@@ -379,6 +386,11 @@
 #settings-dialog .pref-times{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #settings-dialog .pref-times label{gap:6px;min-width:0;flex-wrap:wrap}
 #settings-dialog .pref-times input{width:auto;flex:1}
+#settings-dialog #quiet-error{color:var(--oc-danger);font-size:13px;margin:6px 0}
+@media(max-width:820px),(max-height:590px){
+  #settings-dialog .pref-times label{align-items:stretch;flex-direction:column}
+  #settings-dialog .pref-times input[type=time]{width:100%;min-width:0;flex:auto;box-sizing:border-box}
+}
 #settings-dialog .quiet-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:12px 0}
 #settings-dialog .quiet-days label.checkbox-row{
   position:relative;display:block;min-width:0;min-height:0;padding:0;border:none;
@@ -487,3 +499,20 @@
   #settings-dialog .pref-swatch{forced-color-adjust:none}
   #settings-dialog .quiet-days input:checked+span{outline:2px solid Highlight}
 }
+
+/* The window controls stay above the dashboard when the connection list scrolls. */
+#privacy-dashboard[open] {
+  --privacy-inset:clamp(14px,3vw,24px);
+  inset-block:var(--inspector-chrome,35px) 0;
+  max-height:calc(100dvh - var(--inspector-chrome,35px) - 24px);
+  padding:0 var(--privacy-inset) var(--privacy-inset);
+  background:var(--oc-panel);
+}
+#privacy-dashboard>.workspace-heading {
+  position:sticky;top:0;z-index:2;
+  padding-block:14px;
+  margin-bottom:12px;
+  background:var(--oc-panel);border-bottom:1px solid var(--oc-line);
+}
+#privacy-dashboard>.workspace-heading h2{margin:0}
+#privacy-dashboard .workspace-close{flex:none;min-width:32px;min-height:32px}

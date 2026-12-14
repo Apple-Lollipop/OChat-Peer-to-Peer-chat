@@ -91,40 +91,91 @@
   function valid(context){const current=api.context();return current.unlocked && current.generation===context.generation && current.room===context.room;}
   function updateTimers(){for(const [id,row]of rows){const started=snapshot?.voice_clocks?.[id];if(!row.clock)continue;row.clock.hidden=!started;if(started){const seconds=Math.max(0,Math.floor((Date.now()-started)/1000)),minutes=Math.floor(seconds/60);row.clock.textContent=String(minutes).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');}}}
   function canManageChannels(){return !!(snapshot?.permissions?.channels??(snapshot?.room?.owner===snapshot?.id));}
+  const channelText=(en,fr)=>document.documentElement.lang==='fr'?fr:en;
+  function channelActions(){
+    const locked=busy||!!editing?.pending;
+    const input=$('channel-name'),item=editing?.channel;
+    const siblings=(snapshot?.channels||[]).filter(c=>c.kind===editing?.kind),index=siblings.findIndex(c=>c.id===item?.id);
+    const dirty=item&&input.value!==item.name;
+    input.readOnly=locked;
+    $('channel-delete').disabled=locked;
+    $('channel-save').disabled=locked;
+    $('channel-move-up').disabled=locked||dirty||index<=0;
+    $('channel-move-down').disabled=locked||dirty||index<0||index>=siblings.length-1;
+    $('channel-retry-move').hidden=!editing?.pending;
+    $('channel-retry-move').disabled=busy;
+  }
   function openEditor(channel,kind,source){
     const context=api.context();if(!context.unlocked || !canManageChannels())return;
     editing={channel,kind,context};opener=source;
     $('channel-editor-title').textContent=channel?'Edit channel':'Create channel';
     $('channel-name').value=channel?.name || '';$('channel-editor-error').textContent='';
     $('channel-delete').hidden=!channel;$('channel-kind').value=kind;$('channel-kind').disabled=!!channel;
-    const siblings=(snapshot?.channels || []).filter(c=>c.kind===kind),index=siblings.findIndex(c=>c.id===channel?.id);
+    $('channel-name').removeAttribute('aria-invalid');
     $('channel-move-up').hidden=$('channel-move-down').hidden=!channel;
-    $('channel-move-up').disabled=index<=0;$('channel-move-down').disabled=index<0 || index>=siblings.length-1;
+    channelActions();
     dialog.showModal();$('channel-name').focus();
   }
   async function save(event){
     event.preventDefault();if(busy || !editing)return;
     const choice=editing;if(!valid(choice.context)||!canManageChannels()){dialog.close();return;}
-    const name=$('channel-name').value.trim();if(!name)return;
-    busy=true;$('channel-save').disabled=true;
+    if(choice.pending)return;
+    const name=$('channel-name').value.trim();
+    if(!name){
+      $('channel-editor-error').textContent=channelText('Enter a channel name. Spaces alone are not enough.','Saisissez un nom de salon. Les espaces seuls ne suffisent pas.');
+      $('channel-name').setAttribute('aria-invalid','true');$('channel-name').focus();return;
+    }
+    busy=true;channelActions();
     try{
       if(choice.channel)await api.invoke('edit_channel',{room:choice.context.room,channel:choice.channel.id,name,order:choice.channel.order,deleted:false});
       else await api.invoke('create_channel',{room:choice.context.room,name,kind:$('channel-kind').value});
       if(valid(choice.context)){dialog.close();await api.refresh();}
     }catch(error){if(valid(choice.context))$('channel-editor-error').textContent=String(error);}
-    finally{busy=false;$('channel-save').disabled=false;}
+    finally{busy=false;channelActions();}
   }
   async function reorder(channel,direction){
+    if(busy)return;
     const context=api.context(), list=(snapshot?.channels || []).filter(c=>c.kind===channel.kind);
     const index=list.findIndex(c=>c.id===channel.id),other=list[index+direction];if(!other || !valid(context)||!canManageChannels())return;
     // Assign distinct positions to both neighbours, including imported equal orders.
     const first=direction<0?channel:other,second=direction<0?other:channel,base=Math.min(index,index+direction);
+    await applyMove({context,channel,steps:[[first,base],[second,base+1]],done:0},editing);
+  }
+  async function applyMove(plan,choice){
+    const {context,channel,steps}=plan;
+    if(busy||!valid(context)||!canManageChannels())return;
+    busy=true;channelActions();
     try{
-      await api.invoke('edit_channel',{room:context.room,channel:first.id,name:first.name,order:base,deleted:false});
+      while(plan.done<steps.length){
+        if(!valid(context)||!canManageChannels())return;
+        const [item,order]=steps[plan.done];
+        const latest=snapshot.channels.find(c=>c.id===item.id&&c.kind===item.kind);
+        if(!latest)throw Error('Channel unavailable');
+        await api.invoke('edit_channel',{room:context.room,channel:item.id,name:latest.name,order,deleted:false});
+        plan.done++;
+      }
       if(!valid(context))return;
-      await api.invoke('edit_channel',{room:context.room,channel:second.id,name:second.name,order:base+1,deleted:false});
-      if(valid(context))await api.refresh();
-    }catch(error){if(valid(context))api.toast(error);}
+      await api.refresh();
+      if(choice&&choice===editing&&valid(context))dialog.close();
+    }catch{
+      if(!valid(context))return;
+      let refreshed=false;
+      try{await api.refresh();refreshed=true;}catch{}
+      if(!valid(context)||(choice&&choice!==editing))return;
+      if(plan.done===steps.length&&refreshed){if(choice)dialog.close();return;}
+      const notice=plan.done===steps.length
+        ?channelText('Move saved. Retry to reload the list.','Déplacement enregistré. Réessayez pour actualiser la liste.')
+        :plan.done?channelText('One position changed. Retry to finish moving both channels.','Une position a changé. Réessayez pour terminer le déplacement des deux salons.')
+        :channelText('Could not move the channel. Retry or cancel.','Déplacement du salon impossible. Réessayez ou annulez.');
+      if(!choice&&!editing&&canManageChannels())openEditor(channel,channel.kind,rows.get(channel.id)?.main);
+      if(!dialog.open||editing?.channel?.id!==channel.id||!canManageChannels()){api.toast(notice);return;}
+      editing.pending=plan;
+      $('channel-retry-move').textContent=channelText('Retry move','Réessayer le déplacement');
+      $('channel-editor-error').textContent=notice;
+    }finally{
+      busy=false;channelActions();
+      if(dialog.open&&editing?.pending===plan)$('channel-retry-move').focus();
+    }
   }
   function init(callbacks){
     api=callbacks;panel=element('section','room-channels');panel.id='room-channels';panel.hidden=true;panel.setAttribute('aria-label','Room channels');
@@ -144,9 +195,11 @@
     const label=element('label','','Name');label.htmlFor='channel-name';const input=element('input');input.id='channel-name';input.required=true;input.maxLength=48;input.autocomplete='off';
     const typeLabel=element('label','','Type');typeLabel.htmlFor='channel-kind';const type=element('select');type.id='channel-kind';for(const [value,text]of [['text','Text channel'],['voice','Voice channel']]){const option=element('option','',text);option.value=value;type.append(option);}
     const error=element('p','field-error');error.id='channel-editor-error';error.setAttribute('role','alert');
-    const moveUp=button('Move up',async()=>{const choice=editing;if(!choice?.channel || !valid(choice.context))return;await reorder(choice.channel,-1);if(valid(choice.context))dialog.close();});moveUp.id='channel-move-up';
-    const moveDown=button('Move down',async()=>{const choice=editing;if(!choice?.channel || !valid(choice.context))return;await reorder(choice.channel,1);if(valid(choice.context))dialog.close();});moveDown.id='channel-move-down';
-    input.oninput=()=>{const dirty=editing?.channel && input.value!==editing.channel.name;const siblings=(snapshot?.channels || []).filter(c=>c.kind===editing?.kind),index=siblings.findIndex(c=>c.id===editing?.channel?.id);moveUp.disabled=dirty || index<=0;moveDown.disabled=dirty || index<0 || index>=siblings.length-1;};
+    const moveUp=button('Move up',()=>{if(editing?.channel&&valid(editing.context))return reorder(editing.channel,-1);});moveUp.id='channel-move-up';
+    const moveDown=button('Move down',()=>{if(editing?.channel&&valid(editing.context))return reorder(editing.channel,1);});moveDown.id='channel-move-down';
+    const retry=button(channelText('Retry move','Réessayer le déplacement'),()=>{if(editing?.pending)return applyMove(editing.pending,editing);},'primary');
+    retry.id='channel-retry-move';retry.hidden=true;input.setAttribute('aria-describedby',error.id);
+    input.oninput=()=>{if(input.value.trim()){input.removeAttribute('aria-invalid');error.textContent='';}channelActions();};
     const remove=button('Delete channel',()=>{
       const choice=editing;if(!choice?.channel || !valid(choice.context))return;dialog.close();
       api.confirm('Delete '+choice.channel.name+'?', 'This permanently deletes this channel and its history for every member when they reconnect. Downloaded files and exported copies remain independent.', 'Delete channel',async()=>{
@@ -156,7 +209,7 @@
       });
     },'text-button danger');remove.id='channel-delete';
     const actions=element('div','dialog-actions'),cancel=button('Cancel',()=>dialog.close()),submit=element('button','primary','Save');submit.type='submit';submit.id='channel-save';actions.append(cancel,submit);
-    form.append(heading,label,input,typeLabel,type,error,moveUp,moveDown,remove,actions);dialog.append(form);document.body.append(dialog);
+    form.append(heading,label,input,typeLabel,type,error,retry,moveUp,moveDown,remove,actions);dialog.append(form);document.body.append(dialog);
     dialog.addEventListener('close',()=>{input.value='';editing=null;if(opener?.isConnected)opener.focus({preventScroll:true});opener=null;});
   }
   function syncParticipants(row,channel,next){

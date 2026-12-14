@@ -47,6 +47,36 @@ pub struct Status {
     pub enabled: bool,
     pub configured: bool,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Draft {
+    enabled: bool,
+    url: Option<String>,
+}
+impl Drop for Draft {
+    fn drop(&mut self) {
+        if let Some(url) = &mut self.url {
+            url.zeroize();
+        }
+    }
+}
+pub struct Pending(Config);
+impl Draft {
+    pub fn prepare(self, vault: &Vault) -> Result<Pending> {
+        // Deleting an existing webhook is a separate explicit action.
+        ensure!(
+            self.url.as_ref().is_none_or(|url| !url.trim().is_empty()),
+            "Empty webhook URL"
+        );
+        Ok(Pending(updated(vault, self.enabled, self.url.as_deref())?))
+    }
+}
+impl Pending {
+    pub fn commit(self, vault: &Vault, settings: &crate::settings::Settings) -> Result<()> {
+        settings.validate()?;
+        vault.put_settings_with(settings, KEY, &self.0)
+    }
+}
 fn canonical_url(input: &str) -> Result<String> {
     const INVALID: &str = "Use a Discord webhook URL: https://discord.com/api/webhooks/ID/TOKEN";
     ensure!(input.len() <= 512, INVALID);
@@ -93,7 +123,7 @@ pub fn status(vault: &Vault) -> Result<Status> {
         configured: !config.url.is_empty(),
     })
 }
-pub fn save(vault: &Vault, enabled: bool, url: Option<&str>) -> Result<Status> {
+fn updated(vault: &Vault, enabled: bool, url: Option<&str>) -> Result<Config> {
     let mut config = load(vault)?;
     if let Some(url) = url {
         config.url.zeroize();
@@ -108,6 +138,10 @@ pub fn save(vault: &Vault, enabled: bool, url: Option<&str>) -> Result<Status> {
         "Add a webhook URL before enabling online announcements"
     );
     config.enabled = enabled;
+    Ok(config)
+}
+pub fn save(vault: &Vault, enabled: bool, url: Option<&str>) -> Result<Status> {
+    let config = updated(vault, enabled, url)?;
     vault.put(KEY, &config)?;
     status(vault)
 }
@@ -173,6 +207,59 @@ mod tests {
     use super::*;
     const URL: &str =
         "https://discord.com/api/webhooks/1234567890123456789/abcdefghijklmnopqrstuv-wxyz_123456";
+    #[test]
+    fn settings_and_webhook_are_committed_together() {
+        use crate::settings::Settings;
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _) = Vault::create(dir.path(), "Example", "correct test password 123").unwrap();
+        let mut settings = Settings::default();
+        settings.workspace.density = "compact".into();
+        Draft {
+            enabled: true,
+            url: Some(URL.into()),
+        }
+        .prepare(&vault)
+        .unwrap()
+        .commit(&vault, &settings)
+        .unwrap();
+        assert!(status(&vault).unwrap().enabled);
+        let stored = || {
+            vault
+                .get::<Settings>("profile/settings")
+                .unwrap()
+                .unwrap()
+                .workspace
+                .density
+        };
+        assert_eq!(stored(), "compact");
+        settings.workspace.density = "comfortable".into();
+        // A non-string JSON key fails serialization after writing the first record.
+        let bad = std::collections::BTreeMap::from([((1, 2), 3)]);
+        assert!(vault.put_settings_with(&settings, KEY, &bad).is_err());
+        assert_eq!(stored(), "compact");
+        assert!(status(&vault).unwrap().enabled);
+        settings.workspace.density = "invalid".into();
+        assert!(
+            Draft {
+                enabled: false,
+                url: None
+            }
+            .prepare(&vault)
+            .unwrap()
+            .commit(&vault, &settings)
+            .is_err()
+        );
+        assert_eq!(stored(), "compact");
+        assert!(status(&vault).unwrap().enabled);
+        assert!(
+            Draft {
+                enabled: true,
+                url: Some(String::new())
+            }
+            .prepare(&vault)
+            .is_err()
+        );
+    }
     #[test]
     fn only_real_discord_https_webhook_paths_are_accepted() {
         assert_eq!(canonical_url(URL).unwrap(), URL);

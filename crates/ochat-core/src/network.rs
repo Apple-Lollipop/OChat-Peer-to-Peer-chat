@@ -448,8 +448,12 @@ impl ChatNode {
         let name: String = vault
             .get("profile/name")?
             .context("Account name is missing")?;
-        let settings: Settings = vault.get("profile/settings")?.unwrap_or_default();
+        let mut settings: Settings = vault.get("profile/settings")?.unwrap_or_default();
+        let repaired = settings.workspace.normalize_legacy_quiet_hours();
         settings.validate()?;
+        if repaired {
+            vault.put("profile/settings", &settings)?;
+        }
         Self::start_inner(&name, settings.relay_enabled, Some(vault)).await
     }
     async fn start_inner(
@@ -4424,10 +4428,17 @@ impl ChatNode {
         }
     }
     pub async fn update_settings(self: &Arc<Self>, settings: Settings) -> Result<()> {
+        self.apply_settings(settings, true).await
+    }
+    pub(crate) async fn apply_settings(
+        self: &Arc<Self>,
+        settings: Settings,
+        persist: bool,
+    ) -> Result<()> {
         settings.validate()?;
         let _guard = self.transition.lock().await;
         let changed_audio = self.settings.lock().unwrap().audio != settings.audio;
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_ref().filter(|_| persist) {
             vault.put("profile/settings", &settings)?;
         }
         *self.settings.lock().unwrap() = settings;

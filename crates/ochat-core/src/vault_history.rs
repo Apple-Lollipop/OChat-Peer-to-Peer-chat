@@ -11,6 +11,43 @@ use std::ops::Bound::{Excluded, Unbounded};
 
 #[cfg(test)]
 #[test]
+fn date_navigation_obeys_channel_deletion_and_midnight_boundaries() {
+    let temp = tempfile::tempdir().unwrap();
+    let (vault, _) = Vault::create(temp.path(), "Calendar", "temporary test account").unwrap();
+    let peer = vault.identity().public().to_string();
+    let (room, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let insert = |timestamp, channel, deleted| {
+        let id = Uuid::new_v4();
+        let entry = HistoryEntry {
+            room,
+            timestamp,
+            event: serde_json::json!({"type":"message","peer":peer,"id":id,"channel":channel,"deleted":deleted}),
+        };
+        vault
+            .put(&format!("history/{room}/{peer}/{id}"), &entry)
+            .unwrap();
+        id
+    };
+    insert(99, a, false);
+    insert(100, a, true);
+    let first = insert(100, b, false);
+    let second = insert(199, a, false);
+    let next = insert(200, a, false);
+    let find = |channel, start, end| {
+        vault
+            .history_on_date(room, channel, start, end)
+            .unwrap()
+            .map(|r| r.id)
+    };
+    assert_eq!(find(None, 100, 200), Some(first));
+    assert_eq!(find(Some(a), 100, 200), Some(second));
+    assert_eq!(find(Some(a), 100, 199), None);
+    assert_eq!(find(Some(a), 200, 201), Some(next));
+    assert!(vault.history_on_date(room, None, 200, 100).is_err());
+}
+
+#[cfg(test)]
+#[test]
 fn pending_limit_survives_reopen_and_releases_a_slot_after_cancellation() {
     let temp = tempfile::tempdir().unwrap();
     let password = "temporary test account";
@@ -243,6 +280,39 @@ impl Vault {
                 }
             }
             Ok(counts)
+        })
+    }
+
+    // Local midnight boundaries come from the client (days can span DST transitions).
+    pub(crate) fn history_on_date(
+        &self,
+        room: Uuid,
+        channel: Option<Uuid>,
+        start: u64,
+        end: u64,
+    ) -> Result<Option<crate::conversations::MessageRef>> {
+        use crate::conversations::MessageRef;
+        ensure!(start < end, "Invalid date interval");
+        let boundary = |timestamp| HistoryCursor {
+            timestamp,
+            peer: String::new(),
+            id: Uuid::nil(),
+            notice: false,
+        };
+        let db = self.db.lock().unwrap();
+        self.with_history_index(&db, |index| {
+            let Some(rows) = index.rooms.get(&room) else {
+                return Ok(None);
+            };
+            Ok(rows
+                .range(boundary(start)..boundary(end))
+                .find(|(_, meta)| {
+                    meta.unread_candidate && channel.is_none_or(|id| id == meta.channel)
+                })
+                .map(|(cursor, _)| MessageRef {
+                    id: cursor.id,
+                    peer: cursor.peer.clone(),
+                }))
         })
     }
 

@@ -16,7 +16,7 @@ test('local organization groups keyed rows, saves only local labels and clears p
   assert.equal(row.style.getPropertyValue('--conversation-color'),'#AABBCC');
   window.OchatOrganization.decorate();assert.equal(doc.querySelector('[data-key="room"]'),row);assert.equal(doc.querySelectorAll('.conversation-folder-heading').length,1);
   doc.getElementById('organize-conversation').click();assert.match(doc.getElementById('organization-original').textContent,/Actual team/);
-  assert.equal(doc.getElementById('organization-label').textContent,'Room name');
+  assert.equal(doc.getElementById('organization-label').textContent,'Group name on this device');
   assert.equal(doc.getElementById('organization-current').textContent,'Local team');
   doc.getElementById('organization-nickname').value='<b>Private alias</b>';doc.getElementById('organization-folder').value='Friends';
   doc.querySelector('#conversation-organization form').dispatchEvent(new window.Event('submit',{cancelable:true}));await new Promise(r=>setImmediate(r));

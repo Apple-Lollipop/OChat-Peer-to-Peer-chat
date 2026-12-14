@@ -22,11 +22,11 @@
     [8,'Symboles','Symbols','M12 20 4 12C-2 5 7 0 12 7c5-7 14-2 8 5Z'],
     [9,'Drapeaux','Flags','M5 21V4q4-3 8 0t7 0v9q-3 3-7 0t-8 0']
   ];
-  const clean=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[-’']/g,' ');
+  const clean=s=>s.toLowerCase().replaceAll('œ','oe').replaceAll('æ','ae').normalize('NFD').replace(/\p{M}/gu,'').replace(/[-’']/g,' ');
   const key=s=>s.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu,'');
   const entries=new Map(), families=new Map(), primary=[];
   const synonyms=new Map([['👍','pouce levé approuvé'],['👎','pouce baissé bof'],
-    ['😂','mdr lol'],['🤣','mdr ptdr lol'],['❤️','coeur love'],['🙏','merci thank you']]);
+    ['🏖️','vacances plage holiday'],['🏝️','vacances île holiday'],['🥳','fête anniversaire party'],['😂','mdr lol'],['🤣','mdr ptdr lol'],['❤️','coeur love'],['🙏','merci thank you']]);
   for(const [char,group,fr,en,words] of data){
     const row={char,group,fr,en,index:clean([char,fr,en,words,synonyms.get(char)].join(' '))};
     const base=key(char);
@@ -82,7 +82,7 @@
       };
       b.onpointerleave=()=>clearTimeout(hover);
       b.onfocus=()=>showInfo(row);
-      b.onclick=e=>{showInfo(row);if(e.shiftKey)save.click();else insertEmoji(row.char);};
+      b.onclick=e=>{showInfo(row);if(e.shiftKey)save.click();else{insertEmoji(row.char);if(e.detail===0)$('message').focus({preventScroll:true});}};
       b.oncontextmenu=e=>{e.preventDefault();showInfo(row);if(!variants.hidden)variants.click();};
       b.onkeydown=e=>{
         if(e.key==='Enter'&&e.shiftKey){e.preventDefault();showInfo(row);save.click();}
@@ -142,6 +142,8 @@
   back.onclick=()=>{const old=branch?.[0];branch=null;paint();if(old)grid.querySelector('[aria-label="'+old.char+'"]')?.focus();};
   search.oninput=()=>{branch=null;paint();};
   search.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.key==='Enter'||e.key==='ArrowDown')e.stopPropagation();
     if(e.key==='ArrowDown'){e.preventDefault();grid.querySelector('button')?.focus();}
     if(e.key==='Enter'){e.preventDefault();grid.querySelector('button')?.click();}
   };
@@ -165,7 +167,45 @@
     finally{busy=save.disabled=false;}
   };
   dialog.addEventListener('close',()=>{clearTimeout(hover);search.value='';branch=null;});
+  // Reactions share the picker index, normalization, favorites and glyph renderer.
+  function reactions(container,create){
+    const find=document.createElement('input');
+    find.id='reaction-search';find.type='search';find.spellcheck=false;find.autocomplete='off';
+    find.placeholder=tr('Rechercher un émoji…','Search emoji…');
+    find.setAttribute('aria-label',find.placeholder);
+    const credit=text('small','field-hint',tr('Récents, favoris et bibliothèque · Twemoji','Recent, favorites and library · Twemoji'));
+    container.before(find,credit);
+    let matches=[],offset=0;
+    function more(){
+      const fragment=document.createDocumentFragment();
+      for(const row of matches.slice(offset,offset+80)){
+        const control=create(row.char);control.title=french()?row.fr:row.en;
+        fragment.append(control);offset++;
+      }
+      container.append(fragment);window.OchatEmoji?.render(container);
+    }
+    function refresh(){
+      const terms=clean(find.value).trim().split(/\s+/).filter(Boolean);
+      matches=terms.length?[...entries.values()].filter(item=>terms.every(t=>item.index.includes(t))):
+        [...new Set([...choices([...recent,...favorites]),...primary,...entries.values()])];
+      container.replaceChildren();container.scrollTop=offset=0;
+      if(!matches.length)container.append(text('p','catalog-empty',tr('Aucun émoji trouvé','No emoji found')));
+      more();
+    }
+    container.onscroll=()=>{if(container.scrollTop+container.clientHeight>=container.scrollHeight-60&&offset<matches.length)more();};
+    find.oninput=refresh;
+    find.onkeydown=e=>{
+      if(!e.isComposing&&['Enter','ArrowDown'].includes(e.key)){
+        e.preventDefault();e.stopPropagation();container.querySelector('button')?.focus();
+      }
+    };
+    $('reaction-dialog').addEventListener('close',()=>{
+      container.onscroll=null;container.replaceChildren();find.remove();credit.remove();
+    },{once:true});
+    refresh();
+  }
   window.OchatCatalog={
+    reactions,
     library(value){recent=value.recent||[];favorites=value.favorite_emojis||[];},
     open(){
       category=choices(recent).length?-1:0;

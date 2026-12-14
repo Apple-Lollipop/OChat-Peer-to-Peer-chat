@@ -6,7 +6,10 @@
   const content=dialog.querySelector('.activity-body'),empty=$('activity-empty');
   const feedback=$('activity-feedback'),retry=feedback.querySelector('button');
   const t=value=>window.OchatI18n?.t(value) ?? value;
-  const fold=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase();
+  const fold=window.OchatCommunity.fold;
+  const review=$('review-activity'),scope=document.createElement('p');
+  scope.id='activity-scope';scope.hidden=true;review.closest('.activity-heading').after(scope);
+  review.setAttribute('aria-describedby',scope.id);
   const paths={
     mention:'M15.5 9v5a2.5 2.5 0 0 0 5 0v-2a8.5 8.5 0 1 0-5.3 7.9 M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 0 0 7 0',
     reply:'M10 5 3 12l7 7v-4c5.5 0 8.5.8 11 4-1-6-4-10-11-10z',
@@ -59,6 +62,14 @@
     $('activity-count').textContent=String(count);$('activity-count').hidden=!count;
     $('activity-clear').hidden=!query.value;
     const active=filter!=='all' || pending || terms.length;
+    const unread=items.filter(item=>item.kind!=='request'&&item.unseen).length;
+    const hiddenUnread=unread-shown.filter(item=>item.kind!=='request'&&item.unseen).length;
+    const statement=document.documentElement.lang==='fr'
+      ?`${unread} élément${unread===1?'':'s'} à marquer comme lu${unread===1?'':'s'} dans toute l’activité. Les demandes restent en attente.`
+      :`${unread} item${unread===1?'':'s'} across all activity will be marked as read. Requests stay pending.`;
+    scope.hidden=!hiddenUnread;
+    if(scope.textContent!==statement)scope.textContent=statement;
+    if(review.title!==statement)review.title=statement;
     const loading=!loaded && !error;
     feedback.hidden=!error;
     retry.hidden=!error;

@@ -26,6 +26,7 @@ mod command_access;
 mod community_commands;
 mod desktop;
 mod discord_commands;
+mod locale;
 use discord_commands::*;
 mod taskbar;
 use channel_commands::*;
@@ -179,15 +180,14 @@ impl Effects {
                     .and_then(|s| s.room)
                     .map(|r| r.name)
                     .unwrap_or_else(|| "Ochat".into());
-                let title = if mentioned {
-                    format!("{name} mentioned you · {room_name}")
-                } else {
-                    format!("{name} · {room_name}")
-                };
-                let body = ochat_core::notifications::notification_body(
+                let (title, body) = ochat_core::notifications::desktop_message(
+                    &settings,
+                    *room,
+                    name,
+                    &room_name,
                     text,
-                    ochat_core::notifications::room_previews(&settings, *room),
                     mentioned,
+                    locale::french(&settings),
                 );
                 let _ = app.notification().builder().title(title).body(body).show();
             }
@@ -401,6 +401,7 @@ async fn attach(
         unlock_progress(&app, "desktop");
     }
     native_theme(&app, &node.settings().theme)?;
+    desktop::sync_language(&app, locale::french(&node.settings()));
     let shortcut_error = shortcuts::install(&app, &node.settings()).err();
     let mut events = node.subscribe();
     let effects = state.effects.clone();
@@ -504,6 +505,7 @@ async fn lock_account(app: tauri::AppHandle, state: State<'_, DesktopState>) -> 
     state.effects.stop_all();
     let _ = app.notification().remove_all_active();
     let session = state.session.lock().await.take();
+    desktop::sync_language(&app, locale::system_french());
     let _ = taskbar::apply(&app, 0);
     if let Some(s) = session {
         s.bridge.abort();
@@ -535,12 +537,20 @@ async fn change_password(
 }
 #[tauri::command]
 async fn export_backup(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<Option<u8>> {
+    let french = locale::french(&node(&state).await?.settings());
     let vault = vault(&state).await?;
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Export encrypted backup — choose a new file name")
-            .add_filter("Ochat backup", &["ochat-backup"])
+            .set_title(locale::text(
+                french,
+                "Export encrypted backup — choose a new file name",
+                "Exporter la sauvegarde chiffrée — choisissez un nouveau nom de fichier",
+            ))
+            .add_filter(
+                locale::text(french, "Ochat backup", "Sauvegarde Ochat"),
+                &["ochat-backup"],
+            )
             .set_file_name("ochat.ochat-backup")
             .blocking_save_file()
     })
@@ -565,11 +575,19 @@ async fn choose_backup(
     if state.session.lock().await.is_some() {
         return Err("Lock your account before importing a backup".into());
     }
+    let french = locale::system_french();
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Select an encrypted Ochat backup")
-            .add_filter("Ochat backup", &["ochat-backup"])
+            .set_title(locale::text(
+                french,
+                "Select an encrypted Ochat backup",
+                "Choisir une sauvegarde Ochat chiffrée",
+            ))
+            .add_filter(
+                locale::text(french, "Ochat backup", "Sauvegarde Ochat"),
+                &["ochat-backup"],
+            )
             .blocking_pick_file()
     })
     .await
@@ -652,16 +670,19 @@ async fn reopen_room(state: State<'_, DesktopState>, id: Uuid) -> Reply<()> {
     node(&state).await?.reopen_room(id).await.map_err(error)
 }
 #[tauri::command]
-async fn leave_room(app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<()> {
+async fn leave_room(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+    room: Uuid,
+) -> Reply<()> {
     let account = node(&state).await?;
-    account.set_typing(false).await.map_err(error)?;
-    // Leaving an unrelated group must not close another room's screen capture.
     let active = account.snapshot();
-    if active.voice || active.call.is_some() {
+    account.leave_if_selected(room).await.map_err(error)?;
+    // Leaving an unrelated group must not close another room's screen capture.
+    if active.room.is_some_and(|r| r.id == room) && (active.voice || active.call.is_some()) {
         state.effects.stop_all();
         state.effects.toolbar.close(&app, None);
     }
-    account.leave().await;
     Ok(())
 }
 #[tauri::command]
@@ -739,6 +760,22 @@ async fn history(
             None => serde_json::to_value(node.history_in_channel(room, channel).map_err(error)?),
         }
         .map_err(error)
+    })
+    .await
+    .map_err(error)?
+}
+#[tauri::command]
+async fn history_on_date(
+    state: State<'_, DesktopState>,
+    room: Uuid,
+    channel: Option<Uuid>,
+    start: u64,
+    end: u64,
+) -> Reply<Option<ochat_core::conversations::MessageRef>> {
+    let node = node(&state).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        node.history_on_date(room, channel, start, end)
+            .map_err(error)
     })
     .await
     .map_err(error)?
@@ -947,14 +984,38 @@ async fn preview_call_sound(
     .map_err(error)
 }
 #[tauri::command]
-fn test_notification(app: tauri::AppHandle) -> Reply<()> {
-    app.notification().request_permission().map_err(error)?;
-    app.notification()
-        .builder()
-        .title("Ochat")
-        .body("Desktop notifications are ready.")
-        .show()
-        .map_err(error)
+async fn test_notification(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+) -> Reply<&'static str> {
+    use tauri_plugin_notification::PermissionState;
+    let settings = node(&state).await?.settings();
+    // Desktop backends may grant the request without reporting the OS delivery state.
+    match app.notification().request_permission() {
+        Ok(PermissionState::Denied) => return Ok("denied"),
+        Ok(PermissionState::Granted) => {}
+        Ok(_) => return Ok("unknown"),
+        Err(_) => return Ok("failed"),
+    }
+    let body = if locale::french(&settings) {
+        "Ceci est une notification de test."
+    } else {
+        "This is a test notification."
+    };
+    Ok(
+        if app
+            .notification()
+            .builder()
+            .title("Ochat")
+            .body(body)
+            .show()
+            .is_ok()
+        {
+            "requested"
+        } else {
+            "failed"
+        },
+    )
 }
 #[tauri::command]
 async fn delete_room(state: State<'_, DesktopState>, room: Uuid) -> Reply<()> {
@@ -1059,8 +1120,11 @@ async fn send_file(
         Some(c) => format!("{} / #{}", conversation.name, c.name),
         None => conversation.name,
     };
+    let french = locale.as_deref().map_or_else(
+        || locale::french(&sender.settings()),
+        |lang| lang.starts_with("fr"),
+    );
     let path = tauri::async_runtime::spawn_blocking(move || -> Reply<Option<PathBuf>> {
-        let french = locale.as_deref().is_some_and(|lang| lang.starts_with("fr"));
         let title = if french {
             "Envoyer un fichier"
         } else {
@@ -1122,10 +1186,15 @@ async fn receive_file(
     let offer = node.incoming_offer(&peer, id).map_err(error)?;
     let transfer_vault = vault(&state).await?;
     let name = offer.name.clone();
+    let french = locale::french(&node.settings());
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Save received file — choose a new file name")
+            .set_title(locale::text(
+                french,
+                "Save received file — choose a new file name",
+                "Enregistrer le fichier reçu — choisissez un nouveau nom de fichier",
+            ))
             .set_file_name(&name)
             .blocking_save_file()
     })
@@ -1178,13 +1247,18 @@ async fn set_room_illustration(
     remove: bool,
 ) -> Reply<bool> {
     let node = node(&state).await?;
+    let french = locale::french(&node.settings());
     let bytes = if remove {
         None
     } else {
         let path = tauri::async_runtime::spawn_blocking(move || {
             app.dialog()
                 .file()
-                .set_title("Choose room illustration")
+                .set_title(locale::text(
+                    french,
+                    "Choose room illustration",
+                    "Choisir l’image du groupe",
+                ))
                 .add_filter("Image", &["png", "jpg", "jpeg", "webp", "gif"])
                 .blocking_pick_file()
         })
@@ -1273,16 +1347,32 @@ async fn save_conversation_layout(
 #[tauri::command]
 async fn save_settings(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     state: State<'_, DesktopState>,
     settings: Settings,
+    webhook: Option<ochat_core::discord_webhook::Draft>,
 ) -> Reply<bool> {
     let _guard = state.account_guard.lock().await;
     settings.validate().map_err(error)?;
     let account = node(&state).await?;
     let old = account.settings();
-    if old.tor_enabled != settings.tor_enabled || old.relay_only != settings.relay_only {
+    let pending = if let Some(draft) = webhook {
+        discord_commands::require_main(&webview)?;
         let saved = vault(&state).await?;
-        saved.put("profile/settings", &settings).map_err(error)?;
+        let change = draft.prepare(&saved).map_err(error)?;
+        Some((saved, change))
+    } else {
+        None
+    };
+    if old.tor_enabled != settings.tor_enabled || old.relay_only != settings.relay_only {
+        if let Some((saved, change)) = pending {
+            change.commit(&saved, &settings).map_err(error)?;
+        } else {
+            vault(&state)
+                .await?
+                .put("profile/settings", &settings)
+                .map_err(error)?;
+        }
         state.effects.stop_all();
         state.effects.viewer.close(&app);
         state.effects.toolbar.close(&app, None);
@@ -1293,17 +1383,30 @@ async fn save_settings(
             session.bridge.abort();
             session.node.close().await;
         }
+        desktop::sync_language(&app, locale::system_french());
         return Ok(true);
     }
     shortcuts::install(&app, &settings)?;
     state.effects.stop_test();
     state.effects.stop_ring();
     state.effects.preview_epoch.fetch_add(1, Ordering::SeqCst);
-    native_theme(&app, &settings.theme)?;
-    if let Err(e) = account.update_settings(settings).await {
+    if let Err(e) = native_theme(&app, &settings.theme) {
         let _ = shortcuts::install(&app, &old);
+        return Err(e);
+    }
+    let result = if let Some((saved, change)) = pending {
+        account
+            .update_settings_with_webhook(settings, &saved, change)
+            .await
+    } else {
+        account.update_settings(settings).await
+    };
+    if let Err(e) = result {
+        let _ = shortcuts::install(&app, &old);
+        let _ = native_theme(&app, &old.theme);
         return Err(format!("{e:#}"));
     }
+    desktop::sync_language(&app, locale::french(&account.settings()));
     Ok(false)
 }
 fn native_theme(app: &tauri::AppHandle, theme: &str) -> Reply<()> {
@@ -1456,11 +1559,19 @@ async fn import_emoji(
     name: String,
 ) -> Reply<bool> {
     let node = node(&state).await?;
+    let french = locale::french(&node.settings());
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Add an image to this room’s shared emoji library")
-            .add_filter("Static image", &["png", "jpg", "jpeg", "webp"])
+            .set_title(locale::text(
+                french,
+                "Add an image to this room’s shared emoji library",
+                "Ajouter une image aux émojis partagés du groupe",
+            ))
+            .add_filter(
+                locale::text(french, "Static image", "Image fixe"),
+                &["png", "jpg", "jpeg", "webp"],
+            )
             .blocking_pick_file()
     })
     .await
@@ -1499,11 +1610,19 @@ async fn choose_profile_photo(
     state: State<'_, DesktopState>,
 ) -> Reply<bool> {
     let node = node(&state).await?;
+    let french = locale::french(&node.settings());
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Choose your profile photo")
-            .add_filter("Profile image", &["png", "jpg", "jpeg", "webp", "gif"])
+            .set_title(locale::text(
+                french,
+                "Choose your profile photo",
+                "Choisir votre photo de profil",
+            ))
+            .add_filter(
+                locale::text(french, "Profile image", "Photo de profil"),
+                &["png", "jpg", "jpeg", "webp", "gif"],
+            )
             .blocking_pick_file()
     })
     .await
@@ -1723,6 +1842,7 @@ fn main() {
                 respond_friend,
                 open_direct,
                 history,
+                history_on_date,
                 message_updates,
                 update_message,
                 message_deliveries,

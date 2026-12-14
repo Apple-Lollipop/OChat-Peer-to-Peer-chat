@@ -65,7 +65,7 @@ async function check(browser,theme,language,width,height){
   await shot('chat');
   await page.locator('#toast button').click();
   await page.evaluate(()=>window.OchatInteractions.typing(['A','B','C','D']));
-  assert.equal(await text('typing-status'),fr?'4 personnes sont en train d’écrire…':'4 people are typing…');
+  assert.equal(await text('typing-status'),fr?'A et 3 autres écrivent…':'A and 3 others are typing…');
   await page.evaluate(()=>{state.peers.forEach(p=>p.typing=false);render();});
   await page.waitForFunction(()=>!document.getElementById('typing-status').textContent);
   await page.evaluate(()=>toast('Changes saved.','success'));
@@ -93,7 +93,7 @@ async function check(browser,theme,language,width,height){
   const edit=async direct=>{
     await click('room-actions-toggle');
     await click('organize-conversation');
-    const title=direct?(fr?'Modifier la conversation':'Edit conversation'):(fr?'Modifier le groupe':'Edit room');
+    const title=direct?(fr?'Modifier la conversation':'Edit conversation'):(fr?'Personnaliser pour moi':'Personalize for me');
     assert.equal(await text('organization-title'),title);
     await fit('conversation-organization');
   };

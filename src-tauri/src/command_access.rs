@@ -57,7 +57,10 @@ mod tests {
             assert!(!allowed("main", &remote, name));
             assert!(!allowed("unrecognized-window", &local, name));
         }
-        assert_eq!(count, 173);
+        assert_eq!(count, 174);
+        assert!(allowed("main", &local, "history_on_date"));
+        assert!(!allowed("visual-viewer", &local, "history_on_date"));
+        assert!(!allowed("share-toolbar", &local, "history_on_date"));
         assert!(!allowed("visual-viewer", &local, "preview_call_sound"));
         assert!(!allowed(
             "visual-viewer",

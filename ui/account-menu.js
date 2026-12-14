@@ -3,10 +3,26 @@
   const byId=id=>document.getElementById(id);
   const toggle=byId('account-menu-toggle'),menu=byId('account-status-menu');
   const statuses=[...menu.querySelectorAll('[data-availability]')];
-  const hints={busy:'Messages and calls arrive silently.',invisible:'Appears offline. Calls and messages can still reveal activity.'};
+  const fr=()=>document.documentElement.lang==='fr';
+  const hints=()=>fr()?{
+    busy:'Messages et appels reçus en silence.',
+    invisible:'Vous apparaissez hors ligne. Vos appels et messages peuvent révéler votre activité.'
+  }:{busy:'Messages and calls arrive silently.',invisible:'Appears offline. Calls and messages can still reveal activity.'};
+  function localizeHints(){
+    const help=hints();
+    for(const item of statuses){
+      const key=item.dataset.availability;
+      if(!help[key])continue;
+      const id='account-help-'+key;
+      const note=byId(id)||document.createElement('span');
+      if(!note.id){note.id=id;note.className='account-status-note';item.after(note);item.setAttribute('aria-describedby',id);}
+      note.textContent=help[key];item.title=help[key];
+    }
+  }
   const enabled=()=>[...menu.querySelectorAll('button:not(:disabled)')];
   const outside=target=>!menu.contains(target)&&!toggle.contains(target);
-  for(const item of statuses)if(hints[item.dataset.availability])item.title=hints[item.dataset.availability];
+  localizeHints();
+  window.addEventListener('ochat-language',()=>{localizeHints();if(!toggle.disabled)render();});
 
   function close(restore=false){
     menu.hidden=true;toggle.setAttribute('aria-expanded','false');
@@ -34,8 +50,9 @@
     for(const item of statuses)item.setAttribute('aria-checked',String(item===active));
     byId('profile-status').textContent=label;
     toggle.disabled=!unlocked;
-    toggle.title=hints[active.dataset.availability]||'Set status';
-    toggle.setAttribute('aria-label',`${byId('profile-name').textContent}, ${label}. Set status`);
+    const change=fr()?'Changer de statut':'Set status';
+    toggle.title=hints()[active.dataset.availability]||change;
+    toggle.setAttribute('aria-label',`${byId('profile-name').textContent}, ${label}. ${change}`);
   }
   function reset(){
     close();
@@ -44,6 +61,12 @@
   }
 
   toggle.addEventListener('click',()=>{if(menu.hidden)open();else close(true);});
+  // In a modal sidebar WebKit otherwise focuses the dialog on mousedown
+  // and dismisses this menu before the chosen item's click can fire.
+  menu.addEventListener('mousedown',event=>{
+    const item=event.target.closest('button:not(:disabled)');
+    if(item&&event.button===0){event.preventDefault();item.focus({preventScroll:true});}
+  });
   menu.addEventListener('click',event=>{
     const item=event.target.closest('button');if(!item)return;
     if(item.dataset.availability){choose(item);return;}

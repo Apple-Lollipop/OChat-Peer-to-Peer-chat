@@ -75,6 +75,13 @@ body[data-home-open=true] #voice-roster-panel{display:none!important}
   display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:42%;
   font-size:13px;color:var(--oc-green);font-weight:550;
 }
+#roster-speakers b{flex:none;font-variant-numeric:tabular-nums}
+#roster-speakers b:empty{display:none}
+#roster-speakers:focus-visible{outline:2px solid var(--oc-accent);outline-offset:3px;border-radius:4px}
+#voice-roster-panel{position:relative}
+#speaker-names{position:absolute;z-index:3;top:39px;right:10px;max-width:min(360px,92%);border-radius:8px;
+  padding:8px 12px;border:1px solid var(--oc-line);background:var(--oc-surface);color:var(--oc-text);
+  overflow-wrap:anywhere;box-shadow:0 6px 22px #0002;font-size:13px;pointer-events:none}
 #voice-roster-panel #roster-search{
   min-width:0;flex:0 1 190px;height:32px;min-height:32px;padding:4px 10px;
   font-size:13px;color:var(--oc-text);border:1px solid var(--oc-line);

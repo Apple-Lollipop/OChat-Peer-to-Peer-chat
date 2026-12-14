@@ -131,7 +131,10 @@ async function scene(browser,width,theme,language) {
   await page.waitForFunction(()=>!document.fullscreenElement);
   await send(1,'visual_available');await send(2,'visual_available');
   assert.equal((await invokeLog('watch_visual')).filter(v=>v.peer===('c'.repeat(64))).length,0);
-  await stage.locator('.stage-all').click();
+  const picker=stage.locator('.stage-picker');
+  const compact=await picker.isVisible();
+  if(compact)await picker.selectOption({index:1});
+  else await stage.locator('.stage-all').click();
   assert.equal(await cards.count(),3);
   assert.ok(await image.evaluate(node=>node.isConnected));
   await take('choices');
@@ -139,11 +142,16 @@ async function scene(browser,width,theme,language) {
   await send(1,'visual_packet');
   await second.locator('.video-image').waitFor();
   assert.ok(await image.evaluate(node=>node.isConnected));
-  assert.equal(await cards.locator('.visual-surface:visible').count(),2);
+  assert.equal(await cards.locator('.visual-surface:visible').count(),compact?1:2);
   assert.equal((await invokeLog('watch_visual')).some(v=>v.control.kind==='camera'),false);
   await take('grid');
-  await second.locator('.visual-focus').click();
-  assert.equal(await second.evaluate(node=>node.classList.contains('visual-focused')),true);
+  if(compact){
+    assert.ok(await second.locator('input').isVisible());
+    assert.ok((await second.locator('.visual-surface').boundingBox()).height>=140);
+  }else{
+    await second.locator('.visual-focus').click();
+    assert.equal(await second.evaluate(node=>node.classList.contains('visual-focused')),true);
+  }
   await send(0,'system_audio_state',{active:false});
   assert.equal(await first.getAttribute('data-sound'),'false');
   const before=(await invokeLog('watch_visual')).length;
@@ -153,7 +161,8 @@ async function scene(browser,width,theme,language) {
   await take('collapsed');
   await stage.locator('#collapse-video').click();
   assert.ok(await image.evaluate(node=>node.isConnected));
-  await stage.locator('.stage-all').click();
+  if(compact)await picker.selectOption({index:0});
+  else await stage.locator('.stage-all').click();
   // A reconfigured stream keeps its existing subscription, but late frames
   // from the previous encoding session must not overwrite the replacement.
   const old=await page.evaluate(()=>window.__stageSources[0].control);

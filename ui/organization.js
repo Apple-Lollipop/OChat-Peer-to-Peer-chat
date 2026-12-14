@@ -45,12 +45,12 @@
     origin=null;
   });
   function preference(id) { return conversationLayout.preferences?.[id] || {}; }
-  function editLabel(direct) { return t(direct ? 'Edit conversation' : 'Edit room'); }
+  function editLabel(direct) { return t(direct ? 'Edit conversation' : 'Personalize for me'); }
   function labels() {
     if (!target) return;
     const context=conversationContext(target);
     $('organization-title').textContent=editLabel(context.direct);
-    $('organization-label').textContent=t(context.direct?'Local nickname':'Room name');
+    $('organization-label').textContent=t(context.direct?'Local nickname':'Group name on this device');
     $('organization-nickname').placeholder=t(context.direct?'Enter a nickname':'Enter a room name');
     $('organization-original').textContent=context.title!==context.originalTitle
       ? t('Original name · {name}').replace('{name}',()=>context.originalTitle) : '';

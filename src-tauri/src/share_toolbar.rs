@@ -26,14 +26,9 @@ impl Toolbar {
     pub fn menu(&self, item: tauri::menu::MenuItem<tauri::Wry>) {
         *self.tray.lock().unwrap() = Some(item);
     }
-    fn set_menu(&self, active: bool, french: bool) {
+    fn set_menu(&self, active: bool) {
         let item = self.tray.lock().unwrap().clone();
         if let Some(item) = item {
-            let _ = item.set_text(if french {
-                "Arrêter le partage"
-            } else {
-                "Stop sharing"
-            });
             let _ = item.set_enabled(active);
         }
     }
@@ -44,8 +39,8 @@ impl Toolbar {
         }
         let last = current.take();
         drop(current);
-        if let Some(live) = last {
-            self.set_menu(false, live.french);
+        if last.is_some() {
+            self.set_menu(false);
         }
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.hide();
@@ -82,8 +77,8 @@ pub async fn screen_audience(
         french,
         protected: previous.is_none_or(|c| c.protected),
     });
-    if previous.is_none_or(|c| c.french != french) {
-        bar.set_menu(true, french);
+    if previous.is_none() {
+        bar.set_menu(true);
     }
     let mut protection = true;
     let mut available = true;

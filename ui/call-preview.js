@@ -6,6 +6,7 @@
   dialog.setAttribute('aria-labelledby','join-voice-title');
   dialog.innerHTML = `
     <h2 id="join-voice-title"></h2>
+    <div class="call-scroll">
     <span id="join-avatar" class="avatar" aria-hidden="true"></span>
     <p id="join-target" translate="no"></p>
     <p id="join-status"></p>
@@ -20,6 +21,7 @@
     <label class="checkbox-row"><span>Start with microphone muted</span><input type="checkbox" role="switch" id="join-muted"></label>
     <button class="secondary full" type="button" id="join-audio">Audio devices and levels</button>
     <p class="field-hint" id="join-privacy">Camera and screen sharing stay off until you enable them.</p>
+    </div>
     <div class="dialog-actions"><button class="secondary" id="join-cancel" type="button">Cancel</button><button type="button" class="primary" id="join-confirm">Join voice</button></div>`;
   document.body.append(dialog);
   $('join-audio').onclick = () => window.OchatProductivity.openAudio().catch(toast);
@@ -31,6 +33,88 @@
   new MutationObserver(update).observe($('accept-call'),{attributes:true,attributeFilter:['hidden']});
   $('call-dialog').addEventListener('close',()=>{ $('incoming-muted').checked=false; });
   const t=text=>window.OchatI18n?.t(text) || text;
+  const fr=()=>document.documentElement.lang.startsWith('fr');
+  window.addEventListener('ochat-language',()=>{
+    for(const id of ['quick-input','quick-output']){
+      const select=$(id);
+      if(!select)continue;
+      const system=select.querySelector('option[value=""]');
+      if(system)system.textContent=fr()?'Par défaut sur cet appareil':'System default';
+      const unavailable=select.querySelector('option[data-unavailable]');
+      if(unavailable)unavailable.textContent=fr()?'Appareil sélectionné indisponible':'Selected device unavailable';
+    }
+    const retry=$('quick-audio-retry');
+    if(retry){
+      retry.textContent=fr()?'Réessayer':'Try again';
+      if(!retry.hidden)retry.previousElementSibling.textContent=fr()?'Périphériques audio indisponibles. Vos réglages sont conservés.':'Could not load audio devices. Your settings are unchanged.';
+    }
+  });
+  const callDialog=$('call-dialog');
+  let presented=null,finished=null,clearCallNotice=null;
+  const reasons={
+    declined:['Call declined.','Appel refusé.'],
+    busy:['The participant is busy.','Votre correspondant est occupé.'],
+    timeout:['No answer.','Aucune réponse.'],
+    cancelled:['Call cancelled.','Appel annulé.'],
+    ended:['Call ended.','Appel terminé.'],
+    failed:['Call audio failed. Check Audio settings.','Échec audio de l’appel. Vérifiez les réglages audio.'],
+    disconnected:['Call ended: participant disconnected.','Appel terminé après la déconnexion du correspondant.']
+  };
+  function render(){
+    const calls=[state,...roomSnapshots.values()];
+    const snapshot=unlocked&&calls.find(s=>s?.room&&!deletedRooms.has(s.room.id)&&s.call&&s.call.id!==finished&&
+      s.call.status!=='active'&&(s===state||s.room.id!==selectedRoom));
+    if(!snapshot){
+      presented=null;
+      if(callDialog.open)callDialog.close();
+      return;
+    }
+    const call=snapshot.call,changed=presented?.id!==call.id||!callDialog.open;
+    if(changed){
+      clearCallNotice?.();clearCallNotice=null;
+      $('call-error').textContent='';
+      $('incoming-muted').checked=false;
+    }
+    presented={id:call.id,room:snapshot.room.id};
+    profileAvatar($('call-avatar'),call.name,snapshot.peers.find(p=>p.id===call.peer)?.avatar_hash,call.peer);
+    const ringing=call.status==='incoming';
+    const name=ringing?(fr()?call.name+' vous appelle':call.name+' is calling'):
+      call.status==='outgoing'?(fr()?'Appel vers '+call.name+'…':'Calling '+call.name+'…'):(fr()?'Connexion…':'Connecting…');
+    if($('call-title').textContent!==name)$('call-title').textContent=name;
+    $('call-description').textContent=t(ringing?'Your microphone stays off until you accept.':'Your microphone starts only after the call is accepted.');
+    $('accept-call').hidden=$('decline-call').hidden=incoming.hidden=!ringing;
+    $('cancel-call').hidden=ringing;
+    if(!callDialog.open)show(callDialog.id);
+    if(changed)$('call-title').focus({preventScroll:true});
+  }
+  async function respond(accept){
+    if(!presented)return;
+    const {id,room}=presented,generation=sessionGeneration;
+    const muted=$('incoming-muted').checked;
+    $('call-error').textContent='';
+    try{
+      if(!accept)return await invoke('end_call',{room});
+      // The native accept command targets the selected conversation. A ring
+      // alone never changes rooms or disturbs a draft in the current thread.
+      if(selectedRoom!==room)await selectRoom(room);
+      if(!unlocked||generation!==sessionGeneration||presented?.id!==id||selectedRoom!==room||state.call?.id!==id)return;
+      await invoke('accept_call',{id,muted});
+    }catch{
+      if(!unlocked||generation!==sessionGeneration||presented?.id!==id)return;
+      $('call-error').textContent=accept?(fr()?'Réponse impossible. Vérifiez le micro et les réglages audio, puis réessayez.':'Could not answer. Check your microphone and audio settings, then try again.'):
+        (fr()?'Impossible de raccrocher. Réessayez.':'Could not end the call. Try again.');
+    }
+  }
+  function ended(event){
+    if(presented&&event.room&&presented.room!==event.room)return;
+    finished=presented?.id||snapshotFor(event.room)?.call?.id||null;
+    presented=null;callDialog.close();
+    clearCallNotice?.();
+    const message=(reasons[event.reason]||reasons.ended)[fr()?1:0];
+    const clear=toast(message,event.reason==='failed'?'error':undefined);
+    clearCallNotice=typeof clear==='function'?clear:null;
+  }
+  window.addEventListener('ochat-language',()=>{if(callDialog.open)render();});
   const devices=[['join-input','input_device',true],['join-output','output_device',false]];
   let choice;
   function sync(){
@@ -166,6 +250,7 @@
         token.closePreview=null;
         track?.removeEventListener('ended',cancel);
         preview.removeEventListener('close',cancel);
+        window.OchatScreenShare?.clearSource();
         video.remove();
         preview.close();
         resolve(accepted && track?.readyState!=='ended');
@@ -194,5 +279,5 @@
   $('voice-bar').querySelector('.dock-heading').after(stop);
   new MutationObserver(()=>{stop.hidden=$('screen-button').getAttribute('aria-pressed')!=='true';})
     .observe($('screen-button'),{attributes:true,attributeFilter:['aria-pressed']});
-  window.OchatCalls={join,confirmScreen,sync};
+  window.OchatCalls={join,confirmScreen,sync,render,respond,ended};
 })();

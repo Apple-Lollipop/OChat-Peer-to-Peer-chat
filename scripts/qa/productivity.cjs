@@ -50,7 +50,7 @@ const output=path.resolve(__dirname,'../../releases/reports/productivity');
   assert.equal(await page.evaluate(()=>document.querySelector('#search-dialog').matches(':modal')),false);
   await page.screenshot({path:path.join(output,`${width}-search.png`)});await page.evaluate(()=>document.getElementById('search-dialog').close());
   await page.evaluate(()=>window.OchatProductivity.onEvent({type:'transfer',room:selectedRoom,id:'file',peer:'peer',name:'Peer',bytes:100,total:1000,status:'receiving'}));
-  await page.evaluate(()=>window.OchatProductivity.openTransfers());assert.ok((await page.locator('#transfer-center').textContent()).includes('receiving'));await page.keyboard.press('Escape');
+  await page.evaluate(()=>window.OchatProductivity.openTransfers());assert.ok((await page.locator('#transfer-center').textContent()).includes('Receiving'));await page.keyboard.press('Escape');
   await page.evaluate(()=>document.getElementById('workspace-focus').click());await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>document.body.dataset.workspaceFocus),'true');
   await page.locator('#workspace-restore').click();await page.waitForTimeout(100);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

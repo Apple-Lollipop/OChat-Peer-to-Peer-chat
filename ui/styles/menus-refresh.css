@@ -230,6 +230,36 @@ body.discord-shell :is(#emoji-dialog,#reaction-dialog) .emoji-grid button:is(:ho
   border-radius:8px;background:var(--oc-hover);outline-offset:-2px;
 }
 body.discord-shell #emoji-dialog #custom-grid .empty-small {font-size:13px;margin:6px 0 12px;color:var(--oc-muted)}
+/* User names, calendar dates and transfer destinations can be wider than a pane. */
+#confirm-dialog :is(#confirm-title,#confirm-description),
+body.discord-shell #room-notifications-dialog #room-notifications-name{margin-bottom:3px}
+body.discord-shell #room-notifications-dialog #notification-effective{margin:0 0 6px;line-height:1.35;color:var(--oc-accent)}
+#room-notifications-dialog :is(#room-notifications-name,#notification-effective),
+#transfer-center .transfer-center-item :is(strong,small,p){overflow-wrap:anywhere;white-space:normal;max-width:100%}
+#room-notifications-dialog select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+body.discord-shell #confirm-dialog #confirm-action.destructive{background:#b91e37;color:white;border:1px solid #98132a}
+body.discord-shell #confirm-dialog #confirm-action.destructive:hover{background:#98132a}
+#notification-test-status:empty{display:none}
+#transfer-center .transfer-actions{display:flex;flex-wrap:wrap;gap:6px}
+#transfer-center .transfer-actions button{white-space:normal;height:auto;min-height:34px}
+#transfer-center .transfer-center-item progress{width:100%;accent-color:var(--oc-accent)}
+#reaction-dialog #reaction-unicode{max-height:min(34dvh,290px);overflow-y:auto;align-content:start;margin-top:8px}
+#reaction-dialog #reaction-unicode .catalog-empty{grid-column:1/-1}
+#reaction-dialog #reaction-search{width:100%;margin-bottom:5px}
+#reaction-dialog .emoji-choice[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--oc-accent)}
+#history-calendar .calendar-nav{margin:8px 0}
+#history-calendar .calendar-nav strong::first-letter{text-transform:uppercase}
+#history-calendar .history-calendar-grid>:is(small,button){box-sizing:border-box;display:grid;place-items:center;justify-self:stretch;width:100%;min-width:0;min-height:26px;margin:0;padding:4px 0;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}
+#history-calendar .history-calendar-grid button{height:clamp(30px,5.3dvh,42px)}
+#history-calendar .history-calendar-grid button[aria-current=date]{font-weight:750;box-shadow:inset 0 0 0 2px currentColor}
+#history-calendar .history-calendar-grid button[aria-pressed=true]{background:var(--oc-selected);color:var(--oc-accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+#history-calendar .field-hint{margin-bottom:0}
+#command-palette .command-result[aria-disabled=true] small{font-weight:600}
+@media(max-height:600px){
+  body.discord-shell #history-calendar[open]{padding-block:12px}
+  #history-calendar .productivity-heading,#history-calendar .productivity-field{margin-block:0}
+  #history-calendar .history-calendar-grid{row-gap:2px}
+}
 @supports (appearance:base-select) {
   :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select,
   :is(#room-notifications-dialog,#channel-editor-dialog,#room-management,#quick-audio) select::picker(select) {appearance:base-select}

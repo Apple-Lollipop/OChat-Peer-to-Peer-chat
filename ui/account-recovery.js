@@ -2,6 +2,7 @@
 (() => {
   let api, current = '', epoch = 0, busy = false, resetToken = null;
   const get = id => document.getElementById(id);
+  const text = value => window.OchatI18n?.t(value) ?? value;
   const fresh = (token, generation) => epoch === token && !api.context().unlocked && api.context().generation === generation;
   function clear() {
     for (const id of ['recover-account-key','recover-account-password','recover-account-confirm','reset-account-confirmation']) get(id).value = '';
@@ -20,12 +21,13 @@
     controls.forEach(([node]) => { node.disabled = true; });
     const submit = form?.querySelector('[type=submit]'), label = submit?.textContent;
     if (form) { form.querySelector('.form-error').textContent = ''; form.setAttribute('aria-busy','true'); }
-    if(submit)submit.textContent=form.id==='recover-password-form'?'Updating password…':resetToken?'Deleting account…':'Preparing confirmation…';
+    if(submit)submit.textContent=text(form.id==='recover-password-form'?'Updating password…':resetToken?'Deleting account…':'Preparing confirmation…');
     try { await task(() => fresh(token, generation)); }
-    catch (error) { if (fresh(token, generation)) { if(current==='reset-account')resetToken=null; if (form) form.querySelector('.form-error').textContent = String(error?.message || error); else api.toast(error); } }
+    catch (error) { if (fresh(token, generation)) { if(current==='reset-account')resetToken=null; if (form) form.querySelector('.form-error').textContent = text(String(error?.message || error)); else api.toast(error); } }
     finally {
       controls.forEach(([node,disabled]) => { node.disabled = disabled; }); if(submit)submit.textContent=label;form?.removeAttribute('aria-busy');busy = false; readyToReset();
       if(current!==originalMode){const target=current==='unlock'?'unlock-password':current==='create'?'account-name':null;if(target)get(target).focus();}
+      else if(current==='reset-account'&&resetToken)get('reset-account-ack').focus();
     }
   }
   function modeChanged(mode) {
@@ -53,7 +55,13 @@
       get('recover-password-form').onsubmit = event => {
         event.preventDefault();
         if (get('recover-account-password').value !== get('recover-account-confirm').value) {
-          event.currentTarget.querySelector('.form-error').textContent = 'Passwords do not match.'; return;
+          const confirm=get('recover-account-confirm');
+          event.currentTarget.querySelector('.form-error').textContent = text('Passwords do not match.');
+          confirm.setAttribute('aria-invalid','true');
+          confirm.addEventListener('input',()=>confirm.removeAttribute('aria-invalid'),{once:true});
+          confirm.focus({preventScroll:true});
+          event.currentTarget.querySelector('[type=submit]').scrollIntoView?.({block:'nearest'});
+          return;
         }
         run(event.currentTarget, async alive => {
           await api.invoke('recover_local_password', {recoveryKey:get('recover-account-key').value.trim(),password:get('recover-account-password').value});

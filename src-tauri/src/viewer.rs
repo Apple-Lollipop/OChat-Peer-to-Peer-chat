@@ -14,6 +14,7 @@ pub struct Target {
     token: Uuid,
     title: String,
     theme: String,
+    french: bool,
 }
 #[derive(Default)]
 pub struct Viewer {
@@ -176,6 +177,7 @@ pub async fn open_visual_viewer(
     peer: String,
     kind: VisualKind,
     session: Uuid,
+    french: Option<bool>,
 ) -> Reply<()> {
     let _guard = state.account_guard.lock().await;
     if kind == VisualKind::SystemAudio {
@@ -187,8 +189,10 @@ pub async fn open_visual_viewer(
         .into_iter()
         .find(|s| s.room.as_ref().is_some_and(|r| r.id == room) && s.voice)
         .ok_or("This voice session has ended")?;
+    let settings = account.settings();
+    let french = french.unwrap_or(settings.workspace.language == "fr");
     let name = if peer == snapshot.id {
-        "You".into()
+        String::from(if french { "Vous" } else { "You" })
     } else {
         snapshot
             .peers
@@ -200,10 +204,11 @@ pub async fn open_visual_viewer(
     let title = format!(
         "{} · {}",
         name,
-        if kind == VisualKind::Screen {
-            "Screen"
-        } else {
-            "Camera"
+        match (kind == VisualKind::Screen, french) {
+            (true, true) => "Écran",
+            (true, false) => "Screen",
+            (false, true) => "Caméra",
+            (false, false) => "Camera",
         }
     );
     let target = Target {
@@ -218,7 +223,8 @@ pub async fn open_visual_viewer(
         session,
         token: Uuid::new_v4(),
         title: title.clone(),
-        theme: account.settings().theme,
+        theme: settings.theme,
+        french,
     };
     *state.effects.viewer.target.lock().unwrap() = Some(target.clone());
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -294,6 +300,7 @@ mod tests {
             token: Uuid::new_v4(),
             title: String::new(),
             theme: "dark".into(),
+            french: false,
         });
         assert!(viewer.allows_keyframe(room, "peer", &control));
         assert!(!viewer.allows_keyframe(Uuid::new_v4(), "peer", &control));

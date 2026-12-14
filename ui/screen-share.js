@@ -203,12 +203,20 @@
   facts.append(source,target,soundState);
   previewDialog.querySelector('.preview-slot').after(facts);
   $('preview-confirm').textContent='Start sharing now';
-  function preview(video,prefs,voice){
+  source.className='preview-source';source.translate=false;source.dir='auto';
+  function clearSource(){
+    source.textContent='';source.removeAttribute('title');
+    facts.setAttribute('aria-label',t('Capture target'));
+  }
+  function preview(video,prefs,voice,sourceName){
     const track=video.srcObject?.getVideoTracks()[0];
     const surface=video.dataset.displaySurface||track?.getSettings?.().displaySurface;
     previewHead.name.textContent=destination(voice);
     $('preview-title').textContent=t('Screen preview');
-    source.textContent=t(({window:'Window',monitor:'Display',browser:'Browser tab'})[surface] || 'Screen sharing');
+    const type=t(({window:'Window',monitor:'Display',browser:'Browser tab'})[surface] || 'Screen sharing');
+    const name=sourceName||track?.label;
+    source.title=source.textContent=name&&type!==name?(surface==='monitor'?name:type+' · '+name):type;
+    facts.setAttribute('aria-label',source.textContent);
     target.textContent=rateLabel(prefs.height,prefs.fps,prefs.compatibility);
     soundState.textContent=t(prefs.share_audio?'App audio on':'App audio off');
     soundState.classList.toggle('has-audio',prefs.share_audio);
@@ -216,5 +224,5 @@
   for(const [panel,header] of [[dialog,head],[previewDialog,previewHead]]){
     panel.addEventListener('close',()=>{if(!panel.open)header.name.textContent='';});
   }
-  window.OchatScreenShare={prepare,preview};
+  window.OchatScreenShare={prepare,preview,clearSource};
 })();

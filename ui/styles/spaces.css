@@ -88,7 +88,10 @@ body[data-space=groups] #navigation-dialog #navigation-rooms .room-conversation.
   min-width:0;margin:-3px 6px 5px 36px;padding:0;border:0;background:transparent;
   color:var(--oc-muted);font-size:12px;line-height:18px;
 }
-#navigation-dialog .group-presence-empty{margin-inline-start:42px;padding-block:1px 3px}
+#navigation-dialog .group-presence-empty{
+  margin-inline-start:42px;padding-block:1px 3px;
+  -webkit-user-select:none;user-select:none;cursor:default;
+}
 #navigation-dialog .group-presence-summary{
   display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;cursor:pointer;list-style:none;
 }

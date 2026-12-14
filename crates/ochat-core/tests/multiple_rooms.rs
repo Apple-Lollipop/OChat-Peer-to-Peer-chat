@@ -58,7 +58,10 @@ async fn rooms_share_one_identity_and_keep_background_connections_and_offline_me
     alice.send_text("Second only").await.unwrap();
     message(&mut events, second, "Second only").await;
     bob.select_room(first).await.unwrap();
-    bob.leave().await;
+    assert!(bob.leave_if_selected(second).await.is_err());
+    assert_eq!(bob.snapshot().room.unwrap().id, first);
+    assert_eq!(bob.snapshots().len(), 2);
+    bob.leave_if_selected(first).await.unwrap();
     wait_until(|| {
         alice
             .participants(first)

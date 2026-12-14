@@ -74,7 +74,23 @@
   const shared=node('p','field-hint');shared.id='peer-shared-rooms';$('peer-relationship').after(shared);
   const photo=node('dialog','photo-viewer');photo.id='profile-photo-dialog';const heading=node('div','panel-heading'),name=node('h2');name.id='photo-viewer-name';const close=button('Close',()=>photo.close());heading.append(name,close);const image=node('img');image.id='photo-viewer-image';image.alt='';photo.append(heading,image);photo.addEventListener('close',()=>{image.removeAttribute('src');image.alt='';name.textContent='';});photo.addEventListener('click',e=>{if(e.target===photo)photo.close();});document.body.append(photo);
   $('peer-avatar').setAttribute('role','button');$('peer-avatar').onclick=()=>{const img=$('peer-avatar').querySelector('img');if(img?.src)showPhoto(img.src,$('peer-name').textContent,$('peer-avatar').dataset.avatarHash);};$('peer-avatar').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('peer-avatar').click();}};
-  for(const id of ['room-illustration','profile-photo-preview']){const avatar=$(id);if(!avatar)continue;avatar.setAttribute('role','button');avatar.tabIndex=0;avatar.setAttribute('aria-label',id==='room-illustration'?'View room illustration':'View your profile photo');avatar.addEventListener('click',()=>{const img=avatar.querySelector('img');if(img?.src)showPhoto(img.src,avatar.dataset.avatarName||'Photo',avatar.dataset.avatarHash);});avatar.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();avatar.click();}});}
+  for(const id of ['room-illustration','profile-photo-preview']){
+   const avatar=$(id);if(!avatar)continue;
+   const profile=id==='profile-photo-preview';
+   avatar.setAttribute('role','button');avatar.tabIndex=0;
+   const refreshAvatarLabel=()=>{
+    const text=profile?(avatar.querySelector('img')?.src?'View your profile photo':'Choose profile photo…'):'View room illustration';
+    avatar.setAttribute('aria-label',window.OchatI18n?.t?.(text)||text);
+   };
+   if(profile&&window.MutationObserver)new MutationObserver(refreshAvatarLabel).observe(avatar,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
+   window.addEventListener('ochat-language',refreshAvatarLabel);refreshAvatarLabel();
+   avatar.addEventListener('click',()=>{
+    const img=avatar.querySelector('img');
+    if(img?.src)showPhoto(img.src,avatar.dataset.avatarName||'Photo',avatar.dataset.avatarHash);
+    else if(profile)$('choose-profile-photo').click();
+   });
+   avatar.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();avatar.click();}});
+  }
   const observer=window.IntersectionObserver;if(observer)imageObserver=new observer(entries=>{for(const entry of entries)if(entry.isIntersecting){imageObserver.unobserve(entry.target);entry.target._load?.();}},{rootMargin:'200px'});
   document.addEventListener('paste',paste);
   document.addEventListener('keydown',event=>{

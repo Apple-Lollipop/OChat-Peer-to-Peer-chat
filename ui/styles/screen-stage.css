@@ -136,7 +136,9 @@ body.discord-shell:is([data-stage-mode=offers],[data-stage-mode=collapsed])[data
   #visual-stage[data-mode] .stream-volume{flex-basis:82px}
 }
 @container stream (max-width:365px){
-  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stream-volume{display:none}
+  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) figcaption{flex-wrap:wrap;row-gap:0}
+  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stream-volume{display:flex;order:6;flex:1 0 100%}
+  #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stream-volume output{display:block}
   #visual-stage[data-mode] .visual-card[data-watching=true]:not(.visual-focused) .stage-identity svg{display:none}
   #visual-stage[data-mode] .visual-card[data-watching=true] .visual-card-tools{gap:0}
   #visual-stage[data-mode] .visual-card[data-watching=false] figcaption{gap:4px;padding-inline:8px}
@@ -170,3 +172,12 @@ body.discord-shell:is([data-stage-mode=offers],[data-stage-mode=collapsed])[data
 @media(forced-colors:active){
   #visual-stage[data-mode] :is(button,.visual-card){border:1px solid ButtonBorder}
 }
+#visual-stage .stage-picker{flex:1;min-width:0;width:auto;height:32px;padding:2px 6px;border-radius:7px;background:var(--oc-surface);color:var(--oc-text);border:1px solid var(--oc-line);font:inherit}
+#visual-stage .stage-picker:focus-visible{outline:2px solid var(--oc-accent)}
+#visual-stage[data-mode] :is(.stage-picker,#visual-room-name)[hidden],#visual-stage[data-mode] #visual-grid .stage-offpage{display:none}
+body[data-compact-video=true] #visual-stage #visual-grid{grid-template-rows:minmax(0,1fr)}
+body[data-compact-video=true] #visual-stage[data-single=false] .visual-focus{display:none}
+#visual-stage .stage-picker:not([hidden])~.stage-badge{display:none}
+body[data-compact-video=true] #conversation-panel>#timeline{visibility:hidden;flex:0 0 0;min-height:0;padding:0}
+body[data-compact-video=true] #conversation-panel:has(.stage-picker:not([hidden]))>#composer:not(:focus-within){display:none}
+body[data-compact-video=true] #visual-stage #collapse-video{color:var(--oc-accent);background:var(--oc-selected);padding-inline:9px}

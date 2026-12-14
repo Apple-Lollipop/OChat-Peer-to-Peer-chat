@@ -207,15 +207,14 @@
   // Keep the actual fields in place in the tab order, with actions at the end.
   const notices=$('room-notifications-dialog');
   const snooze=$('notification-snooze').closest('label');
-  const pauseInfo=snooze.nextElementSibling;
   const fields=make('div','notice-fields');
   for(const select of notices.querySelectorAll(':scope > select')){
     const label=notices.querySelector('label[for="'+select.id+'"]');
     fields.append(make('div','notice-row',label,select));
   }
   snooze.classList.add('notice-row');
-  fields.append(snooze,pauseInfo);
-  $('room-notifications-name').after(fields);
+  fields.append(snooze);
+  $('notification-effective').after(fields);
   const form=$('channel-editor-form');
   const moves=make('div','channel-tools',$('channel-move-up'),$('channel-move-down'),$('channel-delete'));
   form.querySelector('.dialog-actions').before(moves);

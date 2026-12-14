@@ -13,7 +13,35 @@ function controlsFixture(){
   return original(c,a);
  };
 }
-async function composerBounds(page,mode){await page.evaluate(()=>{document.getElementById('toast').hidden=true;clearTimeout(toastTimer);});await page.waitForTimeout(200);const result=await page.evaluate(()=>{const box=id=>{const n=document.getElementById(id),r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height,left:r.left,right:r.right,client:n.clientHeight,scroll:n.scrollHeight};};const t=document.getElementById('timeline');t.scrollTop=0;const before=t.scrollTop;t.scrollTop=t.scrollHeight;return {composer:box('composer'),send:box('send-button'),message:box('message'),timeline:box('timeline'),timelineScrollMoved:t.scrollTop!==before,height:innerHeight};});console.log(mode,JSON.stringify(result));assert.ok(result.composer.top>=0&&result.composer.bottom<=result.height,JSON.stringify(result));assert.ok(result.send.top>=0&&result.send.bottom<=result.height,JSON.stringify(result));return result;}
+async function composerBounds(page,mode){
+  await page.evaluate(()=>{document.getElementById('toast').hidden=true;clearTimeout(toastTimer);});
+  await page.waitForTimeout(200);
+  const measure=()=>page.evaluate(()=>{
+    const box=id=>{
+      const n=document.getElementById(id),r=n.getBoundingClientRect();
+      return {top:r.top,bottom:r.bottom,height:r.height,left:r.left,right:r.right,client:n.clientHeight,scroll:n.scrollHeight};
+    };
+    const t=document.getElementById('timeline');
+    t.scrollTop=0;const before=t.scrollTop;t.scrollTop=t.scrollHeight;
+    return {composer:box('composer'),send:box('send-button'),message:box('message'),timeline:box('timeline'),timelineScrollMoved:t.scrollTop!==before,height:innerHeight,width:innerWidth};
+  });
+  const check=result=>{
+    assert.ok(result.composer.top>=0&&result.composer.bottom<=result.height,JSON.stringify(result));
+    assert.ok(result.send.top>=0&&result.send.bottom<=result.height,JSON.stringify(result));
+  };
+  const blank=await measure();
+  check(blank);
+  // Sending is hidden for an empty draft. Measure the actual action as well.
+  const message=page.locator('#message');
+  await message.fill('Review draft');
+  await page.locator('#send-button').waitFor();
+  const result=await measure();
+  check(result);
+  assert.ok(result.send.height>0&&result.send.left>=0&&result.send.right<=result.width,JSON.stringify(result));
+  await message.fill('');
+  console.log(mode,JSON.stringify(result));
+  return result;
+}
 (async()=>{
  fs.mkdirSync(output,{recursive:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,channel:'msedge'}),checks=[];
  try{for(const theme of ['light','dark'])for(const width of [480]){
@@ -22,21 +50,63 @@ async function composerBounds(page,mode){await page.evaluate(()=>{document.getEl
   const author=await page.locator('.message-author').first().boundingBox();assert.ok(author.height>=28&&author.width>=28,JSON.stringify(author));
   if(!await page.locator('#settings-button').isVisible())await page.locator('#navigation-toggle').click();await page.locator('#settings-button').click();
   for(const tab of ['appearance','audio','notifications','account','privacy']){
-   await page.locator(`[data-settings-tab="${tab}"]`).click();await page.locator('.settings-content').evaluate(n=>n.scrollTop=0);
+   if(await page.locator('#settings-section').isVisible())await page.locator('#settings-section').selectOption(tab);
+   else await page.locator(`[data-settings-tab="${tab}"]`).click();
+   await page.locator('#settings-panel-'+tab).waitFor();
+   await page.locator('.settings-content').evaluate(n=>n.scrollTop=0);
    const dialog=page.locator('#settings-dialog');assert.ok(await page.locator('#settings-save').isVisible());assert.ok(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
    await page.screenshot({path:path.join(output,`${theme}-${width}-settings-${tab}.png`)});
   }
   await page.locator('#settings-cancel').click();await page.evaluate(()=>{settings.tor_enabled=true;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__qaCopiedLink=value}});openExternalLink('https://example.com/privacy-test');});await page.locator('#external-link-dialog').waitFor();assert.equal(await page.evaluate(()=>window.__qaCalls.some(c=>c.command==='open_link')),false);await page.screenshot({path:path.join(output,`${theme}-${width}-tor-browser-confirmation.png`)});await page.locator('#external-link-copy').click();assert.equal(await page.evaluate(()=>window.__qaCopiedLink),'https://example.com/privacy-test');assert.equal(await page.evaluate(()=>window.__qaCalls.some(c=>c.command==='open_link')),false);await page.evaluate(()=>settings.tor_enabled=false);await page.locator('#emoji-button').click();await page.keyboard.press('Control+f');assert.equal(await page.locator('#emoji-dialog').evaluate(n=>n.open),false);assert.equal(await page.locator('#search-dialog').evaluate(n=>n.open),true);await page.keyboard.press('Escape');assert.equal(await page.locator('#search-dialog').evaluate(n=>n.open),false);await page.evaluate(()=>document.getElementById('room-access-button').click());await page.locator('#room-management').waitFor();assert.ok(await page.locator('#room-management').evaluate(n=>n.scrollWidth<=n.clientWidth+1));await page.screenshot({path:path.join(output,`${theme}-${width}-room-settings.png`)});await page.locator('#room-management .workspace-heading button').click();
-  await page.evaluate(async()=>{const id=state.channels.find(c=>c.kind==='voice').id;await window.__TAURI__.core.invoke('join_voice_channel',{room:state.room.id,channel:id});state={...state,voice:true,voice_channel:id,voice_session:'qa-active'};roomSnapshots.set(state.room.id,state);render();});
+  // Keep the mock's voice session on the channel change and the return to chat.
+  const voiceChannel=page.locator('#room-channels [data-kind=voice] .channel-select').first();
+  if(!await voiceChannel.isVisible())await page.locator('#navigation-toggle').click();
+  await voiceChannel.click();
+  await page.locator('#join-confirm').click();
+  await page.locator('#voice-bar').waitFor();
+  const voiceSession=await page.evaluate(()=>state.voice_session);
+  assert.ok(voiceSession);
   if(!await page.locator('#mute-button').isVisible())await page.locator('#navigation-toggle').click();await page.screenshot({path:path.join(output,`${theme}-${width}-voice-actions.png`)});await page.evaluate(()=>{if(innerWidth<900)document.getElementById('navigation-dialog').close();});await composerBounds(page,theme+'-voice-no-video');
   for(const id of ['voice-diagnostics-button','dock-audio-settings','mute-button','deafen-button','camera-button','screen-button','stop-voice']){assert.equal(await page.locator('#'+id).isVisible(),true,id);assert.ok(await page.locator('#'+id).evaluate(n=>getComputedStyle(n,'::before').maskImage!=='none'),id+' icon');}
   await page.evaluate(()=>{if(innerWidth<900)document.getElementById('navigation-dialog').close();});
   await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=960;canvas.height=540;const c=canvas.getContext('2d');c.fillStyle='#172431';c.fillRect(0,0,960,540);c.fillStyle='#263c50';c.fillRect(30,30,180,480);c.fillStyle='#eef3f7';c.font='32px sans-serif';c.fillText('Project notes',250,90);c.font='22px sans-serif';c.fillText('The next release is ready to review.',250,145);c.fillStyle='#6e9fbe';for(let i=0;i<4;i++)c.fillRect(250,190+i*60,570-i*50,16);window.__qaStreamData=canvas.toDataURL('image/jpeg').split(',')[1];window.__qaScreen={session:'qa-share',media:state.voice_channel,connection:'join-maya',kind:'screen',profile:{codec:'jpeg',width:960,height:540,fps:10}};await handleEvent({type:'visual_available',room:state.room.id,peer:'b'.repeat(64),control:window.__qaScreen});});
-  await page.locator('.visual-watch').click();await page.evaluate(async()=>{await handleEvent({type:'visual_packet',room:state.room.id,peer:'b'.repeat(64),control:window.__qaScreen,sequence:1,timestamp:0,key:true,data:window.__qaStreamData});});await page.locator('.visual-card .video-image').waitFor();await page.waitForTimeout(120);const geometry=await page.evaluate(()=>{const grid=document.getElementById('visual-grid'),surface=document.querySelector('.visual-focused .visual-surface'),caption=document.querySelector('.visual-focused figcaption'),g=grid.getBoundingClientRect(),s=surface.getBoundingClientRect(),c=caption.getBoundingClientRect();return {gridTop:g.top,gridBottom:g.bottom,surfaceTop:s.top,surfaceBottom:s.bottom,surfaceHeight:s.height,captionBottom:c.bottom,scrollTop:grid.scrollTop,client:grid.clientHeight,scroll:grid.scrollHeight,panel:document.getElementById('conversation-panel').clientHeight,siblings:[...document.getElementById('conversation-panel').children].map(n=>({id:n.id,cls:n.className,height:n.getBoundingClientRect().height,margin:getComputedStyle(n).margin,position:getComputedStyle(n).position,display:getComputedStyle(n).display}))};});assert.ok(geometry.surfaceHeight>=80,JSON.stringify(geometry));assert.ok(geometry.surfaceTop>=geometry.gridTop-1&&geometry.surfaceBottom<=geometry.gridBottom+1,JSON.stringify(geometry));assert.equal(geometry.scrollTop,0);assert.ok(geometry.scroll<=geometry.client+2,JSON.stringify(geometry));await composerBounds(page,theme+'-screen-focus');await page.screenshot({path:path.join(output,`${theme}-${width}-screen-focus.png`)});await page.locator('.visual-focus').click();assert.equal(await page.locator('#visual-grid').evaluate(n=>n.classList.contains('has-focus')),false);await page.locator('.visual-focus').click();await page.evaluate(()=>{const channel=state.voice_channel;document.querySelector('#room-channels [data-channel="'+channel+'"] .channel-select').click();});await page.waitForFunction(()=>document.body.dataset.voiceView==='true');await page.screenshot({path:path.join(output,`${theme}-${width}-voice-screen-stage.png`)});await page.evaluate(()=>document.querySelector('#voice-channel-view .roster-back').click());await page.waitForFunction(()=>document.body.dataset.voiceView==='false');await page.locator('.visual-watch').click();
+  await page.locator('.visual-watch').click();await page.evaluate(async()=>{await handleEvent({type:'visual_packet',room:state.room.id,peer:'b'.repeat(64),control:window.__qaScreen,sequence:1,timestamp:0,key:true,data:window.__qaStreamData});});await page.locator('.visual-card .video-image').waitFor();await page.waitForTimeout(120);const geometry=await page.evaluate(()=>{const grid=document.getElementById('visual-grid'),surface=document.querySelector('.visual-focused .visual-surface'),caption=document.querySelector('.visual-focused figcaption'),g=grid.getBoundingClientRect(),s=surface.getBoundingClientRect(),c=caption.getBoundingClientRect();return {gridTop:g.top,gridBottom:g.bottom,surfaceTop:s.top,surfaceBottom:s.bottom,surfaceHeight:s.height,captionBottom:c.bottom,scrollTop:grid.scrollTop,client:grid.clientHeight,scroll:grid.scrollHeight,panel:document.getElementById('conversation-panel').clientHeight,siblings:[...document.getElementById('conversation-panel').children].map(n=>({id:n.id,cls:n.className,height:n.getBoundingClientRect().height,margin:getComputedStyle(n).margin,position:getComputedStyle(n).position,display:getComputedStyle(n).display}))};});assert.ok(geometry.surfaceHeight>=80,JSON.stringify(geometry));assert.ok(geometry.surfaceTop>=geometry.gridTop-1&&geometry.surfaceBottom<=geometry.gridBottom+1,JSON.stringify(geometry));assert.equal(geometry.scrollTop,0);assert.ok(geometry.scroll<=geometry.client+2,JSON.stringify(geometry));const focused=await composerBounds(page,theme+'-screen-focus');await page.screenshot({path:path.join(output,`${theme}-${width}-screen-focus.png`)});
+  const toggle=page.locator('#collapse-video');
+  assert.match(await toggle.getAttribute('aria-label'),/^(Chat|Discussion)$/);
+  await toggle.click();
+  await page.locator('#timeline').waitFor();
+  assert.equal(await page.locator('#visual-grid').isVisible(),false);
+  assert.match(await toggle.getAttribute('aria-label'),/^(Video|Vidéo)$/);
+  const chat=await composerBounds(page,theme+'-screen-chat');
+  assert.ok(chat.timeline.height>=100&&chat.timeline.height>focused.timeline.height);
+  assert.ok(chat.timelineScrollMoved);
+  const visibleMessage=await page.locator('#timeline [data-message-id]').last().evaluate(node=>{
+    const clip=document.getElementById('timeline').getBoundingClientRect();
+    const r=node.getBoundingClientRect();
+    return Math.min(clip.bottom,r.bottom)-Math.max(clip.top,r.top);
+  });
+  assert.ok(visibleMessage>=24,JSON.stringify({chat,visibleMessage}));
+  await page.screenshot({path:path.join(output,`${theme}-${width}-screen-chat.png`)});
+  await toggle.click();
+  await page.locator('.visual-card .video-image').waitFor();
+  await page.locator('.visual-focus').click();assert.equal(await page.locator('#visual-grid').evaluate(n=>n.classList.contains('has-focus')),false);await page.locator('.visual-focus').click();
+  const frame=await page.locator('.visual-card .video-image').elementHandle();
+  if(!await voiceChannel.isVisible())await page.locator('#navigation-toggle').click();
+  await voiceChannel.click();
+  await page.waitForFunction(()=>document.body.dataset.voiceView==='true');
+  await page.screenshot({path:path.join(output,`${theme}-${width}-voice-screen-stage.png`)});
+  await page.locator('#voice-channel-view .roster-back').click();
+  await page.waitForFunction(()=>document.body.dataset.voiceView==='false');
+  assert.equal(await page.evaluate(()=>state.voice_session),voiceSession);
+  assert.ok(await frame.evaluate(image=>image.isConnected));
+  assert.equal(await page.locator('.visual-card').getAttribute('data-watching'),'true');
+  await page.locator('.visual-watch').click();
+  await page.locator('.visual-card[data-watching="false"]').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__qaCalls.filter(call=>call.command==='watch_visual').map(call=>call.args.watching)),[true,false]);
 
   await page.evaluate(async()=>{await handleEvent({type:'message',room:state.room.id,channel:state.text_channel,id:'blur-preview',peer:'b'.repeat(64),name:'Maya',text:'ochat-image:'+'d'.repeat(64),timestamp:Date.now(),emojis:[]});});
   await page.locator('.message-image-media.has-preview').waitFor();const blur=page.locator('.message-image-blur');assert.match(await blur.evaluate(n=>getComputedStyle(n).filter),/blur/);await page.screenshot({path:path.join(output,`${theme}-${width}-blur-preview.png`)});await page.evaluate(()=>window.__qaResolveImage());await page.locator('.message-image-media.ready').waitFor();await page.screenshot({path:path.join(output,`${theme}-${width}-image-ready.png`)});
-  assert.deepEqual(errors,[]);checks.push({theme,width,height,geometry,settings:true,roomSettings:true,voiceIcons:true,blurPreview:true,ready:true});await page.close();
+  assert.deepEqual(errors,[]);checks.push({theme,width,height,geometry,focused,chat,visibleMessage,settings:true,roomSettings:true,voiceIcons:true,blurPreview:true,ready:true});await page.close();
  }}finally{await browser.close();await new Promise(r=>server.close(r));}
  fs.writeFileSync(path.join(output,'controls.json'),JSON.stringify({engine:'Edge headless',nativeIPC:'fixture',checks},null,2));console.log(checks.length+' settings/room/voice/blur layouts passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

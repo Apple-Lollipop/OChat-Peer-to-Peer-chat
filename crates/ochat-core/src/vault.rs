@@ -518,6 +518,21 @@ impl Vault {
     pub fn put<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         self.put_in(&self.db.lock().unwrap(), key, value)
     }
+    // Keep an integration's secret in its own encrypted record. A failed
+    // second write must not leave the visible preferences half committed.
+    pub(crate) fn put_settings_with<T: Serialize>(
+        &self,
+        settings: &crate::settings::Settings,
+        key: &str,
+        integration: &T,
+    ) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        self.write_object_in(&tx, "profile/settings", settings)?;
+        self.write_object_in(&tx, key, integration)?;
+        tx.commit()?;
+        Ok(())
+    }
     fn put_in<T: Serialize>(&self, db: &Connection, key: &str, value: &T) -> Result<()> {
         let object = self.write_object_in(db, key, value)?;
         self.note_history_write(db, &object);
@@ -1271,6 +1286,7 @@ impl Vault {
             let mut settings: Settings = vault.get("profile/settings")?.unwrap_or_default();
             settings.audio.input_device = None;
             settings.audio.output_device = None;
+            settings.workspace.normalize_legacy_quiet_hours();
             settings.validate()?;
             vault.put("profile/settings", &settings)?;
             drop(vault);

@@ -165,6 +165,40 @@ mod native {
     use gstreamer::{self as gst, prelude::*};
     use ochat_core::visual::{MAX_JPEG, MAX_PACKET, VisualCodec, VisualKind, VisualProfile};
     use std::os::fd::AsRawFd;
+
+    fn portal_error(error: ashpd::Error) -> anyhow::Error {
+        let code = match error {
+            ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)
+            | ashpd::Error::Portal(ashpd::PortalError::Cancelled(_)) => "screen_portal_cancelled",
+            ashpd::Error::Portal(ashpd::PortalError::NotAllowed(_)) => "screen_portal_denied",
+            ashpd::Error::PortalNotFound(_) => "screen_portal_unavailable",
+            ashpd::Error::RequiresVersion(_, _) => "screen_portal_unsupported",
+            _ => "screen_portal_session",
+        };
+        anyhow::anyhow!(code)
+    }
+
+    #[test]
+    fn distinguishes_picker_cancellation_from_denial_and_startup_failure() {
+        use ashpd::{Error, PortalError, desktop::ResponseError};
+        for (error, code) in [
+            (
+                Error::Response(ResponseError::Cancelled),
+                "screen_portal_cancelled",
+            ),
+            (
+                Error::Portal(PortalError::Cancelled(String::new())),
+                "screen_portal_cancelled",
+            ),
+            (
+                Error::Portal(PortalError::NotAllowed(String::new())),
+                "screen_portal_denied",
+            ),
+            (Error::NoResponse, "screen_portal_session"),
+        ] {
+            assert_eq!(portal_error(error).to_string(), code);
+        }
+    }
     struct Pipeline(gst::Pipeline);
     impl Pipeline {
         fn ended(&self) -> bool {
@@ -200,28 +234,27 @@ mod native {
             Ok(portal) => portal,
             Err(_) => {
                 capture.stop();
-                anyhow::bail!(
-                    "The desktop screen-sharing portal is unavailable. Check xdg-desktop-portal and your desktop backend"
-                );
+                anyhow::bail!("screen_portal_unavailable");
             }
         };
         let session = match portal.create_session(Default::default()).await {
             Ok(session) => session,
             Err(e) => {
                 capture.stop();
-                return Err(e.into());
+                return Err(portal_error(e));
             }
         };
         let setup = async {
-            let sources =
-                portal.available_source_types().await? & (SourceType::Monitor | SourceType::Window);
-            ensure!(
-                !sources.is_empty(),
-                "This desktop does not offer screen or window sharing"
-            );
+            let sources = portal
+                .available_source_types()
+                .await
+                .map_err(portal_error)?
+                & (SourceType::Monitor | SourceType::Window);
+            ensure!(!sources.is_empty(), "screen_portal_unsupported");
             let cursor = if portal
                 .available_cursor_modes()
-                .await?
+                .await
+                .map_err(portal_error)?
                 .contains(CursorMode::Embedded)
             {
                 CursorMode::Embedded
@@ -237,24 +270,29 @@ mod native {
                         .set_cursor_mode(cursor)
                         .set_persist_mode(PersistMode::DoNot),
                 )
-                .await?
-                .response()?;
+                .await
+                .map_err(portal_error)?
+                .response()
+                .map_err(portal_error)?;
             let response = portal
                 .start(&session, None, Default::default())
-                .await?
-                .response()?;
+                .await
+                .map_err(portal_error)?
+                .response()
+                .map_err(portal_error)?;
             let stream = response
                 .streams()
                 .first()
-                .context("No screen or window was selected")?;
+                .context("screen_portal_no_source")?;
             let fd = portal
                 .open_pipe_wire_remote(&session, Default::default())
-                .await?;
+                .await
+                .map_err(portal_error)?;
             ensure!(
                 active(&account, room, media, lease) && !capture.cancel.is_cancelled(),
                 "The voice session ended before capture started"
             );
-            gst::init().context("GStreamer could not start")?;
+            gst::init().context("screen_portal_pipeline")?;
             let (source_w, source_h) = stream.size().unwrap_or((1920, 1080));
             let scale = (prefs.height as f64 / source_h.max(1) as f64)
                 .min((prefs.height as f64 * 16.0 / 9.0) / source_w.max(1) as f64)
@@ -273,7 +311,7 @@ mod native {
                 stream.pipe_wire_node_id()
             );
             let pipeline = gst::parse::launch(&description)
-                .context("Screen capture requires the PipeWire and JPEG GStreamer plugins")?
+                .context("screen_portal_pipeline")?
                 .downcast::<gst::Pipeline>()
                 .map_err(|_| anyhow::anyhow!("Could not create the screen pipeline"))?;
             let pipeline = Pipeline(pipeline);
@@ -290,7 +328,7 @@ mod native {
             pipeline
                 .0
                 .set_state(gst::State::Playing)
-                .context("PipeWire could not start the selected screen stream")?;
+                .context("screen_portal_pipeline")?;
             // Until the private preview is confirmed no control is advertised,
             // no subscriber is registered and no packet is sent to the room.
             let mut tick = tokio::time::interval(Duration::from_millis(200));

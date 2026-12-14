@@ -279,6 +279,8 @@ async function checkScenes(browser,width,theme) {
           fieldWidth:box('message').width,
           composerWidth:box('composer').width,
           composeHeight:box('composer').height,
+          stacked:get('composer').classList.contains('stacked-tools'),
+          toolsBelow:box('rich-text-toolbar').top>=box('message').bottom-1,
           preferred:settings.workspace.formatting_toolbar,
           tabs:[...timeline.querySelectorAll('*')].filter(n=>n.tabIndex===0).length,
           toolbarButtons:[...get('rich-text-toolbar').querySelectorAll('button')].filter(n=>n.offsetWidth&&n.getAttribute('aria-label')).length,
@@ -290,7 +292,8 @@ async function checkScenes(browser,width,theme) {
       assert.equal(metrics.tabs,1);
       assert.equal(metrics.preferred,busy?'always':'selection');
       assert.equal(metrics.toolbarButtons,busy?4:0);
-      assert.ok(metrics.fieldWidth>=154 && metrics.composerWidth<=820 && metrics.composeHeight<=57,JSON.stringify(metrics));
+      assert.ok(metrics.fieldWidth>=154 && metrics.composerWidth<=820 && metrics.composeHeight<=(busy&&metrics.stacked?98:57),JSON.stringify(metrics));
+      if(busy&&metrics.stacked)assert.ok(metrics.toolsBelow,JSON.stringify(metrics));
       if (busy) assert.equal(metrics.contextButtons,1);
       if (captures) await page.screenshot({path:require('node:path').join(folder,theme+'-'+width+'-'+mode+'.png')});
       if (busy) {

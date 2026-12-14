@@ -48,6 +48,7 @@
     if(kind==='screen' && !soundAvailable)$('capture-options-hint').textContent+=' System sound capture is unavailable on this platform.';
     $('capture-options-error').textContent='';$('capture-start').textContent=captures.has(kind)?'Apply changes':kind==='camera'?'Start camera':'Choose screen or window…';
     window.OchatScreenShare?.prepare({kind,voice,editing:captures.has(kind),nativeScreen,soundAvailable});
+    $('portal-details')?.remove();
     api.show('capture-options-dialog');
     const choice=options;const button=$('capture-start');button.disabled=true;
     const dialog=$('capture-options-dialog');
@@ -62,6 +63,30 @@
       .catch(error=>{if(!choice.dismissed && options===choice && ctx().generation===choice.generation)$('capture-options-error').textContent=t(String(error));});
   }
   function captureError(error,kind){
+    if(nativeScreen&&kind==='screen'){
+      const failures={
+        screen_portal_cancelled:['Selection cancelled. Choose a source to try again.','Sélection annulée. Choisissez une source pour réessayer.'],
+        screen_portal_denied:['Screen sharing denied. Check your desktop permissions, then try again.','Partage refusé. Vérifiez les autorisations du bureau, puis réessayez.'],
+        screen_portal_unavailable:['The desktop sharing service is unavailable. Check your desktop’s sharing settings and try again.','Service de partage indisponible. Vérifiez les réglages de partage du bureau, puis réessayez.'],
+        screen_portal_unsupported:['This desktop does not support screen sharing. Try another desktop session.','Ce bureau ne permet pas le partage d’écran. Essayez une autre session de bureau.'],
+        screen_portal_no_source:['No source selected. Open a window, then choose a source again.','Aucune source sélectionnée. Ouvrez une fenêtre, puis choisissez à nouveau une source.'],
+        screen_portal_session:['Could not open the desktop picker. Try choosing a source again.','Ouverture du sélecteur impossible. Essayez de choisir une nouvelle source.'],
+        screen_portal_pipeline:['The video service could not start. Check your desktop video components, then retry.','Démarrage du service vidéo impossible. Vérifiez les composants vidéo du bureau, puis réessayez.']
+      };
+      const code=error?.message||String(error);
+      if(Object.hasOwn(failures,code)){
+        const french=document.documentElement.lang.startsWith('fr');
+        if(code!=='screen_portal_cancelled'&&code!=='screen_portal_no_source'){
+          const details=document.createElement('details'),label=document.createElement('summary');
+          details.id='portal-details';details.translate=false;
+          label.textContent=french?'Détails techniques':'Technical details';
+          const component=code==='screen_portal_pipeline'?'PipeWire · GStreamer · JPEG':'xdg-desktop-portal';
+          details.append(label,component+' · '+code);
+          $('capture-options-error').after(details);
+        }
+        return failures[code][french?1:0];
+      }
+    }
     switch(error?.name){
       case 'NotAllowedError':return /Mac/i.test(navigator.platform || '')
         ? `Capture was cancelled or access was denied. Check Ochat’s ${kind==='camera'?'camera':'screen recording'} access in System Settings > Privacy & Security, then try again.`
@@ -102,11 +127,11 @@
     const surface=document.createElement('div');surface.className='visual-surface';
     const caption=document.createElement('figcaption'),label=document.createElement('span'),tools=document.createElement('span');tools.className='visual-card-tools';label.textContent=`${local?t('You'):name} · ${t(kind==='screen'?'Screen':'Camera')}`;
     const button=(text,fn)=>{const b=document.createElement('button');b.type='button';b.className='visual-expand';b.textContent=text;b.onclick=fn;tools.append(b);return b;};
-    const popout=button('Pop out',()=>{const current=source();if(current)api.invoke('open_visual_viewer',{room:current.room,peer:local?ctx().voice?.id:current.peer,kind,session:current.control?.session || current.session}).catch(api.toast);});
+    const popout=button('Pop out',()=>{const current=source();if(current)api.invoke('open_visual_viewer',{room:current.room,peer:local?ctx().voice?.id:current.peer,kind,session:current.control?.session || current.session,french:document.documentElement.lang.startsWith('fr')}).catch(api.toast);});
     const expand=button('Expand',()=>window.OchatFullscreen.toggle(card).catch(api.toast));
     const focus=button('Focus',()=>focusCard(card));focus.classList.add('visual-focus');focus.setAttribute('aria-pressed','false');focus.disabled=!local;
     const qualityButton=local?button(t('Quality…'),()=>openOptions(kind)):null;
-    const audio=kind==='screen'?button(local?t('Share sound'):'Sound off',()=>{if(local){const c=captures.get('screen');if(c)toggleAudio(c,!c.audioActive);}}):null;
+    const audio=kind==='screen'?button(local?t('Share sound'):'Sound off',()=>{if(local)requestAudio(source());}):null;
     if(audio && (!local || !soundAvailable))audio.disabled=true;
     caption.append(label,tools);card.append(surface,caption);$('visual-grid').append(card);card.streamLabel=label;
     const ui={card,surface,label,audio,focus,expand,popout,qualityButton};
@@ -117,6 +142,16 @@
     const profile=c.control?.profile;c.label.textContent=`${t('You')} · ${t(c.kind==='screen'?'Screen':'Camera')}${profile?` · ${profile.height}p / ${profile.fps} FPS`:''}`;
     if(c.qualityButton)c.qualityButton.textContent=t('Quality…');
     if(c.audio){c.audio.textContent=t(c.audioBusy?'Starting sound…':c.audioActive?'Stop sound':'Share sound');c.audio.disabled=!!c.audioBusy || !soundAvailable;}
+  }
+  function requestAudio(c){
+    if(!c||!c.control||c.audioBusy||!soundAvailable||!currentCapture(c))return;
+    if(c.audioActive)return toggleAudio(c,false);
+    const session=c.control.session,fr=document.documentElement.lang.startsWith('fr');
+    confirm(fr?'Partager le son des applications ?':'Share app audio?',
+      fr?'Les autres participants entendront aussi vos applications, même si votre micro est coupé.':'Participants will hear your other apps even with your microphone muted.',
+      fr?'Partager le son':'Share sound',async()=>{
+        if(currentCapture(c)&&c.control.session===session&&!c.audioActive)return toggleAudio(c,true);
+      });
   }
   async function toggleAudio(c,enabled){
     if(c.kind!=='screen' || c.audioBusy || c.stopped)return;
@@ -221,14 +256,19 @@
     const waiting=pending.get(kind);if(waiting){pending.delete(kind);waiting.closePreview?.();waiting.gallery?.stop();if(waiting.nativeRequest)api.invoke('stop_linux_screen',{request:waiting.nativeRequest}).catch(()=>{});waiting.stream?.getTracks().forEach(t=>t.stop());if(waiting.video&&!waiting.gallery)waiting.video.srcObject=null;waiting.card?.remove();}
     const c=captures.get(kind);if(!c){sync();return;}
     captures.delete(kind);c.stopped=true;detachFrames(c);try{c.encoder?.close();}catch{}if(c.native){c.renderer?.dispose();api.invoke('stop_linux_screen',{request:c.request}).catch(()=>{});}c.gallery?.stop();c.stream?.getTracks().forEach(t=>{t.onended=null;t.stop();});if(c.video&&!c.gallery)c.video.srcObject=null;c.card.remove();
-    api.invoke('stop_visual',{room:c.room,control:c.control}).catch(()=>{});sync();
+    if(c.control)api.invoke('stop_visual',{room:c.room,control:c.control}).catch(()=>{});sync();
+  }
+  function currentCapture(c){
+    const context=ctx();
+    return !c.stopped&&context.unlocked&&context.generation===c.generation&&captures.get(c.kind)===c&&
+      matches(context.voice,c.media)&&voiceLease(context.voice)===c.lease&&context.voice.room?.id===c.room;
   }
   async function configure(c,prefs){
     if(c.audioBusy)throw Error('Wait for system sound to finish starting before changing quality.');
     c.reconfiguring=true;
     try{
       if(!c.gallery)try{await c.stream.getVideoTracks()[0].applyConstraints?.({width:{ideal:Math.round(prefs.height*16/9)},height:{ideal:prefs.height},frameRate:{ideal:prefs.fps,max:prefs.fps}});}catch{}
-      if(c.stopped || !matches(ctx().voice,c.media))throw Error('This call has ended.');
+      if(!currentCapture(c))return false;
       const height=prefs.height;
       let fps=prefs.fps;
       const sourceWidth=c.gallery?c.video.width:c.video.videoWidth,sourceHeight=c.gallery?c.video.height:c.video.videoHeight;
@@ -245,8 +285,12 @@
       }
       if(codec==='jpeg')fps=Math.min(fps,15);
       const profile={codec,width,height:actualHeight,fps};
+      // The user may have stopped capture or changed calls during the codec probe.
+      if(!currentCapture(c))return false;
+      const previous=c.control;
       const control=await api.invoke('start_visual',{room:c.room,kind:c.kind,profile});
-      if(c.stopped || !matches(ctx().voice,c.media) || ctx().generation!==c.generation){api.invoke('stop_visual',{room:c.room,control}).catch(()=>{});throw Error('This call has ended.');}
+      if(!currentCapture(c)){api.invoke('stop_visual',{room:c.room,control}).catch(()=>{});return false;}
+      const needsAudioConfirmation=!!previous&&!c.audioActive;
       detachFrames(c);
       try{c.encoder?.close();}catch{}
       c.encoder=null;
@@ -266,7 +310,11 @@
       updateCaption(c);
       if(c.gallery)c.gallery.setRate(fps,height);
       attachFrames(c);
-      if(c.kind==='screen' && prefs.share_audio)toggleAudio(c,true);
+      if(c.kind==='screen' && prefs.share_audio){
+        if(needsAudioConfirmation){c.prefs.share_audio=prefs.share_audio=false;requestAudio(c);}
+        else toggleAudio(c,true);
+      }
+      return true;
     }finally{c.reconfiguring=false;}
   }
   // A second encoder is created only for a mixed group. Both streams use
@@ -495,7 +543,7 @@
   async function startAttempt(kind,prefs,choice){
     const context=ctx(),voice=context.voice;if(!context.unlocked || choice.generation!==context.generation || (!matches(voice,choice.media) || voiceLease(voice)!==choice.lease))throw Error('This call has ended.');
     if(kind==='screen'&&typeof window.OchatCalls?.confirmScreen!=='function')throw Error('Private preview unavailable');
-    if(captures.has(kind)){const c=captures.get(kind);if(c.native){stop(kind,c);return startNative(prefs,choice);}await configure(c,prefs);savePreferences(kind,prefs,c.generation).catch(api.toast);return;}
+    if(captures.has(kind)){const c=captures.get(kind);if(c.native){stop(kind,c);return startNative(prefs,choice);}if(await configure(c,prefs))savePreferences(kind,prefs,c.generation).catch(api.toast);return;}
     if(kind==='screen' && nativeScreen)return startNative(prefs,choice);
     const method=kind==='camera'?'getUserMedia':'getDisplayMedia';
     const gallery=kind==='screen'&&galleryAvailable&&window.OchatSources;
@@ -524,7 +572,7 @@
       }
       token.video=video;
       if(kind==='screen'){
-        window.OchatScreenShare?.preview(video,prefs,voice);
+        window.OchatScreenShare?.preview(video,prefs,voice,picked.selection?.name);
         const confirmed=await window.OchatCalls.confirmScreen(video,token,prefs);
         if(!confirmed || !valid()){
           if(token.changeSource&&valid()){choice.changeSource=true;choice.selection=picked.selection;}
@@ -537,7 +585,7 @@
       if(picked.source)c.source={width:picked.source.width,height:picked.source.height};
       token.capture=c;captures.set(kind,c);pending.delete(kind);
       stream?.getVideoTracks().forEach(track=>track.onended=()=>stop(kind,c));
-      await configure(c,prefs);
+      if(!await configure(c,prefs))return;
       await savePreferences(kind,prefs,c.generation);sync();frame(c);
     }catch(error){const c=captures.get(kind);if(c && c===token.capture)stop(kind);else{token.stream?.getTracks().forEach(t=>t.stop());if(token.video)token.video.srcObject=null;token.card?.remove();}throw error;}
     finally{

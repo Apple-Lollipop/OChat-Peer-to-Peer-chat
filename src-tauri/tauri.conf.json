@@ -41,14 +41,19 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "infoPlist": "Info.plist",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
+        "Resources/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings"
+      },
       "entitlements": "Entitlements.plist"
     },
     "windows": {
       "nsis": {
         "languages": [
-          "English"
+          "English",
+          "French"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": true
       }
     }
   }

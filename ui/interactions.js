@@ -21,7 +21,7 @@
     '{count} departures':'{count} départs',
     '{one} is typing…':'{one} est en train d’écrire…',
     '{one} and {two} are typing…':'{one} et {two} écrivent…',
-    '{count} people are typing…':'{count} personnes sont en train d’écrire…',
+    '{one} and {count} others are typing…':'{one} et {count} autres écrivent…',
     'Audio levels':'Niveaux audio','Playback':'Lecture','Participants':'Participants',
     'Technical details':'Détails techniques','Selected device unavailable':'Périphérique indisponible',
     'Refresh devices':'Actualiser les périphériques','Run local echo check…':'Tester l’écho sur cet appareil…',
@@ -89,10 +89,10 @@
     const dots=el('span','typing-dots');
     dots.setAttribute('aria-hidden','true');
     dots.append(el('i'),el('i'),el('i'));
-    const template=t(names.length===1?'{one} is typing…':names.length===2?'{one} and {two} are typing…':'{count} people are typing…');
+    const template=t(names.length===1?'{one} is typing…':names.length===2?'{one} and {two} are typing…':'{one} and {count} others are typing…');
     const words=el('span','typing-words');
     for(const word of template.split(/(\{one\}|\{two\}|\{count\})/)) {
-      if(word==='{count}')words.append(String(names.length));
+      if(word==='{count}')words.append(String(names.length-1));
       else if(word==='{one}' || word==='{two}')words.append(el('bdi','',names[word==='{one}'?0:1]));
       else words.append(word);
     }
@@ -137,10 +137,26 @@
   function place(){
     if(host.hidden)return;
     const modal=document.querySelector('.app-header')?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
+    // Do not move an earlier settings notice over a new crop/confirmation dialog.
+    const origin=host.closest('dialog[open]');
+    if(origin&&origin!==modal&&host.classList.contains('inline-feedback')&&
+       [...cards.values()].every(card=>card.origin===origin))return;
     const parent=modal || document.body;
     if(host.parentElement!==parent){
       if(host.matches(':popover-open'))host.hidePopover();
       parent.append(host);
+    }
+    // Never float a feedback card over account or settings controls.
+    // These dialogs can scroll or shrink their content to reserve a live row.
+    const inline=modal?.matches('#settings-dialog,#auth-dialog,#room-management');
+    host.classList.toggle('inline-feedback',!!inline);
+    if(inline){
+      if(host.matches(':popover-open'))host.hidePopover();
+      host.removeAttribute('popover');
+      host.style.removeProperty('width');
+      host.style.removeProperty('left');
+      host.style.removeProperty('bottom');
+      return;
     }
     if(host.showPopover && !host.matches(':popover-open')){
       host.setAttribute('popover','manual');
@@ -151,11 +167,12 @@
     const width=Math.min(innerWidth-24,428,box.width?Math.max(300,box.width-(modal?24:0)):428);
     host.style.width=width+'px';
     host.style.left=Math.max(12,Math.min(innerWidth-width-12,center-width/2))+'px';
-    const footer=modal?.querySelector('footer,.dialog-actions');
+    const footer=modal?.querySelector('footer:not([hidden]),.dialog-actions:not([hidden])');
     const anchor=modal?Math.min(box.bottom,footer?.getBoundingClientRect().top || box.bottom):box.top;
     host.style.bottom=(anchor>0?Math.min(innerHeight*.46,innerHeight-anchor+10):16)+'px';
   }
   function dismiss(card){
+    if(cards.get(card.key)!==card)return;
     clearTimeout(card.timer);
     cards.delete(card.key);
     card.node.remove();
@@ -184,7 +201,7 @@
       pause(existing);
       existing.remaining=duration[type];
       resume(existing);
-      return;
+      return ()=>dismiss(existing);
     }
     if(cards.size>=3)dismiss(cards.values().next().value);
     const node=el('div','notification-card');
@@ -195,7 +212,7 @@
     const close=el('button','notification-close','×');
     close.type='button';
     close.setAttribute('aria-label',t('Dismiss notification'));
-    const card={key,node,remaining:duration[type]};
+    const card={key,node,remaining:duration[type],origin:document.querySelector('.app-header')?.closest('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1)};
     close.onclick=()=>dismiss(card);
     for(const event of ['pointerenter','focusin'])node.addEventListener(event,()=>pause(card));
     for(const event of ['pointerleave','focusout'])node.addEventListener(event,()=>queueMicrotask(()=>resume(card)));
@@ -203,6 +220,7 @@
     cards.set(key,card);
     host.append(node); host.hidden=false;
     place();resume(card);
+    return ()=>dismiss(card);
   }
   new MutationObserver(place).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   new ResizeObserver(place).observe(composer);

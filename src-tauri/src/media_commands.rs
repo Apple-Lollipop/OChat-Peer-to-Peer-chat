@@ -289,6 +289,12 @@ pub async fn set_peer_volume(
         .await
         .map_err(error)
 }
+#[derive(Serialize)]
+pub struct DropFailure {
+    index: usize,
+    code: &'static str,
+}
+
 #[tauri::command]
 pub async fn send_dropped_files(
     state: State<'_, DesktopState>,
@@ -296,24 +302,29 @@ pub async fn send_dropped_files(
     channel: Option<Uuid>,
     paths: Vec<PathBuf>,
     reply_to: Option<ochat_core::conversations::MessageRef>,
-) -> Reply<Vec<String>> {
+) -> Reply<Vec<DropFailure>> {
     let node = node(&state).await?;
     if paths.is_empty() || paths.len() > 16 {
         return Err("Drop between 1 and 16 files at a time".into());
     }
     let mut failed = Vec::new();
-    for path in paths {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+    // The WebView owns the original order. Do not send back local paths or
+    // file-system error strings, even for files which share the same name.
+    for (index, path) in paths.into_iter().enumerate() {
         if !path.is_absolute() || !tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
-            failed.push(format!("{name}: choose a regular file"));
+            failed.push(DropFailure {
+                index,
+                code: "not_file",
+            });
             continue;
         }
         if let Err(e) = send_chat_path(&node, room, channel, path, reply_to.clone()).await {
-            failed.push(format!("{name}: {e}"));
+            let code = if e == "Use an image smaller than 8 MiB" {
+                "image_limit"
+            } else {
+                "send_failed"
+            };
+            failed.push(DropFailure { index, code });
         }
     }
     Ok(failed)
@@ -329,11 +340,19 @@ pub async fn import_personal_emoji(
     name: String,
 ) -> Reply<bool> {
     let node = node(&state).await?;
+    let french = locale::french(&node.settings());
     let path = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Add to My emojis")
-            .add_filter("Static image", &["png", "jpg", "jpeg", "webp"])
+            .set_title(locale::text(
+                french,
+                "Add to My emojis",
+                "Ajouter à Mes émojis",
+            ))
+            .add_filter(
+                locale::text(french, "Static image", "Image fixe"),
+                &["png", "jpg", "jpeg", "webp"],
+            )
             .blocking_pick_file()
     })
     .await

@@ -61,12 +61,19 @@ test('relocking permits a fresh automatic check and an opted-out account stays q
 test('a failed manual retry hides the previous release and re-enables the button',async t=>{
  let n=0;const a=await setup(t,()=>{if(n++)throw Error('GitHub rate limit reached.');return newer();});
  await a.w.OchatUpdates.accountOpened();
+ const lastSuccess=a.get('update-checked-at'),stamp=lastSuccess.dateTime;
+ assert.ok(stamp);
  a.get('update-notice').querySelector('.secondary').click();
  a.get('check-for-updates').click();await flush();
  assert.equal(a.get('update-notice').open,false);
  assert.equal(a.get('update-settings').querySelector('.text-button').hidden,true);
  assert.match(a.get('update-status').textContent,/limit reached/);
  assert.equal(a.get('check-for-updates').disabled,false);
+ assert.equal(lastSuccess.hidden,false);
+ assert.equal(lastSuccess.dateTime,stamp);
+ a.w.OchatUpdates.reset();
+ assert.equal(lastSuccess.hidden,true);
+ assert.equal(lastSuccess.textContent,'');
 });
 test('new stable releases offer a choice once and open only the fixed GitHub page through the Tor-aware opener',async t=>{
  const a=await setup(t,newer);

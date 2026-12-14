@@ -19,6 +19,8 @@
   // These labels sit next to user-provided names and excerpts. Keep the
   // exception local to the controls, never the surrounding text.
   const inspectorLabels=[
+    '.message-spoiler>.spoiler-toggle','.link-preview>button','.link-preview>.link-description[data-hint]',
+    '#thread-messages button.text-button','#thread-messages>p','#thread-messages .thread-deleted',
     '.member-name>.member-you','#collection-results>.empty-small',
     '#collection-results>.collection-item>:is(button.text-button,p.field-hint,small:nth-of-type(2))'
   ].join(',');

@@ -1,10 +1,11 @@
 
 .meme-tabs{display:flex;gap:8px;margin-bottom:12px}
-.meme-tabs [aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
+#risibank-dialog .meme-tabs button[aria-selected=true]{background:var(--accent);color:var(--accent-foreground);font-weight:650;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;filter:none}
+#risibank-dialog .meme-tabs button:focus-visible {outline:2px solid var(--oc-accent);outline-offset:2px}
 .meme-tile{position:relative;min-width:0}
 .meme-tile .risibank-item{width:100%;height:100%}
-.meme-favorite{position:absolute;right:4px;top:4px;border:1px solid #ffffff40;background:#202127dd;color:#fff;border-radius:50%;width:32px;height:32px;font-size:22px;cursor:pointer}
-.meme-favorite[aria-pressed=true]{color:#FFD159}
+#risibank-dialog .meme-favorite{position:static;justify-self:end;margin:0 4px 4px 0;padding:0;border:1px solid var(--oc-line);background:var(--oc-surface);color:var(--oc-text);border-radius:8px;width:32px;height:32px;font-size:20px;cursor:pointer}
+#risibank-dialog .meme-favorite[aria-pressed=true]{color:var(--oc-accent);background:var(--oc-selected)}
 .unicode-emoji{font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;font-size:27px;min-height:44px;min-width:44px}
 .custom-color-row{display:flex;gap:12px;align-items:center}
 .custom-color-row input[type=color]{width:80px;height:38px}
@@ -129,13 +130,23 @@ body.discord-shell>main,.discord-shell .workspace{background:transparent}
 #risibank-dialog .meme-tabs button{min-height:30px;padding:4px 10px}
 #risibank-dialog #risibank-results-status{font-size:11px;line-height:16px}
 #risibank-dialog .risibank-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-height:0;max-height:none;height:100%;overflow:auto;align-content:start;padding:2px;overscroll-behavior:contain}
-#risibank-dialog .meme-tile{position:relative;min-width:0;border-radius:10px;background:var(--field)}
-#risibank-dialog .risibank-item{width:100%;padding:5px;gap:4px;box-sizing:border-box}
+#risibank-dialog .meme-tile{position:relative;min-width:0;border-radius:10px;background:var(--field);display:grid;grid-template-rows:auto auto;gap:4px}
+#risibank-dialog .risibank-item{width:100%;padding:5px;gap:4px;box-sizing:border-box;height:auto;min-height:120px}
 #risibank-dialog .risibank-item img{width:100%;height:108px;object-fit:contain}
 #risibank-dialog .meme-caption{font-size:10px;line-height:14px}
-#risibank-dialog .meme-kind{position:absolute;top:5px;left:5px;z-index:1;padding:2px 5px;border-radius:5px;background:#15171de8;color:white;font-size:9px;font-weight:700;pointer-events:none}
+#risibank-dialog .meme-kind{position:absolute;bottom:12px;left:7px;z-index:1;padding:2px 5px;border-radius:5px;background:var(--oc-panel);color:var(--oc-muted);font-size:11px;font-weight:600;pointer-events:none}
 #risibank-dialog .dialog-actions{display:flex;justify-content:flex-end;gap:6px}
 #risibank-dialog .dialog-actions button{min-height:28px;padding:3px 10px;font-size:11px}
 #risibank-dialog .panel-heading{padding:0;min-height:28px;gap:8px}
 #risibank-dialog .panel-heading .icon-button{width:28px;height:28px;min-height:28px;padding:0}
 #risibank-dialog .meme-tabs{padding:0;gap:6px;min-height:30px}
+#risibank-dialog[open][data-preview=true]{display:block}
+#risibank-dialog[data-preview=true]>:not(.meme-preview){display:none!important}
+#risibank-dialog .meme-preview{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:10px;height:100%;min-height:0;outline:none}
+#risibank-dialog .meme-preview h3{margin:0;color:var(--oc-text);font-size:17px}
+#risibank-dialog .meme-destination,#risibank-dialog .meme-preview-note{font-size:13px;line-height:1.45;color:var(--oc-muted);overflow-wrap:anywhere;max-height:4.35em;overflow:auto}
+#risibank-dialog .meme-destination strong{color:var(--oc-text)}
+#risibank-dialog .meme-preview img{grid-row:3;max-width:100%;width:100%;min-height:0;height:100%;object-fit:contain;background:var(--oc-panel);border-radius:9px}
+#risibank-dialog .meme-preview-note{grid-row:4}
+#risibank-dialog .meme-preview .dialog-actions{position:static;grid-row:5;inset:auto;gap:8px;display:flex;justify-content:flex-end}
+#risibank-dialog .meme-preview .dialog-actions button{min-height:36px;font-size:13px;padding:6px 14px}

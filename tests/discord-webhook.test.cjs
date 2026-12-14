@@ -1,5 +1,24 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('one settings transaction preserves webhook drafts on failure and clears them for either success value',async t=>{
+ const a=await setup(t),api=a.w.OchatDiscordWebhook;
+ a.w.document.documentElement.lang='fr';await api.fill();
+ const url=a.get('discord-webhook-url');
+ assert.match(a.get('discord-webhook-status').textContent,/Aucun webhook/);
+ assert.equal(await api.saveWithSettings(async draft=>{assert.equal(draft,null);return false;}),false);
+ url.value='synthetic';
+ await assert.rejects(api.saveWithSettings(async draft=>{
+   assert.equal(draft.url,'synthetic');assert.equal(url.disabled,true);
+   await assert.rejects(api.saveWithSettings(()=>assert.fail()),/Attendez/);
+   throw Error('rejected');
+ }),/rejected/);
+ assert.equal(url.disabled,false);assert.equal(url.value,'synthetic');assert.equal(api.isDirty(),true);
+ assert.equal(await api.saveWithSettings(async()=>false),false);assert.equal(url.value,'');assert.equal(api.isDirty(),false);
+ assert.match(url.placeholder,/enregistré/);
+ a.get('discord-webhook-enabled').checked=true;
+ assert.equal(await api.saveWithSettings(async draft=>{assert.equal(draft.url,null);assert.equal(draft.enabled,true);return true;}),true);
+ assert.equal(api.isDirty(),false);assert.deepEqual(a.calls.map(c=>c.command),['discord_webhook_status']);
+});
 async function setup(t,override){
  const {Window}=await import('happy-dom');const w=new Window({settings:{enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});
  t.after(()=>w.happyDOM.close());w.document.body.innerHTML='<dialog id="settings-dialog"><section data-settings-panel="account"></section></dialog>';
@@ -29,7 +48,12 @@ test('toggling keeps the stored token and removing the integration explicitly de
  a.get('discord-webhook-url').value='saved URL';buttons[0].click();await flush();
  a.get('discord-webhook-enabled').checked=false;buttons[0].click();await flush();
  const calls=a.calls.filter(c=>c.command==='save_discord_webhook');assert.equal(calls[1].args.url,null);
- buttons[2].click();await flush();const removed=a.calls.filter(c=>c.command==='save_discord_webhook').at(-1);assert.equal(removed.args.url,'');assert.equal(removed.args.enabled,false);assert.equal(buttons[1].disabled,true);
+
+ buttons[2].click();await flush();
+ const prompt=a.get('webhook-confirm');assert.equal(prompt.hidden,false);
+ prompt.querySelector('button').click();await flush();assert.equal(prompt.hidden,true);
+ assert.equal(a.calls.filter(c=>c.command==='save_discord_webhook').length,calls.length);
+ buttons[2].click();prompt.querySelector('.danger').click();await flush();const removed=a.calls.filter(c=>c.command==='save_discord_webhook').at(-1);assert.equal(removed.args.url,'');assert.equal(removed.args.enabled,false);assert.equal(buttons[1].disabled,true);
 });
 test('Lock and dialog closure discard unsaved secrets and stale status responses',async t=>{
  let resolve;const a=await setup(t,()=>new Promise(r=>resolve=r));const fill=a.w.OchatDiscordWebhook.fill();

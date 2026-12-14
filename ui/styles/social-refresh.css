@@ -59,6 +59,7 @@ body #navigation-friends {max-width:860px}
 #navigation-friends .friend-heading {gap:12px}
 #navigation-friends .friend-name strong {font-size:14px}
 #navigation-friends .friend-details small {font-size:12px}
+#navigation-friends :is(#received-friend-list,#sent-friend-list) .friend-row>:is(.request-error,.request-help,.friend-identity) {margin-inline-start:50px;padding-inline-start:0}
 #navigation-friends #received-friend-list .friend-controls button:first-child {background:var(--oc-accent);color:var(--oc-bg);border-color:transparent}
 #navigation-friends :is(.friend-group-title,.friend-section>h3) {font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;margin:16px 8px 6px}
 #navigation-friends .friend-controls .friend-message {color:var(--oc-accent)}
@@ -90,6 +91,10 @@ body.discord-shell dialog:is(#auth-dialog,#recovery-dialog,#invite-dialog,#join-
   padding:24px;border:1px solid var(--oc-line);border-radius:14px;background:var(--oc-bg);overflow:auto;
 }
 #auth-dialog,#recovery-dialog {width:430px}
+#auth-dialog form [type=submit]{scroll-margin-block:12px}
+#auth-dialog form [aria-invalid=true]{border-color:var(--oc-danger)}
+#auth-dialog #import-progress{color:var(--oc-muted);margin-block:10px;line-height:1.45}
+#auth-dialog #backup-file-name{overflow-wrap:anywhere}
 #auth-dialog .auth-brand {gap:10px;margin-bottom:20px;font-size:18px}
 #auth-dialog .auth-brand img {width:30px;height:30px}
 #unlock-progress:not([hidden]) {display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px;color:var(--oc-muted);line-height:1.45}
@@ -120,6 +125,17 @@ body #recovery-dialog #recovery-value {font:13px/1.6 ui-monospace,monospace;over
 #room-management .access-tabs button[aria-pressed=true] {background:var(--oc-selected);color:var(--oc-text)}
 #room-management .access-tabs button:hover {background:var(--oc-hover)}
 #room-management #show-group-code {margin-bottom:20px}
+#account-status-menu .account-status-note {display:block;margin:0 10px 6px 12px;color:var(--oc-muted);font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+#activity-dialog #activity-scope {display:block;color:var(--oc-muted);font-size:12px;line-height:1.4;margin:4px 0 0;white-space:normal}
+#activity-dialog #activity-scope[hidden] {display:none}
+#room-channels .channel-select:is(:hover,:focus) .channel-name {white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#channel-editor-dialog #channel-retry-move[hidden] {display:none}
+#webhook-confirm:not([hidden]) {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:12px;border:1px solid var(--oc-danger);border-radius:8px}
+#webhook-confirm .field-hint {flex-basis:100%;margin:0}
+#webhook-confirm[hidden] {display:none}
+body.discord-shell #room-management #access-save-error {display:block;margin:12px 0 8px;max-width:100%;overflow-wrap:anywhere;color:var(--oc-danger);font-size:13px;line-height:1.45}
+body.discord-shell #room-management :is(#access-save-error,#reload-room-access)[hidden] {display:none}
+#room-management :is(#save-room-access,#reload-room-access) {scroll-margin-block:58px 12px;max-width:100%;white-space:normal}
 #room-management #invitation-rights {margin:10px 0 16px}
 #room-management:has(#access-invites[aria-pressed=true]) #room-management-note {display:none}
 body.discord-shell #room-management>section {background:transparent;padding:0;border:0}

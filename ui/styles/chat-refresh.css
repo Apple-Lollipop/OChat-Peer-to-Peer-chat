@@ -156,7 +156,8 @@
 }
 #timeline:has(>.message)>.system-message:not([data-timestamp]),#timeline .member-join[data-grouped] {display:none}
 #timeline .member-join {
-  display:flex;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) max-content;
   justify-content:flex-start;
   gap:8px;
   align-items:baseline;
@@ -170,7 +171,14 @@
 #timeline .member-join:is(:hover,:focus-visible) .join-time {opacity:1}
 #timeline .member-join .join-time {font-size:11px;color:var(--oc-muted);opacity:0}
 #timeline .member-join:is([data-expanded],:has([aria-expanded=true])) .join-time {opacity:1}
-#timeline .member-join:has(.join-toggle) {flex-wrap:wrap}
+#timeline .member-join .join-time{font-variant-numeric:tabular-nums;grid-column:2;justify-self:end}
+#timeline .member-join>.join-toggle{grid-column:1/-1;justify-self:start;white-space:nowrap}
+#timeline .member-join>span{min-width:0;overflow-wrap:anywhere}
+#timeline .timeline-state{margin:auto;max-width:min(44ch,92%);text-align:center;overflow-wrap:anywhere;padding:22px 10px}
+#timeline .timeline-state h3{margin:0 0 7px;font-size:18px;color:var(--oc-text)}
+#timeline .timeline-state p{margin:0 0 14px;color:var(--oc-muted);font-size:14px}
+#conversation-panel>.thread-return{align-self:center;flex:none;min-height:30px}
+#conversation-panel #composer #message::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #timeline .member-join .join-toggle {
   min-height:28px;
   padding:0;
@@ -419,7 +427,6 @@ body[data-voice-view=true] #history-jump {display:none}
   box-shadow:0 2px 6px #101c350c;
   overflow:visible;
 }
-.discord-shell #conversation-panel:has(#composer-status:empty) #composer {margin-bottom:20px}
 .discord-shell #conversation-panel #composer:focus-within {border-color:var(--oc-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--oc-accent) 12%,transparent)}
 .discord-shell #composer #message {
   flex:1;
@@ -539,14 +546,6 @@ body[data-voice-view=true] #history-jump {display:none}
 }
 #conversation-panel #reply-draft>div {font-size:13px}
 #conversation-panel #mention-picker {left:var(--chat-inset);right:var(--chat-inset);border-radius:10px}
-.discord-shell #conversation-panel #typing-status,.discord-shell #conversation-panel:has(#composer-status:empty) #typing-status {
-  min-height:20px;
-  height:20px;
-  padding:0 var(--chat-inset);
-  line-height:20px;
-  font-size:12px;
-  color:var(--oc-muted);
-}
 #conversation-panel .composer-note {margin:0 var(--chat-inset) 8px;font-size:12px;color:var(--oc-muted)}
 @media(max-width:850px) {
   #conversation-panel {--chat-gutter:20px;--chat-space:var(--chat-spacing,8px)}

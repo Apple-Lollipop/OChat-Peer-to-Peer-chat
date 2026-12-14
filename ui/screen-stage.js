@@ -4,6 +4,7 @@
   const $=id=>document.getElementById(id);
   const t=source=>window.OchatI18n?.t(source)??source;
   Object.assign(window.OchatFR ||= {},{
+    'Choose a stream':'Choisir une diffusion','Chat':'Discussion','Video':'Vidéo',
     'Live video and screen sharing':'Vidéo et partage d’écran en direct',
     'Live streams':'Diffusions en direct','Screen':'Écran','Watch':'Regarder',
     'Stop watching':'Arrêter de regarder','Stop all streams':'Arrêter tous les visionnages',
@@ -57,6 +58,40 @@
   const sources=new Map();
   let context=null,sourceSignature='';
   const all=tool('stage-all'),stopAll=tool('stage-stop');
+  const narrow=matchMedia('(max-width:899px) and (max-height:650px)');
+  const picker=document.createElement('select');
+  picker.className='stage-picker';picker.hidden=true;picker.translate=false;
+  title.before(picker);
+  let page=null;
+  picker.onchange=()=>{
+    page=grid.children[picker.selectedIndex];
+    if(context?.focusedCard)context.focusedCard.controls.focus.click();
+    else if(context)sync(context);
+    picker.focus({preventScroll:true});
+  };
+  narrow.addEventListener('change',()=>{if(context)sync(context);});
+  function compactView(cards,playing){
+    const compact=narrow.matches&&playing;
+    const paged=compact&&cards.length>1&&!context.collapsed;
+    document.body.dataset.compactVideo=String(compact&&!context.collapsed);
+    picker.hidden=!paged;
+    title.hidden=paged;
+    if(!playing)page=null;
+    else if(!cards.includes(page))page=cards.find(card=>card.dataset.watching==='true');
+    if(context.focusedCard)page=context.focusedCard;
+    if(paged){
+      picker.setAttribute('aria-label',t('Choose a stream'));
+      cards.forEach((card,index)=>{
+        const label=card.streamTitle||card.streamLabel.textContent;
+        const entry=picker.options[index]||picker.appendChild(document.createElement('option'));
+        text(entry,label+(card.dataset.watching==='true'?'':' · '+t('Watch')));
+      });
+      picker.options.length=cards.length;
+      picker.selectedIndex=cards.indexOf(page);
+    }
+    for(const card of cards)card.classList.toggle('stage-offpage',paged&&page!==card);
+    return compact;
+  }
   const badge=document.createElement('span');
   badge.className='stage-badge';
   title.translate=false;
@@ -181,11 +216,13 @@
       badge.dataset.kind=selected?.dataset.kind||'grid';
       badge.innerHTML=icon(badge.dataset.kind);
     }
-    all.hidden=!focusedCard||collapsed||cards.length<2;
+    const compact=compactView(cards,playing);
+    all.hidden=compact||!focusedCard||collapsed||cards.length<2;
     command(all,'grid',t('Show all streams'),String(cards.length));
     stopAll.hidden=!collapsed||!watching.length;
     command(stopAll,'stop',t('Stop all streams'),t('Stop watching'));
-    command(collapse,collapsed?'down':'up',t(collapsed?'Show video':'Hide video'));
+    const switchView=compact?t(collapsed?'Video':'Chat'):'';
+    command(collapse,collapsed?'down':'up',switchView||t(collapsed?'Show video':'Hide video'),switchView);
     const continues=collapsed&&watching.length;
     const hint=t(continues?'Hidden video keeps playing, including its audio.':'Encrypted live video');
     heading.setAttribute('aria-label',hint);
@@ -204,7 +241,7 @@
     const count=cards.length;
     const width=grid.clientWidth;
     const minimum=cards.some(card=>card.dataset.local==='true')?690:438;
-    const columns=stage.dataset.mode!=='grid'?1:Math.max(1,Math.min(count,width>=910&&count>4?3:width>=minimum?2:1));
+    const columns=!picker.hidden||stage.dataset.mode!=='grid'?1:Math.max(1,Math.min(count,width>=910&&count>4?3:width>=minimum?2:1));
     const active=cards.filter(card=>card.dataset.watching==='true');
     const offers=cards.filter(card=>card.dataset.watching==='false');
     // Let an incomplete row fill the width. Offers only need the space for
@@ -216,7 +253,7 @@
       }
     }
     grid.style.setProperty('--stage-columns',columns);
-    grid.style.setProperty('--stage-rows',Math.max(1,Math.ceil(active.length/columns)));
+    grid.style.setProperty('--stage-rows',picker.hidden?Math.max(1,Math.ceil(active.length/columns)):1);
   }
   function decorate(person,active){
     const kinds=active&&sources.get(person.dataset.peer);
@@ -234,7 +271,8 @@
     window.OchatAudience?.reset();
     if(!context)return;
     context=null;sourceSignature='';sources.clear();window.OchatVoiceRoster?.refreshSources();
-    delete document.body.dataset.stageMode;
+    delete document.body.dataset.stageMode;delete document.body.dataset.compactVideo;
+    page=null;picker.hidden=true;picker.replaceChildren();title.hidden=false;
     title.textContent='';title.removeAttribute('title');summary.replaceChildren();
     stopAll.hidden=all.hidden=true;
   }
