@@ -5410,7 +5410,7 @@ dependencies = [
 
 [[package]]
 name = "ochat"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -5439,7 +5439,7 @@ dependencies = [
 
 [[package]]
 name = "ochat-core"
-version = "0.0.8"
+version = "0.0.9"
 dependencies = [
  "anyhow",
  "argon2",
