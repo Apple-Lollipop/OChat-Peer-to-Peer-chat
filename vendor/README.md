@@ -64,3 +64,23 @@ that result together with this exact reviewed backport; do not claim the public
 stack can use an upstream version containing the fix, or when a compatible
 maintained release becomes available. Re-audit the vendored code against new
 advisories rather than treating it as permanently safe.
+
+# Netwatch 0.19.3 on Android
+
+The Android route fallback in `netwatch` starts an external `ip` process when
+`/proc/net/route` is unavailable or has no default route. With Android 17 ARM64
+translation this blocked both account creation and unlock while Iroh was
+initializing. Ochat uses the default interface reported by `netdev` in the
+same process. An offline device can continue with no default route.
+
+The source comes from [netwatch 0.19.3](https://crates.io/crates/netwatch/0.19.3).
+The archive SHA-256 is `39da9cad5f23aa43401f09497d3b280e51b5feba115d9ffbf38ca35d6ff95e96`.
+The license files come from [the corresponding upstream commit](https://github.com/n0-computer/net-tools/tree/0030e57fc70981895bb86212ff0f059cc41c8a4e).
+Compare `src`, `tests`, `build.rs`, the Cargo manifests and README with the
+archive. Only `src/interfaces/linux.rs` differs. The change replaces the
+Android fallback and compiles the old command output parser only in tests.
+The desktop route implementations are unchanged.
+
+Before removing the patch, test the signed ARM64 APK on an Android 17 x86_64
+emulator with ARM translation. Create an account in airplane mode, restart,
+unlock, then restore connectivity and check that a peer can connect.

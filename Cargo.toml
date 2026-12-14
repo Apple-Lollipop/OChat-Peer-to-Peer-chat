@@ -19,3 +19,5 @@ strip = true
 # GTK3 in Tauri still requires glib 0.18; see vendor/README.md.
 [patch.crates-io]
 glib = { path = "vendor/glib-0.18.5" }
+# Avoid starting an external process when Android hides /proc/net/route.
+netwatch = { path = "vendor/netwatch-0.19.3" }
