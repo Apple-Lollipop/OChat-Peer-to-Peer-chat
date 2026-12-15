@@ -14,7 +14,7 @@ function mobileBridge() {
     if(name==='ochat')window.__event=payload=>handle({payload});
     return ()=>{};
   };
-  let token=0,recording=0,testing=false,quota=null,screen;
+  let token=0,recording=0,testing=false,quota=null,screen,receivedNote;
   const control=(kind,media)=>({kind,media,session:'qa-'+kind,active:true,profile:{codec:'jpeg',width:320,height:180,fps:10}});
   const disk={free_bytes:2**30,total_bytes:2**34,low_space:false};
   const library={recent:['✨','❤️','👍'],favorites:[],saved_images:[]};
@@ -54,6 +54,9 @@ function mobileBridge() {
       case 'start_voice_message':return 'recording-'+(++recording);
       case 'voice_message_status':return {seconds:1,level:.12,full:false};
       case 'finish_voice_message':return note();
+      case 'receive_chat_media':receivedNote=args.id;return true;
+      case 'chat_media_info':return args.id===receivedNote ? {size:96044,mime:'audio/wav',too_large:false} : null;
+      case 'chat_media_chunk':return args.id===receivedNote ? note().slice(args.offset) : null;
       case 'begin_message_images':return ++token;
       case 'favorite_risibank':library.favorites=args.active?[args.media]:[];return library;
       case 'favorite_chat_image':library.saved_images=args.active?[{hash:args.hash,name:args.name}]:[];return library;
@@ -224,19 +227,22 @@ async function video(page,room,media) {
   assert.deepEqual((await calls(page,'stop_visual')).map(a=>a.control.kind),ios?['camera','screen']:['screen']);
 }
 
-async function voiceNotes(page,target) {
+async function prepareAudioSink(page,selector) {
   // Playwright's Windows WebKit port raises MEDIA_ERR_SRC_NOT_SUPPORTED for
   // WAV object URLs. Only stub the audio sink there. The WAV parser, waveform,
   // route switching and event listeners still run as they do on the phone.
   if(process.platform==='win32' && page.context().browser().browserType().name()==='webkit'){
-    await page.evaluate(()=>{
-      const player=document.getElementById('voice-message-preview');
+    await page.locator(selector).evaluate(player=>{
       Object.defineProperties(player,{src:{writable:true,value:''},paused:{writable:true,value:true}});
       player.play=async()=>{player.paused=false;player.dispatchEvent(new Event('play'));};
       player.pause=()=>{if(!player.paused){player.paused=true;player.dispatchEvent(new Event('pause'));}};
       player.load=()=>{player.src='';};
     });
   }
+}
+
+async function voiceNotes(page,target) {
+  await prepareAudioSink(page,'#voice-message-preview');
   await page.tap('#voice-message-button');
   await page.waitForSelector('#voice-message-stop');
   await reachable(page,'#voice-message-stop','#voice-message-cancel');
@@ -270,6 +276,40 @@ async function voiceNotes(page,target) {
   await page.waitForSelector('#voice-message-panel',{state:'hidden'});
   assert.deepEqual(await calls(page,'send_voice_message'),[{id:'recording-2'}]);
   assert.deepEqual((await calls(page,'set_audio_route')).at(-1),{room:null,speaker:null,automatic:false});
+}
+
+async function incomingNote(page,target,resize) {
+  const scope={room:target.room,peer:'b'.repeat(64),id:'qa-note'};
+  const routes=await calls(page,'set_audio_route');
+  await page.evaluate(({room,peer,id})=>window.__event({
+    type:'file_offered',room,channel:selectedChannel(),peer,name:'Maya',timestamp:Date.now(),
+    offer:{id,name:'Voice message.wav',size:96044},outgoing:false
+  }),scope);
+  await page.waitForSelector('.voice-note .speaker-button');
+  await prepareAudioSink(page,'.voice-note audio');
+  await page.tap('.voice-note .speaker-button');
+  assert.deepEqual(await calls(page,'receive_chat_media'),[]);
+  assert.deepEqual(await calls(page,'set_audio_route'),routes);
+  await page.tap('.voice-note .voice-play');
+  await page.waitForSelector('.voice-note[data-playing=true] [data-signal=ready]');
+  assert.deepEqual(await calls(page,'receive_chat_media'),[scope]);
+  assert.deepEqual(await calls(page,'chat_media_chunk'),[{...scope,offset:0}]);
+  assert.deepEqual((await calls(page,'set_audio_route'))[routes.length],{room:null,speaker:false,automatic:false});
+  await page.evaluate(()=>window.__event({type:'audio_route',output:'system',disconnected:true}));
+  await page.waitForSelector('.voice-note[data-playing=false]');
+  assert.deepEqual((await calls(page,'set_audio_route')).at(-1),{room:null,speaker:null,automatic:false});
+  // Inspect the actual bars, not just their flex container. With a fixed gap
+  // their paint can run under the duration and speaker controls on small phones.
+  for(const [width,height] of [[393,852],[320,568]]){
+    await resize(page,width,height);
+    const fits=await page.locator('.voice-note').evaluate(note=>{
+      const bars=[...note.querySelectorAll('.audio-waveform-bars i')].map(bar=>bar.getBoundingClientRect());
+      const clock=note.querySelector('.chat-media-clock').getBoundingClientRect();
+      const speaker=note.querySelector('.speaker-button').getBoundingClientRect();
+      return bars.some(box=>box.width>0) && bars.every(box=>box.right<=clock.left+1) && clock.right<=speaker.left+1;
+    });
+    assert.ok(fits,'Incoming voice note overlaps its controls at '+width+'px');
+  }
 }
 
 async function media(page,target,resize) {
@@ -395,6 +435,8 @@ async function mobileChat(page,resize=resizeAndroid) {
   const target=await page.evaluate(()=>({room:selectedRoom,channel:selectedChannel()}));
   await resize(page,width,height);
   await voiceNotes(page,target);
+  await incomingNote(page,target,resize);
+  await resize(page,width,height);
   await groupVoice(page,resize);
   await resize(page,width,height);
   await media(page,target,resize);

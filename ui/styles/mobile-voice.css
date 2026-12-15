@@ -47,7 +47,10 @@
 .ochat-mobile body.discord-shell .voice-message-panel > button {flex:1 1 auto;padding:6px 10px;white-space:normal}
 .ochat-mobile body.discord-shell .voice-preview {gap:6px}
 .ochat-mobile body.discord-shell .voice-note .chat-media-controls {padding:6px;gap:4px}
-.ochat-mobile body.discord-shell .voice-note-wave {min-width:36px}
+.ochat-mobile body.discord-shell .voice-note-wave {min-width:0}
+/* Fit every sample between the player controls, even on a narrow phone. */
+.ochat-mobile .audio-waveform-bars {gap:0;overflow:hidden}
+.ochat-mobile .audio-waveform-bars i {min-width:0;flex:0 1 clamp(1px,1.25%,4px)}
 .ochat-mobile body.discord-shell .voice-note :is(.voice-play,.voice-options-toggle) {min-height:44px;min-width:44px}
 
 /* Keep a long channel name from stealing space from Hang up. */
