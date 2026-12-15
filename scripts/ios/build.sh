@@ -5,7 +5,6 @@ component=${1:?expected probe or client}
 target=${2:?expected aarch64 or aarch64-sim}
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-cli="$root/node_modules/.bin/tauri"
 staging="$root/releases/iOS"
 case "$target" in
   aarch64) platform=IOS ;;
@@ -30,11 +29,16 @@ case "$component" in
 esac
 version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
 mkdir -p "$staging"
-"$cli" ios init --ci
+# Xcode invokes a generated npm run tauri script from gen/apple. Calling the
+# binary directly during init would produce a broken "node tauri" invocation.
+npm run tauri -- ios init --ci
+icons=$(find src-tauri/gen/apple -name AppIcon.appiconset -type d -print -quit)
+test -d "$icons"
+cp src-tauri/icons/ios/AppIcon-*.png "$icons/"
 read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 
 for number in "${builds[@]}"; do
-  "$cli" ios build --ci --target "$target" --build-number "$number" --no-sign -- --locked
+  npm run tauri -- ios build --ci --target "$target" --build-number "$number" --no-sign -- --locked
   # The simulator and the phone use the same CPU architecture but different SDKs.
   if [[ $target == aarch64 ]]; then
     ipa=$(find src-tauri/gen/apple -type f -name '*.ipa' -print)

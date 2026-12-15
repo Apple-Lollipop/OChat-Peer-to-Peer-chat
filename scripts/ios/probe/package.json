@@ -1,0 +1,7 @@
+{
+  "name": "ochat-probe",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri"
+  }
+}
