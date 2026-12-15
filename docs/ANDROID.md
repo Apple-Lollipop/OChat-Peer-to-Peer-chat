@@ -6,6 +6,14 @@ Ce plan décrit les résultats à vérifier. La compilation, l’exécution dans
 
 > **Android — version expérimentale.** Le portage est encore en cours. Les tests ont été réalisés sur émulateur uniquement. Des bugs peuvent subsister, notamment pour les notifications en veille, les appels et la caméra. Sauvegardez votre compte avant de l’utiliser.
 
+## Commandes mobiles du 15 décembre 2026
+
+Consulter le [guide des commandes sur téléphone](MOBILE.md) pour les salons vocaux, le choix du haut-parleur, les messages vocaux, RisiBank, les pièces jointes, le partage et les gestes de navigation.
+
+L’APK de test ARM64 utilise `app.ochat.mobile.debug`. Ses données sont distinctes de l’application distribuée. Dans un profil temporaire d’Android 17 avec traduction ARM64, le parcours de groupe ouvre un salon avec le micro coupé, active les commandes de son et permet de raccrocher. La recherche RisiBank a renvoyé 60 résultats, avec une miniature et un GIF animé chargés via les commandes natives. Avec la bibliothèque Rust de débogage sous traduction ARM64, la capture perdait une grande partie des échantillons. Le paquet de test optimisé utilise la bibliothèque Rust de distribution et la signature locale de test. L’identité et le groupe ont été conservés à la mise à jour. Après démarrage, deux enregistrements chronométrés de 4 et 10 secondes ont donné des notes de 4,04 et 10,13 secondes, avec forme d’onde, lecture et abandon. Le premier essai à froid a donné 3,24 secondes pour 4,5 secondes demandées. Cet émulateur ne reçoit aucun son réel et ne propose aucun écouteur interne. Vérifier les premières secondes, la qualité sonore, le Bluetooth et la commutation des sorties sur téléphone.
+
+Sous Windows, les parcours tactiles se rejouent avec `npm run test:android` et `npm run test:mobile-shell`. Les échanges de notes chiffrées entre deux pairs de test et la suppression après reconnexion se vérifient avec `cargo test --locked -p ochat-core --test voice_messages --test voice_deletion`.
+
 ## État de la préversion 0.0.10 au 14 décembre 2026
 
 | Vérification | Résultat |
@@ -187,6 +195,22 @@ Le script vérifie la structure de deux fichiers sous `src-tauri/gen/android/app
 Ces fichiers nécessitent une signature de distribution distincte. Conserver la clé et les mots de passe hors du dépôt. Voir les [instructions de signature Android](https://developer.android.com/build/building-cmdline#sign_cmdline). La commande de préparation ne publie rien. Pour les essais locaux, installer l’APK de débogage correspondant à l’architecture.
 
 La version de test utilise `app.ochat.mobile.debug` et la version de distribution `app.ochat.mobile`. Android sépare leurs données. Avant de passer de l’une à l’autre, exporter une sauvegarde et conserver la clé de récupération. Vérifier la restauration avant de retirer l’application de test.
+
+### Tester le moteur optimisé avec la signature de débogage
+
+Pour reproduire le paquet de test ARM64 sous Windows, exécuter `npm run android:release` ci-dessus et vérifier que la copie ou le lien dans le projet local pointe sur la bibliothèque optimisée. La tâche suivante conserve le nom de paquet de test. Elle réutilise le moteur déjà construit et ne signe aucun fichier de distribution. Définir `ANDROID_HOME` et `JAVA_HOME` pour cette session PowerShell si nécessaire.
+
+```powershell
+$native = 'target/aarch64-linux-android/release/libochat_lib.so'
+$library = 'src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libochat_lib.so'
+if ((Get-FileHash $native).Hash -ne (Get-FileHash $library).Hash) { throw 'Bibliothèque ARM64 inattendue' }
+Push-Location src-tauri/gen/android
+try {
+    & "$env:JAVA_HOME/bin/java.exe" -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :app:packageArm64Debug --rerun :app:assembleArm64Debug -x :app:rustBuildArm64Debug --console=plain
+    if ($LASTEXITCODE) { throw 'Échec de Gradle' }
+    Get-FileHash app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
+} finally { Pop-Location }
+```
 
 ### Installer et lancer sur un émulateur Windows
 
