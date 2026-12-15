@@ -123,7 +123,18 @@
  function routeStatus(){const c=api.context(),text=!c.settings?.tor_enabled?(c.settings?.relay_only?'Peer traffic uses Iroh relays only. APIs use your normal connection.':'Using your normal connection.'):torReady?'In-app requests and peer traffic use Tor.':'Waiting for Tor. Direct fallback is blocked.';if($('tor-route-status').textContent!==text)$('tor-route-status').textContent=text;if(c.settings?.tor_enabled)$('connection-summary').textContent=text;window.OchatCommunity?.privacyState({enabled:!!c.settings?.tor_enabled,relay:!!c.settings?.relay_only,ready:torReady});torStartup(c);}
  /* Stays up after Tor is ready until a contact is reachable; the bounded wait covers contacts who really are offline. */
  function torStartup(c){const indicator=$('tor-connecting');if(!c.unlocked||!c.settings?.tor_enabled||torStartupDone){indicator.hidden=true;return;}if(torConnectedAt){const contacts=api.contactPresence?.()||{known:0,online:false};if(!contacts.known||contacts.online||Date.now()-torConnectedAt>=20000){torStartupDone=true;indicator.hidden=true;return;}}$('tor-connecting-label').textContent=torConnectedAt?'Connecting to contacts…':'Connecting to Tor…';indicator.hidden=false;}
- async function pollPrivacy(){const c=api.context();if(!c.unlocked||!c.settings?.tor_enabled)return;try{const value=await api.invoke('network_privacy_status');if(valid(c.generation)){torReady=!!value?.ready;/* Latched: a later failed request must not bring the startup indicator back. */if(torReady&&!torConnectedAt)torConnectedAt=Date.now();routeStatus();}}catch{}}
+ let privacyPoll=0;
+ async function pollPrivacy(){
+  const c=api.context();if(!c.unlocked||!c.settings?.tor_enabled)return;
+  const request=++privacyPoll;
+  let value;
+  try{value=await api.invoke('network_privacy_status');}catch{/* No confirmation means no active badge. */}
+  if(request!==privacyPoll||!valid(c.generation)||!api.context().settings?.tor_enabled)return;
+  torReady=value?.enabled===true&&value?.ready===true;
+  /* Latched: a later failed request must not bring the startup indicator back. */
+  if(torReady&&!torConnectedAt)torConnectedAt=Date.now();
+  routeStatus();
+ }
  function preview(){if(previewFrame)return;previewFrame=requestAnimationFrame(()=>{previewFrame=0;if(api.context().unlocked&&$('settings-dialog').open)apply(read().appearance);});}
  function settingsOpened(){const c=api.context();fillAppearance(c.settings?.appearance);$('tor-enabled').checked=!!c.settings?.tor_enabled;$('relay-only').checked=!!c.settings?.relay_only;publishedBio??=c.state?.bio||'';$('profile-bio-input').value=bioDraft??publishedBio;const failed=bioFailed;$('profile-bio-input').oninput();bioFailed=failed;updateBioStatus();window.OchatProfiles?.settings(c.state);routeStatus();pollPrivacy();}
  function profile(person){

@@ -49,9 +49,12 @@ wasapi = "0.26"
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
 objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioApplication", "AVAudioSession", "AVAudioSessionTypes"] }
+# tor-memquota only queries total RAM. sysinfo 0.38 still compiles macOS-only
+# proc_pidinfo on iOS, even in sandbox mode. Use its portable no-probe backend
+# on this target only and configure Arti's queue budget explicitly.
+sysinfo = { version = "0.38", default-features = false, features = ["unknown-ci"] }
 
-# Arti's sysinfo dependency needs process inspection APIs unavailable on iOS.
-[target.'cfg(not(any(target_os = "windows", target_os = "ios")))'.dependencies]
+[target.'cfg(not(target_os = "windows"))'.dependencies]
 arti-client = { version = "0.47", default-features = false, features = ["tokio", "rustls", "compression"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

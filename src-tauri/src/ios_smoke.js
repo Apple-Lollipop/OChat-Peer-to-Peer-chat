@@ -102,6 +102,29 @@ window.addEventListener('load', async () => {
     check(current.id===snapshot.id && current.room.id===room && current.text_channel===text.id);
     const restored = await invoke('history',{room:rooms[0].id,channel:null});
     check(restored.filter(item=>item.event.type==='message').length===2);
+    // Exercise both changes of transport through the same account and vault.
+    await stage('tor-config');
+    const settings = await invoke('get_settings');
+    check(!settings.tor_enabled);
+    check(await invoke('save_settings',{settings:{...settings,tor_enabled:true,relay_only:false},webhook:null}));
+    await stage('tor-unlock');
+    const torAccount = await invoke('unlock_account',{password});
+    check(torAccount.snapshot.id===snapshot.id && torAccount.settings.tor_enabled);
+    const route = await invoke('network_privacy_status');
+    check(route.enabled && (await invoke('privacy_dashboard')).tor_enabled);
+    let refused = false;
+    try { await invoke('open_link',{url:'https://example.com/',torBrowserConfirmed:false}); }
+    catch { refused=true; }
+    check(refused);
+    await stage('tor-active');
+    await stage('tor-stop');
+    check(await invoke('save_settings',{settings,webhook:null}));
+    await stage('tor-closed');
+    const plain = await invoke('unlock_account',{password});
+    check(plain.snapshot.id===snapshot.id && !plain.settings.tor_enabled);
+    check(!(await invoke('network_privacy_status')).enabled);
+    const saved = await invoke('history',{room:rooms[0].id,channel:null});
+    check(saved.filter(item=>item.event.type==='message').length===2);
   }
   await stage(existing?'restored':'created');
 }, {once:true});

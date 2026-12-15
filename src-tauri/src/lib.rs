@@ -489,13 +489,6 @@ async fn attach(
     }
     #[cfg(target_os = "android")]
     state.pending_backup.lock().await.take();
-    #[cfg(target_os = "ios")]
-    ios_commands::check_network(
-        &vault
-            .get::<Settings>("profile/settings")
-            .map_err(error)?
-            .unwrap_or_default(),
-    )?;
     let node = ChatNode::start_with_vault(vault.clone())
         .await
         .map_err(|e| format!("{e:#}"))?;
@@ -1571,10 +1564,19 @@ async fn save_settings(
     #[cfg(desktop)]
     let app = _app;
     settings.validate().map_err(error)?;
-    #[cfg(target_os = "ios")]
-    ios_commands::check_network(&settings)?;
     let account = node(&state).await?;
     let old = account.settings();
+    #[cfg(target_os = "ios")]
+    if settings.tor_enabled && !old.tor_enabled {
+        let saved = vault(&state).await?;
+        ochat_core::privacy::check_tor_storage(saved.directory())
+            .await
+            .map_err(|_| locale::text(
+                locale::french(&settings),
+                "Tor could not start on this iPhone. Your connection settings have not changed.",
+                "Impossible de démarrer Tor sur cet iPhone. Les réglages de connexion restent inchangés.",
+            ))?;
+    }
     let pending = if let Some(draft) = webhook {
         discord_commands::require_main(&webview)?;
         let saved = vault(&state).await?;

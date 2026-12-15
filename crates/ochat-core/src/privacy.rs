@@ -1,13 +1,11 @@
 //! Embedded Tor egress. A dead proxy never falls back to a direct connection.
-#[cfg(any(not(target_os = "ios"), test))]
 use anyhow::ensure;
 use anyhow::{Context, Result};
-#[cfg(not(any(windows, target_os = "ios")))]
+#[cfg(not(windows))]
 use arti_client::{TorClient, TorClientConfig, config::TorClientConfigBuilder};
 #[cfg(windows)]
 #[path = "privacy_windows.rs"]
 mod windows;
-#[cfg(not(target_os = "ios"))]
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     path::Path,
@@ -16,7 +14,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-#[cfg(not(target_os = "ios"))]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -43,7 +40,6 @@ pub fn enabled() -> bool {
 pub fn ready() -> bool {
     policy().lock().unwrap().ready.load(Ordering::Acquire)
 }
-#[cfg(any(not(target_os = "ios"), test))]
 fn destination_host(target: &url::Url) -> Result<String> {
     let host = target.host_str().context("Missing proxy host")?;
     // Iroh uses absolute DNS names. Arti requires the equivalent name without
@@ -112,25 +108,63 @@ pub async fn configure(required: bool, directory: Option<&Path>) -> Result<Optio
     start_proxy(directory).await
 }
 
-#[cfg(target_os = "ios")]
-async fn start_proxy(_directory: Option<&Path>) -> Result<Option<url::Url>> {
-    anyhow::bail!("Tor is unavailable on iOS. No direct connection was made")
+#[cfg(not(windows))]
+fn tor_config(directory: Option<&Path>) -> Result<TorClientConfig> {
+    let Some(path) = directory else {
+        #[cfg(target_os = "ios")]
+        anyhow::bail!("Tor requires a local iPhone profile");
+        #[cfg(not(target_os = "ios"))]
+        return Ok(TorClientConfig::default());
+    };
+    let mut builder =
+        TorClientConfigBuilder::from_directories(path.join("tor-state"), path.join("tor-cache"));
+    // The iOS sysinfo backend deliberately performs no process inspection.
+    // Avoid the 8 GiB fallback when RAM cannot be queried. This is Arti's
+    // reclamation threshold for tracked queues, not a process memory cap.
+    #[cfg(target_os = "ios")]
+    builder.system().memory().max(256 * 1024 * 1024_usize);
+    Ok(builder.build()?)
 }
 
-#[cfg(not(target_os = "ios"))]
+/// Check the local resources before committing a change that relocks the
+/// account. The on-demand client is dropped without initiating a connection
+/// or changing the running account's transport or proxy.
+#[cfg(target_os = "ios")]
+pub async fn check_tor_storage(directory: &Path) -> Result<()> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    TorClient::builder()
+        .config(tor_config(Some(directory))?)
+        .create_unbootstrapped_async()
+        .await?;
+    Ok(())
+}
+
+/// Only compiled for the disposable iOS simulator. Return just a verdict.
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+pub async fn simulator_tor_check() -> Result<bool> {
+    ensure!(enabled() && std::env::var("OCHAT_TOR_PROBE").as_deref() == Ok("1"));
+    let client = http(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(145))
+            .redirect(reqwest::redirect::Policy::none()),
+    )?
+    .build()?;
+    let response = client
+        .get("https://check.torproject.org/api/ip")
+        .send()
+        .await?
+        .error_for_status()?;
+    let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
+    data["IsTor"].as_bool().context("Missing Tor verdict")
+}
+
 async fn start_proxy(directory: Option<&Path>) -> Result<Option<url::Url>> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(not(windows))]
-    let config: TorClientConfig = if let Some(path) = directory {
-        TorClientConfigBuilder::from_directories(path.join("tor-state"), path.join("tor-cache"))
-            .build()?
-    } else {
-        TorClientConfig::default()
-    };
-    #[cfg(not(windows))]
     let client = TorClient::builder()
-        .config(config)
-        .create_unbootstrapped()
+        .config(tor_config(directory)?)
+        .create_unbootstrapped_async()
+        .await
         .context("The embedded Tor client could not start")?;
     #[cfg(windows)]
     let client = windows::Client::new(directory)?;

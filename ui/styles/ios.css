@@ -17,6 +17,7 @@
   font-family:system-ui,sans-serif;
 }
 .ochat-ios.ios-shield body,.ochat-ios.ios-shield body * {visibility:hidden!important}
+.ochat-ios a[role=link]:not([href]) {cursor:pointer;-webkit-touch-callout:none}
 .ochat-ios body.discord-shell:has(#auth-dialog[open]) > :is(main,.app-header) {visibility:hidden}
 .ochat-ios body.discord-shell [data-ios-unavailable],
 .ochat-ios body.discord-shell[data-home-open=false]>.app-header {display:none!important}

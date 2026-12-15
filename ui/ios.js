@@ -16,7 +16,7 @@
   // and exclude unsupported actions from focus, search and assistive navigation.
   const unavailable = [
     '.window-controls','#workspace-focus','#workspace-restore','#rail-mode',
-    '#update-settings','.privacy-settings','.pref-row:has(#window-opacity)',
+    '#update-settings','.pref-row:has(#window-opacity)',
     '#voice-bar .quick-device-menu','#dock-technical'
   ];
   for (const element of document.querySelectorAll(unavailable.join(','))) {
@@ -62,10 +62,6 @@
     local(document.querySelector('#recovery-dialog .field-hint'),
       'The key alone cannot restore a deleted account. Never share it.',
       'La clé seule ne permet pas de restaurer un compte supprimé. Ne la partagez jamais.');
-    local(document.querySelector('.connection-route-settings label span'),'Use Iroh relays only','Utiliser uniquement les relais Iroh');
-    local(document.querySelector('.connection-route-settings .field-hint'),
-      'Disables direct connections. Relays can see your IP address and routing information. Web requests use your normal connection. Changing this setting locks Ochat.',
-      'Désactive les connexions directes. Les relais voient votre adresse IP et les données de routage. Les requêtes web suivent votre connexion habituelle. Changer ce réglage verrouille Ochat.');
   }
   window.addEventListener('ochat-language',language);
   language();

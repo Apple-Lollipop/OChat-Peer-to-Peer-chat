@@ -525,6 +525,9 @@ impl ChatNode {
         let tor_enabled = endpoint_settings.tor_enabled;
         let proxy =
             crate::privacy::configure(tor_enabled, vault.as_ref().map(|v| v.directory())).await?;
+        // A Tor profile must never reach the ordinary endpoint builder if
+        // the embedded proxy failed to provide a route.
+        ensure!(!tor_enabled || proxy.is_some(), "Tor proxy unavailable");
         let mut builder = Endpoint::builder(presets::Minimal);
         if let Some(proxy) = proxy {
             builder = builder
@@ -548,6 +551,13 @@ impl ChatNode {
             })
             .bind()
             .await?;
+        if tor_enabled
+            && (!endpoint.bound_sockets().is_empty() || endpoint.addr().ip_addrs().next().is_some())
+        {
+            crate::privacy::stop();
+            endpoint.close().await;
+            anyhow::bail!("Direct transports must be disabled for Tor");
+        }
         let mut deleted_rooms = HashMap::new();
         let mut forgotten_rooms = HashSet::new();
         if let Some(vault) = &vault {

@@ -249,11 +249,98 @@ async function chat(browser,locale) {
   await page.waitForFunction(()=>window.__commands.includes('stop_microphone_test'));
   assert.ok(await page.isVisible('#export-backup'));
   await page.selectOption('#settings-section','privacy');
-  assert.ok(await page.isHidden('#tor-enabled'));
+  assert.ok(await page.isVisible('#tor-enabled'));
   assert.ok(await page.isVisible('#relay-only'));
   await page.check('#relay-only');
   await page.tap('#settings-save');
   await page.waitForFunction(()=>window.__qaCalls.some(c=>c.command==='save_settings' && c.args.settings.relay_only && !c.args.settings.tor_enabled && !c.args.webhook));
+  await done();
+}
+
+async function tor(browser,locale) {
+  const {page,done}=await open(browser,locale);
+  const fr=locale==='fr-FR';
+  const url='https://example.org/'+('long-link-'.repeat(12));
+  // Keep the command allowlist active and emulate a native mode change and reconnect.
+  await page.evaluate(url=>{
+    const invoke=window.__TAURI__.core.invoke;
+    let saved;
+    window.__torStatus={enabled:true,ready:false};
+    window.__TAURI__.core.invoke=async(command,args)=>{
+      const result=await invoke(command,args);
+      if(command==='save_settings'){saved=structuredClone(args.settings);return true;}
+      if(command==='account_status')return true;
+      if(command==='unlock_account')return {settings:saved,snapshot:await invoke('snapshot'),rooms:await invoke('list_rooms')};
+      if(command==='get_settings'&&saved)return saved;
+      if(command==='privacy_dashboard')return {...result,relay_enabled:true,tor_enabled:!!saved?.tor_enabled};
+      if(command==='network_privacy_status')return window.__torStatus;
+      if(command==='history'&&result?.length){
+        const messages=structuredClone(result);
+        messages.at(-1).event.text=url;
+        return messages;
+      }
+      return result;
+    };
+  },url);
+  const privacy=async()=>{
+    await page.tap('#navigation-toggle');
+    await page.tap('#settings-button');
+    await page.selectOption('#settings-section','privacy');
+  };
+  const checkState=async(state,title)=>{
+    await page.waitForSelector('#tor-status-card[data-state='+state+']');
+    assert.equal(await page.textContent('#tor-status-title'),title);
+  };
+  await resize(page,393,852);
+  await privacy();
+  const toggle=page.getByRole('switch',{name:fr?'Utiliser Tor':'Use Tor',exact:true});
+  assert.ok(await toggle.isVisible());
+  const row=await page.locator('.tor-toggle-row').boundingBox();
+  assert.ok(row.height>=44&&row.y>=59&&row.y+row.height<852-34);
+  assert.match(await page.innerText('#tor-hint'),fr?/identité Ochat/:/Ochat identity/);
+  await page.tap('#tor-toggle-title');
+  assert.ok(await toggle.isChecked());
+  assert.ok(await page.isDisabled('#relay-only'));
+  assert.ok(await page.isVisible('#tor-pending-change'));
+  await checkState('off',fr?'Tor est désactivé':'Tor is off');
+  await page.tap('#settings-save');
+  await page.waitForSelector('#unlock-form');
+  assert.ok(await page.evaluate(()=>window.__qaCalls.some(c=>c.command==='save_settings'&&c.args.settings.tor_enabled&&!c.args.settings.relay_only)));
+  await page.fill('#unlock-password','synthetic-password');
+  await page.tap('#unlock-form [type=submit]');
+  await page.waitForSelector('#navigation-friends');
+  await privacy();
+  assert.ok(await toggle.isChecked());
+  assert.ok(await page.isHidden('#tor-pending-change'));
+  assert.equal(await page.textContent('#privacy-mode'),'Tor');
+  await checkState('connecting',fr?'Connexion à Tor':'Connecting to Tor');
+  assert.match(await page.innerText('#tor-route-status'),fr?/connexion directe/:/Direct fallback/);
+  await page.evaluate(()=>window.__torStatus.ready=true);
+  await checkState('active',fr?'Tor est actif':'Tor is active');
+  await page.evaluate(()=>window.__torStatus.enabled=false);
+  await checkState('connecting',fr?'Connexion à Tor':'Connecting to Tor');
+  await page.tap('#settings-cancel');
+  await page.evaluate(()=>selectRoom(state.room.id));
+  const link=page.locator('#timeline a.message-link').last();
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'),null);
+  assert.equal(await link.getAttribute('role'),'link');
+  // The timeline uses one tab stop per message. Its internal links remain focusable.
+  await link.focus();
+  assert.ok(await link.evaluate(a=>document.activeElement===a));
+  await link.press('Enter');
+  await page.waitForSelector('#external-link-dialog[open]');
+  assert.equal(await page.textContent('#external-link-url'),url);
+  assert.ok(await page.locator('#external-link-dialog button').evaluateAll(buttons=>buttons.every(b=>b.getBoundingClientRect().height>=44)));
+  assert.ok(await page.locator('#external-link-dialog').evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth));
+  await page.tap('#external-link-dialog .close-dialog');
+  await link.tap();
+  await page.tap('#external-link-copy');
+  assert.ok(await page.evaluate(url=>window.__qaCalls.some(c=>c.command==='copy_text'&&c.args.text===url),url));
+  assert.ok(await page.evaluate(()=>!window.__commands.includes('open_link')));
+  await link.tap();
+  await page.tap('#external-link-open');
+  assert.deepEqual(await page.evaluate(()=>window.__qaCalls.filter(c=>c.command==='open_link').map(c=>c.args)),[{url,torBrowserConfirmed:true}]);
   await done();
 }
 
@@ -405,13 +492,14 @@ async function directCalls(browser,locale) {
       try {
         await account(browser);
         for (const locale of ['fr-FR','en-US']) {
+          await tor(browser,locale);
           await chat(browser,locale);
           await directCalls(browser,locale);
           const {page,done}=await open(browser,locale);
           await mobileChat(page,resize);
           await done();
         }
-        console.log('iOS browser simulation passed in',name,browser.version(),'— account, chats, direct and group calls, camera, screen preview, voice notes, GIFs, photos, files, rotation, privacy, FR/EN.');
+        console.log('iOS browser simulation passed in',name,browser.version(),'— account, chats, direct and group calls, camera, screen preview, voice notes, GIFs, photos, files, rotation, privacy, Tor settings, external links, FR/EN.');
       } finally { await browser.close(); }
     }
   } finally { server.close(); }

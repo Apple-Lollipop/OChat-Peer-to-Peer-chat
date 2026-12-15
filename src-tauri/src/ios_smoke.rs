@@ -50,14 +50,37 @@ pub(super) async fn ios_smoke(state: State<'_, DesktopState>, stage: String) -> 
         }
         "boot" | "account" | "unlock" | "peer" | "incoming" | "cancelled" | "answer" | "denied"
         | "history" | "group" | "group-call" | "voice-message" | "audio-idle" | "created"
-        | "restored" => {
+        | "tor-config" | "tor-unlock" | "tor-active" | "tor-stop" | "tor-closed" | "restored" => {
             if stage == "audio-idle"
                 && (node(&state).await?.media_busy()
                     || state.effects.recording.lock().unwrap().is_some())
             {
                 return Err("Unexpected simulator audio session".into());
             }
-            std::fs::write(std::env::temp_dir().join("ochat-smoke"), stage).map_err(error)
+            let tmp = std::env::temp_dir();
+            std::fs::write(tmp.join("ochat-smoke"), &stage).map_err(error)?;
+            if stage == "tor-active" && std::env::var("OCHAT_TOR_PROBE").as_deref() == Ok("1") {
+                // A failed external service is inconclusive. A negative Tor
+                // verdict must fail the job. Never persist an IP or a contact ID.
+                let verdict = match ochat_core::privacy::simulator_tor_check().await {
+                    Ok(true) => "verified",
+                    Ok(false) => "failed",
+                    Err(_) => "unavailable",
+                };
+                let relay = if node(&state).await?.contact_id().await.is_ok() {
+                    "online"
+                } else {
+                    "unavailable"
+                };
+                std::fs::write(tmp.join("ochat-tor-smoke"), format!("{verdict} {relay}"))
+                    .map_err(error)?;
+            }
+            if stage == "tor-closed"
+                && (!ochat_core::privacy::enabled() || ochat_core::privacy::ready())
+            {
+                return Err("Invalid Tor policy after locking account".into());
+            }
+            Ok(())
         }
         _ => Err("Invalid simulator stage".into()),
     }

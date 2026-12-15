@@ -2,13 +2,6 @@
 //! desktop or Android commands are never exported to WKWebView implicitly.
 use super::*;
 
-pub(super) fn check_network(settings: &Settings) -> Reply<()> {
-    if settings.tor_enabled {
-        return Err("Tor is unavailable on this iPhone build. No connection was made.".into());
-    }
-    Ok(())
-}
-
 pub(super) fn handle(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         #[cfg(target_abi = "sim")]
@@ -183,18 +176,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unavailable_tor_never_downgrades_to_another_transport() {
-        let mut settings = Settings::default();
-        assert!(check_network(&settings).is_ok());
-        settings.relay_only = true;
-        assert!(check_network(&settings).is_ok());
-        settings.tor_enabled = true;
-        assert!(check_network(&settings).is_err());
-        settings.relay_only = false;
-        assert!(check_network(&settings).is_err());
-    }
-
-    #[test]
     fn phone_commands_include_picker_operations_but_no_desktop_paths() {
         // Type-check the same generated handler on host test builds.
         let _: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = handle;
@@ -211,6 +192,9 @@ mod tests {
             .collect();
         for name in [
             "account_status",
+            "save_settings",
+            "network_privacy_status",
+            "privacy_dashboard",
             "preview_call_sound",
             "test_microphone",
             "stop_microphone_test",

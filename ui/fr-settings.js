@@ -232,7 +232,7 @@ window.OchatFRSettings = {
   'Peer traffic uses Iroh relays only. APIs use your normal connection.':'Les échanges entre participants utilisent les relais Iroh. Les requêtes web suivent votre connexion habituelle.',
   'Use Tor':'Utiliser Tor',
   'Route peer connections and in-app requests through Tor.':'Faire passer les connexions entre participants et les requêtes de l’application par Tor.',
-  'Calls may be slower. If Tor is unavailable, protected requests wait or fail. Peers can see that you use Tor. Links opened elsewhere use the browser’s connection.':'Les appels peuvent être ralentis. Si Tor est indisponible, les requêtes protégées attendent ou échouent. Les participants voient que vous utilisez Tor. Les liens externes utilisent la connexion du navigateur.',
+  'Calls may be slower. If Tor is unavailable, Ochat waits or fails without connecting directly. Peers still see your Ochat identity and that you use Tor. External links use your browser’s connection.':'Les appels peuvent être ralentis. Si Tor est indisponible, Ochat attend ou échoue sans connexion directe. Les participants voient votre identité Ochat et savent que vous utilisez Tor. Les liens externes utilisent la connexion du navigateur.',
   'Peer connection route':'Trajet entre participants',
   'Use Iroh relays only (no Tor)':'Utiliser uniquement les relais Iroh (sans Tor)',
   'Disables direct peer connections. Relays can see your IP and routing information. In-app web requests use your normal connection. Tor takes priority when enabled.':'Désactive les connexions directes. Les relais peuvent voir votre adresse IP et les données de routage. Les requêtes web suivent votre connexion habituelle. Tor est prioritaire si vous l’activez.',

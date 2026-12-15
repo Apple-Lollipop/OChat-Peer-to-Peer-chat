@@ -1491,8 +1491,21 @@ function messageLinks(text) {
   return links;
 }
 function linkAnchor(url,label,className='message-link') {
-  const anchor=el('a',className,label);anchor.href=url;anchor.target='_blank';anchor.rel='noopener noreferrer';anchor.title=`Open in browser · ${new URL(url).hostname}`;
-  const open=event=>{event.preventDefault();openExternalLink(url).catch(error=>toast(error || 'Could not open the link in your browser.'));};anchor.onclick=open;anchor.onauxclick=event=>{if(event.button===1)open(event);};anchor.oncontextmenu=event=>{if(settings?.tor_enabled)open(event);};return anchor;
+  const anchor=el('a',className,label);
+  const open=event=>{event.preventDefault();openExternalLink(url).catch(error=>toast(error || 'Could not open the link in your browser.'));};
+  if(window.OchatMobile?.ios&&settings?.tor_enabled){
+    // WKWebView can preview a real href on long press before click handling.
+    anchor.setAttribute('role','link');
+    anchor.tabIndex=0;
+    anchor.onkeydown=event=>{if(event.key==='Enter'&&!event.repeat)open(event);};
+  }else{
+    anchor.href=url;anchor.target='_blank';anchor.rel='noopener noreferrer';
+  }
+  anchor.title=`Open in browser · ${new URL(url).hostname}`;
+  anchor.onclick=open;
+  anchor.onauxclick=event=>{if(event.button===1)open(event);};
+  anchor.oncontextmenu=event=>{if(settings?.tor_enabled)open(event);};
+  return anchor;
 }
 function appendRichText(container,text,references,mentions) {
   const mapping=new Map(references.map(r=>[r.name,r])),pattern=/:([a-z0-9_]{2,32}):/g;let start=0;
@@ -1712,7 +1725,16 @@ async function openExternalLink(url){
   $('external-link-url').textContent=url;show('external-link-dialog');
 }
 $('external-link-dialog').addEventListener('close',()=>{externalLinkChoice=null;$('external-link-url').textContent='';});
-$('external-link-copy').onclick=()=>action($('external-link-copy'),async()=>{const choice=externalLinkChoice;if(!choice||!unlocked||choice.generation!==sessionGeneration)return;await navigator.clipboard.writeText(choice.url);if(unlocked&&choice.generation===sessionGeneration){$('external-link-dialog').close();toast('Link copied. Open it in a browser configured for Tor if needed.');}});
+$('external-link-copy').onclick=()=>action($('external-link-copy'),async()=>{
+  const choice=externalLinkChoice;
+  if(!choice||!unlocked||choice.generation!==sessionGeneration)return;
+  if(window.OchatMobile)await invoke('copy_text',{text:choice.url});
+  else await navigator.clipboard.writeText(choice.url);
+  if(unlocked&&choice.generation===sessionGeneration){
+    $('external-link-dialog').close();
+    toast('Link copied. Open it in a browser configured for Tor if needed.');
+  }
+});
 $('external-link-open').onclick=()=>action($('external-link-open'),async()=>{const choice=externalLinkChoice;if(!choice||!unlocked||choice.generation!==sessionGeneration)return;await invoke('open_link',{url:choice.url,torBrowserConfirmed:true});if(unlocked&&choice.generation===sessionGeneration)$('external-link-dialog').close();});
 
 function readSettings() { if(!/^#[0-9a-fA-F]{6}$/.test($('accent-hex').value))throw new Error('Use an accent color in #RRGGBB format');return {...settings,...(window.OchatUpdates?.read() || {}),...(window.OchatProductivity?.read() || {}),...(window.OchatPersonalization?.read() || {}),...(window.OchatFeatures?.readShortcuts() || {}),read_receipts:$('read-receipts').checked,accent_color:$('accent-hex').value.toUpperCase(),desktop_notifications:$('desktop-notifications').checked,hide_notification_identity:$('hide-notification-identity').checked,notification_previews:$('notification-previews').checked,notification_scope:$('notification-scope').value,theme:$('theme-choice').value,audio:{noise_profile:$('noise-profile').value,automatic_sensitivity:$('automatic-sensitivity').checked,voice_threshold:Number($('voice-threshold').value),push_to_talk:$('voice-mode').value==='ptt',talk_key:$('talk-key').value,input_device:window.OchatMobile?settings.audio.input_device||null:$('input-device').value||null,output_device:window.OchatMobile?settings.audio.output_device||null:$('output-device').value||null,input_volume:Number($('input-volume').value)/100,output_volume:Number($('output-volume').value)/100,noise_suppression:$('noise-profile').value!=='off',echo_cancellation:$('echo-cancellation').checked,automatic_gain:$('automatic-gain').checked},link_previews:$('link-previews').checked,link_preview_consent:$('link-previews').checked,message_sound:$('message-sound').checked,voice_join_sound:$('voice-join-sound').checked,voice_leave_sound:$('voice-leave-sound').checked,screen_share_sound:$('screen-share-sound').checked,ringtone:$('ringtone').checked,sound_volume:Number($('sound-volume').value)/100}; }

@@ -20,7 +20,9 @@
   const modeRow=make('div','privacy-mode-row');modeRow.append(make('span','','Active connection mode'),activeMode);
   const conversation=make('div','privacy-mode-row');conversation.append(make('span','','Current conversation'),roomTitle);
   connection.append(modeRow,conversation,privacyPeers,groups);
-  privacyPanel.prepend(connection);
+  // A group can have many peers. Keep routing controls within reach on phones.
+  if(window.OchatMobile)privacyPanel.append(connection);
+  else privacyPanel.prepend(connection);
   const allConnections=button('Privacy dashboard…',openDashboard,'secondary');
   connection.append(allConnections);
   let privacyTimer,privacyEpoch=0,previousPrivacy='';

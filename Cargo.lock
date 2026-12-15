@@ -5495,6 +5495,7 @@ dependencies = [
  "sha2 0.10.9",
  "sonora",
  "subtle",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tokio-util",

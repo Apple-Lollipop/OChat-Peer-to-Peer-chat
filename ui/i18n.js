@@ -31,7 +31,7 @@
     'button:not(.conversation-tab,.member-profile,.friend-heading,.voice-channel-person,.channel-person,.room-item,.channel-select)',
     '.file-progress','.message-pin','.edited-label','#voice-message-status','.message-image-placeholder>span','#risibank-results-status',
     '#privacy-mode','.privacy-identity','.privacy-mode-row strong','.privacy-mode-row span','.privacy-group strong',
-    '#tor-status-title','.workspace-fact strong','.workspace-fact span','#voice-sensitivity-label','#blocked-contacts p',
+    '#tor-status-title','#tor-connecting-label','.workspace-fact strong','.workspace-fact span','#voice-sensitivity-label','#blocked-contacts p',
     '.request-status','.request-help','#friends-empty','#invite-dialog h2','#issued-invitations strong','#issued-invitations p',
     '#add-friend-form .form-error','#join-form .form-error','.friend-unread','.activity-title','button .nav-label','button .account-status-label','label','summary','legend','option','.channel-category','.member-meta',
     '.field-hint','.friend-presence','.friend-action','.friend-section-heading','.friends-section-title','.friend-controls span',

@@ -80,7 +80,9 @@ jobs:
           retention-days: 3
       - name: Run inside iOS Simulator
         if: matrix.target == 'aarch64-sim'
-        timeout-minutes: 15
+        timeout-minutes: 25
+        env:
+          OCHAT_TOR_PROBE: ${{ contains(github.event.head_commit.message, '[tor-probe]') && '1' || '0' }}
         run: bash scripts/ios/simulator.sh "$COMPONENT"
       - name: Check touch navigation in WebKit
         if: inputs.component == 'client' && matrix.target == 'aarch64-sim'

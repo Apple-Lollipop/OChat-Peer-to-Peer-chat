@@ -78,6 +78,8 @@ window.OchatFR = {
   'Reconnect to room':'Se reconnecter','You are disconnected from this room':'Vous êtes déconnecté de cette conversation',
   'Saved messages remain available below.':'Les messages enregistrés restent disponibles ci-dessous.',
   'Connecting to Tor…':'Connexion à Tor…','Contacts may appear offline':'Certains contacts peuvent apparaître hors ligne',
+  'Connecting to contacts…':'Connexion aux contacts…',
+  'Link copied. Open it in a browser configured for Tor if needed.':'Lien copié. Si nécessaire, ouvrez-le dans un navigateur configuré pour Tor.',
   'Open outside Ochat?':'Ouvrir en dehors d’Ochat ?','Copy link':'Copier le lien','Open in browser':'Ouvrir dans le navigateur',
   'Ochat\'s Tor connection does not protect your default browser. This website may see your IP address and identify your browser.':'La connexion Tor d’Ochat ne protège pas votre navigateur par défaut. Ce site pourrait voir votre adresse IP et identifier votre navigateur.',
   'Copy the link to open it in a browser configured for Tor, or explicitly continue in your default browser.':'Copiez le lien pour l’ouvrir dans un navigateur configuré pour Tor ou continuez dans votre navigateur par défaut.',

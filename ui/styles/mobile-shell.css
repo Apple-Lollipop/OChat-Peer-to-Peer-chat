@@ -93,6 +93,17 @@
 .ochat-mobile body.discord-shell #settings-dialog .pref-row:has(#input-device,#output-device,#talk-key),
 .ochat-mobile body.discord-shell #settings-dialog #refresh-devices {display:none!important}
 .ochat-mobile body.discord-shell #settings-dialog :is(.field-hint,.pref-row) {overflow-wrap:anywhere}
+.ochat-mobile body.discord-shell #settings-dialog .privacy-settings:first-child {margin-top:0;border-top:none;gap:12px}
+.ochat-mobile body.discord-shell #settings-dialog .privacy-settings:first-child legend {padding-top:0}
+.ochat-mobile body.discord-shell #settings-dialog .tor-toggle-row {min-height:44px}
+.ochat-mobile body.discord-shell #settings-dialog .privacy-connection {margin-top:24px}
+.ochat-mobile body.discord-shell #external-link-dialog .dialog-actions {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+}
+.ochat-mobile body.discord-shell #external-link-dialog .dialog-actions button {
+  width:100%;min-height:44px;white-space:normal;
+}
+.ochat-mobile body.discord-shell #external-link-open {grid-column:1/-1}
 .ochat-mobile body.discord-shell :is(.settings-content,#settings-panel-profile,.webhook-actions,.profile-photo-controls,.pref-row) {min-width:0}
 .ochat-mobile body.discord-shell #settings-dialog .webhook-actions {flex-wrap:wrap;gap:8px}
 .ochat-mobile body.discord-shell #settings-dialog :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=color]),button:not(.password-visibility,.pref-swatch)) {
@@ -122,6 +133,9 @@
 .ochat-mobile body.discord-shell.phone-touch :is(button,summary):focus-visible {outline:none!important}
 .ochat-mobile body.discord-shell #settings-dialog .call-tone-row button {width:44px;height:44px}
 @media(max-width:899px) {
+  .ochat-mobile body.discord-shell #settings-dialog .settings-heading {
+    grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+  }
   .ochat-mobile body.discord-shell[data-home-open=false] > .app-header {display:none!important}
   .ochat-mobile body.discord-shell .app-header {padding-inline:4px 12px;gap:6px;min-height:50px}
   .ochat-mobile body.discord-shell #navigation-toggle {

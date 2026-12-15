@@ -34,7 +34,7 @@ install() {
 }
 launch() {
   echo "::notice::Launching $bundle"
-  SIMCTL_CHILD_OCHAT_SIMULATOR_QA=1 xcrun simctl launch "$sim" "$bundle"
+  SIMCTL_CHILD_OCHAT_SIMULATOR_QA=1 SIMCTL_CHILD_OCHAT_TOR_PROBE="${OCHAT_TOR_PROBE:-0}" xcrun simctl launch "$sim" "$bundle"
 }
 if [[ "$component" == probe ]]; then
   for number in 1 2; do
@@ -67,7 +67,9 @@ else
   xcrun simctl privacy "$sim" revoke microphone "$bundle"
   for stage in created restored; do
     launch
-    for _ in {1..120}; do
+    attempts=120
+    if [[ "$stage" == restored && "${OCHAT_TOR_PROBE:-0}" == 1 ]]; then attempts=320; fi
+    for ((i=0;i<attempts;i++)); do
       if [[ -f "$data/tmp/ochat-smoke" ]] && grep -qx "$stage" "$data/tmp/ochat-smoke"; then break; fi
       sleep 1
     done
@@ -75,6 +77,19 @@ else
       echo "Failed to verify $stage"
       if [[ -f "$data/tmp/ochat-smoke" ]]; then head -c 100 "$data/tmp/ochat-smoke"; fi
       exit 1
+    fi
+    if [[ "$stage" == restored && "${OCHAT_TOR_PROBE:-0}" == 1 ]]; then
+      result="$(cat "$data/tmp/ochat-tor-smoke")"
+      case "${result% *}" in
+        verified) echo "::notice::iOS Tor HTTPS verified" ;;
+        unavailable) echo "::warning::iOS Tor HTTPS verification unavailable" ;;
+        *) echo "iOS Tor verification failed"; exit 1 ;;
+      esac
+      case "${result#* }" in
+        online) echo "::notice::iOS Tor relay online" ;;
+        unavailable) echo "::warning::iOS Tor relay unavailable" ;;
+        *) echo "Missing iOS Tor relay check"; exit 1 ;;
+      esac
     fi
     echo "::notice::Ochat simulator verified: $stage"
     xcrun simctl terminate "$sim" "$bundle"

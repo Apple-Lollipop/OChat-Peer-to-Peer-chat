@@ -160,11 +160,17 @@
   function setupPrivacy(){
     const field=document.querySelector('.privacy-settings'),toggle=$('tor-enabled'),route=$('tor-route-status');if(!field)return;field.setAttribute('aria-label','Tor protection');
     const hero=node('legend','','Connection preferences');
-    const toggleRow=node('label','tor-toggle-row'),toggleCopy=node('span');toggleCopy.append(node('strong','','Use Tor'),node('small','','Route peer connections and in-app requests through Tor.'));toggleRow.append(toggleCopy,toggle);
+    const toggleRow=node('label','tor-toggle-row'),toggleCopy=node('span');
+    const name=node('strong','','Use Tor'),scope=node('small','','Route peer connections and in-app requests through Tor.');
+    name.id='tor-toggle-title';scope.id='tor-scope';
+    toggleCopy.append(name,scope);toggleRow.append(toggleCopy,toggle);
     const status=node('div','tor-status-card');status.id='tor-status-card';const title=node('strong');title.id='tor-status-title';status.append(node('span','tor-status-dot'),title,route);
     const pending=node('p','tor-pending-change','Saving locks Ochat. Unlock it to reconnect with the new mode.');pending.id='tor-pending-change';pending.setAttribute('role','status');
-    const info=node('p','field-hint','Calls may be slower. If Tor is unavailable, protected requests wait or fail. Peers can see that you use Tor. Links opened elsewhere use the browser’s connection.');
-    info.id='tor-hint';toggle.setAttribute('aria-describedby',info.id);
+    const info=node('p','field-hint','Calls may be slower. If Tor is unavailable, Ochat waits or fails without connecting directly. Peers still see your Ochat identity and that you use Tor. External links use your browser’s connection.');
+    info.id='tor-hint';
+    toggle.setAttribute('role','switch');
+    toggle.setAttribute('aria-labelledby',name.id);
+    toggle.setAttribute('aria-describedby',scope.id+' '+info.id);
     field.replaceChildren(hero,pending,status,toggleRow,info);
     for(const input of [toggle,$('relay-only')])input.addEventListener('change',()=>privacyState(privacy));
     privacyState(privacy);
