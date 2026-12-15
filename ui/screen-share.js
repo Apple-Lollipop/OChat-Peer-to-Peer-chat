@@ -146,14 +146,32 @@
   form.append(error,footer);
   const ios=!!window.OchatMobile?.ios;
   const mobile=!!window.OchatAndroid||ios;
-  let facing;
+  let facing,scope;
   if(ios){
     const row=element('div','cast-field'),label=element('label','','Camera');
     facing=element('select','');facing.id='camera-facing';label.htmlFor=facing.id;
     facing.append(new Option('Front','front'),new Option('Rear','rear'));
     row.append(label,facing);body.prepend(row);
+    scope=element('select','');scope.id='ios-screen-scope';
+    const sourceLabel=element('label','');
+    sourceLabel.htmlFor=scope.id;
+    scope.setAttribute('aria-describedby',hint.id);
+    scope.append(new Option('Ochat','app'),new Option('','display'));
+    scope.onchange=screenScope;
+    body.prepend(element('div','cast-field',sourceLabel,scope));
     $('preview-change').hidden=true;
     Object.assign(window.OchatFR,{'Front':'Avant','Rear':'Arrière'});
+  }
+  function screenScope(){
+    const fr=document.documentElement.lang.startsWith('fr');
+    const entire=scope.value==='display';
+    hint.hidden=false;
+    hint.textContent=entire
+      ? (fr?'Après confirmation, les autres apps et vos notifications peuvent être visibles. Le partage continue en arrière-plan, sans le son système.'
+        :'After confirmation, other apps and notifications may be visible. Sharing continues in the background without device audio.')
+      : (fr?'Seul Ochat sera visible, sans le son des applications. Quitter Ochat arrête ce partage.'
+        :'Only Ochat is visible, without app audio. Leaving Ochat stops this share.');
+    $('capture-start').textContent=entire?(fr?'Choisir avec iOS':'Choose with iOS'):(fr?'Voir l’aperçu':'Preview');
   }
   const maxFps=()=>mobile && native ? 10 : 15;
   function rateLabel(height,rate,compatible){
@@ -185,7 +203,7 @@
     const room=conversationContext(voice.room.id).title || voice.room.name;
     return [room,channel?.name].filter(Boolean).join('  ·  ');
   }
-  function prepare({kind,voice,editing,nativeScreen,soundAvailable}){
+  function prepare({kind,voice,editing,nativeScreen,soundAvailable,fullDisplayAvailable}){
     const screen=kind==='screen';
     native=screen && nativeScreen;
     delete fps.dataset.preferred;
@@ -210,19 +228,21 @@
       for(const item of resolution.options)item.disabled=screen && Number(item.value)>720;
       if(screen && Number(resolution.value)>720)resolution.value='720';
       if(screen)hint.textContent=document.documentElement.lang.startsWith('fr')
-        ? 'Vérifiez l’aperçu privé avant de partager. Gardez Ochat visible en écran partagé. Maximum 720p à 10 images/s, sans le son système.'
-        : 'Check the private preview before sharing. Keep Ochat visible in split screen. Up to 720p at 10 FPS without device audio.';
+        ? 'Vérifiez l’aperçu privé avant de partager. Si les notifications sont autorisées, vous pouvez arrêter le partage depuis la notification Android. Maximum 720p à 10 images/s, sans le son système.'
+        : 'Check the private preview first. If notifications are allowed, you can stop sharing from the Android notification. Up to 720p at 10 FPS without device audio.';
       if(ios){
         const french=document.documentElement.lang.startsWith('fr');
         facing.parentElement.hidden=screen;
+        scope.parentElement.hidden=!screen||!fullDisplayAvailable;
         if(!screen&&!editing)facing.value='front';
         compatRow.hidden=soundRow.hidden=true;
         if(screen){
-          hint.hidden=false;
-          hint.textContent=french
-            ? 'Seul Ochat sera visible, sans le son des applications. Vérifiez l’aperçu avant de partager. Quitter Ochat arrête le partage.'
-            : 'Only Ochat is visible, without app audio. Check the preview before sharing. Leaving Ochat stops sharing.';
-          $('capture-start').textContent=french?'Voir l’aperçu':'Preview';
+          // A new share never inherits permission to show other applications.
+          scope.value='app';
+          scope.parentElement.querySelector('label').textContent=french?'Contenu partagé':'Share';
+          scope.options[0].textContent=french?'Ochat uniquement':'Ochat only';
+          scope.options[1].textContent=french?'Tout l’écran':'Entire screen';
+          screenScope();
         }
       }
     }
@@ -248,6 +268,15 @@
     const surface=video.dataset.displaySurface||track?.getSettings?.().displaySurface;
     previewHead.name.textContent=destination(voice);
     $('preview-title').textContent=t('Screen preview');
+    if(ios){
+      const fr=document.documentElement.lang.startsWith('fr');
+      const entire=scope.value==='display';
+      $('preview-confirm').textContent=entire?(fr?'Partager tout l’écran':'Share entire screen'):(fr?'Partager Ochat':'Share Ochat');
+      previewDialog.querySelector('.field-hint').textContent=entire
+        ? (fr?'Aperçu privé. Après confirmation, les autres apps et notifications peuvent aussi être visibles.'
+          :'Private preview. After confirmation other apps and notifications may also be visible.')
+        : (fr?'Aperçu privé. Seul Ochat sera visible.':'Private preview. Only Ochat will be visible.');
+    }
     const type=t(({window:'Window',monitor:'Display',browser:'Browser tab'})[surface] || 'Screen sharing');
     const name=sourceName||track?.label;
     source.title=source.textContent=name&&type!==name?(surface==='monitor'?name:type+' · '+name):type;

@@ -946,6 +946,70 @@ test('saved direct chats retain recipient details without claiming online presen
   assert.equal(a.get('reconnect-button').hidden,false);a.input('Kept until connected');assert.equal(a.get('send-button').disabled,false);
 });
 
+for(const side of ['outgoing','incoming'])test('the '+side+' request becomes a direct-message shortcut on acceptance before any chat exists',async t=>{
+ const a=await setup(t),original=a.window.__TAURI__.core.invoke;
+ let friend={peer:'peer',name:'Peer',status:side,direct_room:null};
+ const tabs=a.get('private-conversation-tabs'),list=a.get('direct-room-list');
+ const shortcuts=()=>[...tabs.querySelectorAll('.contact-shortcut')];
+ const changed=()=>a.app.handleEvent({type:'friends_changed'});
+ a.window.__TAURI__.core.invoke=async(command,args)=>{
+   if(command==='list_friends')return [friend];
+   if(command==='respond_friend'){
+     assert.equal(args.peer,'peer');assert.equal(args.accept,true);
+     friend={...friend,status:'accepted'};return true;
+   }
+   if(command==='open_direct'){
+     a.calls.push([command,args]);friend={...friend,direct_room:'room'};return 'room';
+   }
+   if(command==='list_rooms'&&friend.direct_room)return [connected.room];
+   return original(command,args);
+ };
+ const unlock=()=>a.app.completeAccount({snapshot:{...base,channels:[]},settings:structuredClone(settings),rooms:[]});
+ await unlock();
+ assert.equal(shortcuts().length,0);
+ assert.equal(a.get('friends-requests-count').textContent,'1');
+ if(side==='outgoing'){friend={...friend,status:'accepted'};await changed();}
+ else {a.get('received-friend-list').querySelector('.friend-controls button').click();await flush();await flush();}
+ assert.equal(a.get('accepted-friend-list').querySelector('.friend-row').hidden,false);
+ assert.equal(a.get('private-tab-count').textContent,'1');
+ assert.equal(a.get('direct-count').textContent,'1');
+ assert.equal(list.querySelector('.room-item strong').textContent,'Peer');
+ const [row]=shortcuts();assert.equal(row.querySelector('strong').textContent,'Peer');
+ assert.equal(row.querySelector('.tab-pin,.tab-delete,.tab-more'),null);
+ await changed();assert.deepEqual(shortcuts(),[row]);
+ assert.equal(a.app.allRooms().length,0);
+ assert.equal(a.calls.some(([c])=>['open_direct','select_room','send_text','save_conversation_layout'].includes(c)),false);
+ await a.app.lockAccount();
+ assert.equal(shortcuts().length,0);assert.equal(list.textContent,'');
+ await unlock();assert.equal(shortcuts().length,1);
+ shortcuts()[0].querySelector('button').click();await flush();await flush();await flush();
+ assert.equal(a.calls.filter(([c,args])=>c==='open_direct'&&args.peer==='peer').length,1);
+ assert.equal(shortcuts().length,0);
+ assert.equal(tabs.querySelectorAll('.conversation-tab-entry').length,1);
+ assert.equal(tabs.firstElementChild.dataset.key,'room');
+ assert.equal(a.calls.some(([c,args])=>c==='select_room'&&args.id!=='room'),false);
+});
+
+test('direct-message shortcuts ignore denied, blocked, removed and already represented contacts',async t=>{
+ const a=await setup(t),original=a.window.__TAURI__.core.invoke;
+ a.session(connected);a.input('Keep this draft');
+ let people=[
+   {peer:'peer',name:'Peer',status:'accepted',direct_room:null},
+   {peer:'blocked',name:'Blocked',status:'blocked',direct_room:null},
+   {peer:'forgotten',name:'Forgotten',status:'accepted',direct_room:'forgotten-room'},
+   {peer:'new',name:'New',status:'incoming',direct_room:null}
+ ];
+ a.window.__TAURI__.core.invoke=(command,args)=>command==='list_friends'?Promise.resolve(people):original(command,args);
+ const tabs=a.get('private-conversation-tabs'),refresh=()=>a.app.handleEvent({type:'friends_changed'});
+ await refresh();assert.equal(tabs.querySelectorAll('[role=tab]').length,1);
+ people.pop();await refresh();assert.equal(tabs.querySelectorAll('[role=tab]').length,1);
+ people.push({peer:'new',name:'New',status:'accepted',direct_room:null});
+ await refresh();assert.equal(tabs.querySelectorAll('[role=tab]').length,2);
+ people=[];await refresh();assert.equal(tabs.querySelectorAll('[role=tab]').length,1);
+ assert.equal(a.get('message').value,'Keep this draft');
+ assert.equal(a.calls.some(([c])=>['open_direct','select_room','send_text','save_conversation_layout'].includes(c)),false);
+});
+
 test('accepted friends show their photo and live presence without any room or sent message',async t=>{
  const a=await setup(t);a.session(base);const previous=a.window.__TAURI__.core.invoke;
  let friend={peer:'new-friend',name:'New friend',status:'accepted',direct_room:null,profile_known:true,presence_online:true,online:true,avatar_hash:'a'.repeat(64),bio:'A profile without a chat',route:'direct',tor_enabled:false};

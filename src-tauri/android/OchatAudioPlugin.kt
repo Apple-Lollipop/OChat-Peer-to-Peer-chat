@@ -158,7 +158,8 @@ class OchatAudioPlugin(private val activity: Activity) : Plugin(activity) {
                 return@runOnUiThread
             }
             try {
-                check(visible && !activity.isFinishing && !activity.isDestroyed)
+                val ongoing = args.owner != "note" && OchatCallService.requested
+                check((visible || ongoing) && !activity.isFinishing && !activity.isDestroyed)
                 if (routeOwner != args.owner) {
                     clearRoute()
                     check(audio.mode != AudioManager.MODE_IN_CALL)
@@ -211,15 +212,23 @@ class OchatAudioPlugin(private val activity: Activity) : Plugin(activity) {
         visible = true
     }
 
-    // Permission prompts also pause the activity. onStop indicates that the
-    // app has actually left the screen, even if its WebView timers are frozen.
+    // Permission prompts also pause the activity. When it actually leaves the
+    // screen only a native call has permission to continue using the microphone.
     override fun onStop(activity: AppCompatActivity) {
         visible = false
+        OchatRinger.stop()
+        val keepCall = OchatCallService.requested && granted()
+        if (!keepCall || routeOwner == "note") clearRoute()
+        val listener = stopped
+        if (!keepCall) stopped = null
+        listener?.sendObject(!keepCall)
+    }
+
+    override fun onDestroy(activity: AppCompatActivity) {
         clearRoute()
         OchatRinger.stop()
-        val listener = stopped
+        stopped?.sendObject(true)
         stopped = null
-        listener?.sendObject(true)
     }
 }
 

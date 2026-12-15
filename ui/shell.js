@@ -91,7 +91,7 @@
     $('conversation-options-title').textContent = '';
   };
   const enhance = entry => {
-    if (!entry._tab || entry._options) return;
+    if (!entry._pin || entry._options) return;
     const trigger = makeButton('','Conversation actions',()=>openOptions(entry));
     trigger.removeAttribute('id');
     trigger.classList.add('tab-more');
@@ -111,7 +111,7 @@
       for(const row of entries){
         enhance(row);
         row._tab.tabIndex = row===(selected || entries[0]) ? 0 : -1;
-        row._options.tabIndex = row._tab.tabIndex;
+        if(row._options)row._options.tabIndex = row._tab.tabIndex;
       }
     }
   }
@@ -121,7 +121,7 @@
   }
   document.addEventListener('keydown', event=>{
     const row=event.target.closest?.('.conversation-tab-entry');
-    if(!row)return;
+    if(!row?._options)return;
     if(event.key==='ContextMenu' || (event.shiftKey && event.key==='F10')){
       event.preventDefault();openOptions(row,event.target);
     }

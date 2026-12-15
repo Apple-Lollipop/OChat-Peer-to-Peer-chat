@@ -21,7 +21,10 @@ impl Capture {
 #[tauri::command]
 pub fn screen_capture_capabilities() -> serde_json::Value {
     #[cfg(target_os = "ios")]
-    return serde_json::json!({"native":true,"gallery":false,"backend":"replaykit"});
+    return serde_json::json!({
+        "native":true,"gallery":false,"backend":"replaykit",
+        "full_display":ios_visual::supports_display()
+    });
     #[cfg(target_os = "android")]
     return serde_json::json!({"native":true,"gallery":false,"backend":"projection"});
     #[cfg(desktop)]
@@ -86,7 +89,12 @@ pub async fn start_linux_screen(
     lease: Uuid,
     request: Uuid,
     prefs: ochat_core::settings::CapturePreferences,
+    full_display: Option<bool>,
 ) -> Reply<VisualControl> {
+    #[cfg(not(target_os = "ios"))]
+    if full_display == Some(true) {
+        return Err("The iPhone display picker is unavailable".into());
+    }
     if webview.label() != "main"
         || !webview
             .url()
@@ -143,7 +151,10 @@ pub async fn start_linux_screen(
     }
     #[cfg(target_os = "ios")]
     {
-        ios_visual::start(app, account, room, media, lease, capture, prefs, None).await
+        let screen = ios_visual::SourceKind::Screen {
+            full_display: full_display.unwrap_or(false),
+        };
+        ios_visual::start(app, account, room, media, lease, capture, prefs, screen).await
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))]
     {

@@ -178,7 +178,7 @@
     $('rail-home').setAttribute('aria-pressed',String(active==='friends'));
     directory.setAttribute('aria-pressed',String(body.dataset.navigationSection==='friends'));
     directory.hidden=directHeading.hidden=space!=='friends';
-    emptyDirect.hidden=space!=='friends' || hasDirect;
+    emptyDirect.hidden=space!=='friends' || hasDirect || !!$('private-conversation-tabs').querySelector('.contact-shortcut');
     emptyGroups.hidden=space!=='groups' || hasGroups || (!compact() && !welcome.hidden);
     prompt.hidden=space!=='groups' || !hasGroups || active==='groups' && body.dataset.navigationSection==='rooms';
     if(changed){

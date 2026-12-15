@@ -50,6 +50,9 @@
     for(const b of document.querySelectorAll('[data-friends-filter]'))b.setAttribute('aria-pressed',String(b.dataset.friendsFilter===filter));
   }
   function friends(next){
+    // On the sender's side there is no local Accept click to reveal the new
+    // contact. Follow the last accepted request out of the empty requests tab.
+    if(filter==='requests' && next.accepted>counts.accepted && counts.incoming+counts.outgoing && !next.incoming && !next.outgoing)filter='friends';
     counts=next;if(!$('friends-search'))return;
     if(!counts.accepted&&!counts.incoming&&!counts.outgoing){filter='friends';chosen=false;$('friends-search').value='';}
     if(!chosen&&(counts.accepted||counts.incoming||counts.outgoing)){filter=counts.accepted?'friends':'requests';chosen=true;}

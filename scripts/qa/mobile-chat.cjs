@@ -35,7 +35,7 @@ function mobileBridge() {
       case 'storage_status':break;
       case 'transfer_history':return [];
       case 'discord_webhook_status':return {configured:false,enabled:false};
-      case 'screen_capture_capabilities':return {native:true,gallery:false};
+      case 'screen_capture_capabilities':return {native:true,gallery:false,full_display:!!window.__OCHAT_IOS__};
       case 'prepare_capture':return crypto.randomUUID();
       case 'start_ios_camera':return control('camera',args.media);
       case 'start_linux_screen':return new Promise((resolve,reject)=>{
@@ -160,6 +160,12 @@ async function groupVoice(page,resize) {
 }
 
 async function video(page,room,media) {
+  const backgroundAndReturn=()=>page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   const {peer,connection,ios,data}=await page.evaluate(()=>{
     const source=snapshotFor(selectedRoom).peers.find(p=>p.voice_channel===activeVoice().voice_channel);
     const canvas=document.createElement('canvas');
@@ -178,6 +184,10 @@ async function video(page,room,media) {
   await page.tap('.visual-watch');
   await emit({type:'visual_packet',peer,control,...frame});
   await page.waitForSelector('.video-image');
+  if(ios){
+    await backgroundAndReturn();
+    assert.deepEqual((await calls(page,'request_visual_keyframe')).at(-1),{room,peer,control});
+  }
   await page.tap('.visual-watch');
   await emit({type:'visual_stopped',room,peer,control});
   assert.deepEqual((await calls(page,'watch_visual')).map(a=>[a.peer,a.watching]),[[peer,true],[peer,false]]);
@@ -195,7 +205,7 @@ async function video(page,room,media) {
     await emit({type:'native_camera_frame',request,...frame,control:{...control,connection:camera.lease,session:'qa-camera'}});
     await page.waitForSelector('.video-image');
     assert.deepEqual(await calls(page,'acknowledge_camera_preview'),[{request}]);
-    await page.tap('#camera-button');
+    await backgroundAndReturn();
     await pressed(page,'camera-button',false);
     assert.deepEqual(await calls(page,'stop_ios_camera'),[{request}]);
   }else{
@@ -204,27 +214,43 @@ async function video(page,room,media) {
   }
   // MediaProjection (Android) and the iOS app capture both require a private
   // preview before sharing. Closing the preview must release the pending request.
-  for(const action of ['cancel','confirm']){
+  for(const action of ios?['cancel','display','confirm']:['cancel','confirm']){
     await page.tap('#screen-button');
     await page.waitForSelector('#capture-options-dialog[open] #capture-start:enabled');
     assert.ok(Number(await page.inputValue('#capture-fps'))<=10);
     assert.ok(Number(await page.inputValue('#capture-resolution'))<=720);
+    if(ios){
+      await reachable(page,'#ios-screen-scope');
+      assert.equal(await page.inputValue('#ios-screen-scope'),'app');
+      if(action==='display'){
+        await page.selectOption('#ios-screen-scope','display');
+        assert.match(await page.innerText('#capture-options-hint'),/background|arrière-plan/);
+      }
+    }
     await page.tap('#capture-start');
-    const {request}= (await calls(page,'start_linux_screen')).at(-1);
+    const {request,fullDisplay}= (await calls(page,'start_linux_screen')).at(-1);
+    assert.equal(!!fullDisplay,action==='display');
     await emit({type:'native_screen_frame',room,request,preview:true,data});
     await page.waitForSelector('#screen-preview[open] #preview-confirm');
     await reachable(page,'#preview-cancel','#preview-confirm');
-    assert.deepEqual(await calls(page,'confirm_linux_screen'),[]);
-    await page.tap('#preview-'+action);
-    if(action==='confirm'){
+    assert.ok(!(await calls(page,'confirm_linux_screen')).some(c=>c.request===request));
+    if(fullDisplay)assert.match(await page.innerText('#preview-confirm'),/entire screen|tout l’écran/i);
+    await page.tap(action==='cancel'?'#preview-cancel':'#preview-confirm');
+    if(action!=='cancel'){
       await pressed(page,'screen-button',true);
-      assert.deepEqual(await calls(page,'confirm_linux_screen'),[{request}]);
-      await page.tap('#screen-button');
+      assert.deepEqual((await calls(page,'confirm_linux_screen')).at(-1),{request});
+      await backgroundAndReturn();
+      assert.deepEqual(await calls(page,'stop_voice'),[]);
+      if(!ios||fullDisplay){
+        assert.equal(await page.getAttribute('#screen-button','aria-pressed'),'true');
+        assert.ok(!(await calls(page,'stop_linux_screen')).some(c=>c.request===request));
+        await page.tap('#screen-button');
+      }
     }
     await pressed(page,'screen-button',false);
     assert.deepEqual((await calls(page,'stop_linux_screen')).at(-1),{request});
   }
-  assert.deepEqual((await calls(page,'stop_visual')).map(a=>a.control.kind),ios?['camera','screen']:['screen']);
+  assert.deepEqual((await calls(page,'stop_visual')).map(a=>a.control.kind),ios?['camera','screen','screen']:['screen']);
 }
 
 async function prepareAudioSink(page,selector) {

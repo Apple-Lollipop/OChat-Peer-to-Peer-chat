@@ -9,6 +9,8 @@ pub(super) fn handle(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         app_version,
         preview_call_sound,
         test_microphone,
+        #[cfg(target_os = "ios")]
+        ios_notifications::test_notification,
         stop_microphone_test,
         hold_to_talk,
         voice_diagnostics,
@@ -197,6 +199,7 @@ mod tests {
             "privacy_dashboard",
             "preview_call_sound",
             "test_microphone",
+            "test_notification",
             "stop_microphone_test",
             "hold_to_talk",
             "voice_diagnostics",

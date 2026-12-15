@@ -291,6 +291,44 @@ async function refreshFriends() {
   if(!unlocked || session!==sessionGeneration || generation!==friendGeneration)return;
   friends=Array.isArray(result)?result:[];membersKey='';render();
 }
+// WebViews can miss room events while the native P2P session keeps running.
+// Restore call state and badges without switching chats or replacing drafts.
+// A newer live event, navigation or lock always wins over a delayed response.
+if(window.OchatMobile){
+  let resume=0;
+  document.addEventListener('visibilitychange',()=>{
+    const pass=++resume;
+    if(document.hidden||!unlocked)return;
+    const generation=sessionGeneration,revision=selectionRevision;
+    const current=()=>pass===resume&&unlocked&&generation===sessionGeneration&&!document.hidden;
+    const before=new Map(roomSnapshots),previous=state,counts=new Map(unread);
+    refreshFriends().catch(()=>{});
+    refreshActivity().catch(()=>{});
+    invoke('room_snapshots').then(snapshots=>{
+      if(!current()||!Array.isArray(snapshots))return;
+      for(const snapshot of snapshots){
+        const id=snapshot.room?.id;
+        if(!id||deletedRooms.has(id)||before.get(id)!==roomSnapshots.get(id))continue;
+        if(state?.room?.id===id){
+          if(previous!==state||revision!==selectionRevision||pendingSelection!==null)continue;
+          state=snapshot;
+        }
+        roomSnapshots.set(id,snapshot);
+        roomMembers.set(id,snapshot.members||snapshot.peers);
+      }
+      render();
+    }).catch(()=>{});
+    invoke('unread_counts').then(values=>{
+      if(!current()||revision!==selectionRevision||!values)return;
+      for(const [id,count] of Object.entries(values)){
+        if(deletedRooms.has(id)||counts.get(id)!==unread.get(id))continue;
+        unread.set(id,count);
+        if(count>0)attentionRooms.add(id);
+      }
+      renderRooms();
+    }).catch(()=>{});
+  });
+}
 function refreshFriendsFromNavigation() {
   const generation=sessionGeneration;
   refreshFriends().catch(error=>{if(unlocked && generation===sessionGeneration)toast(error);});
@@ -299,7 +337,7 @@ async function messageFriend(friend) {
   if(!unlocked || friend?.status!=='accepted')return;
   releaseTalk();const generation=sessionGeneration;
   try{
-    await changeSelection(async current=>{
+    return await changeSelection(async current=>{
       const room=await invoke('open_direct',{peer:friend.peer});
       if(!current())return false;
       deletedRooms.delete(room);
@@ -1092,7 +1130,7 @@ document.addEventListener('pointermove',event=>{
   event.preventDefault();tabDrag.x=event.clientX;tabDrag.y=event.clientY;
   clearTabDrops();
   const target=document.elementFromPoint(event.clientX,event.clientY)?.closest('.conversation-tab-entry');
-  if(!target || target===drag.entry || conversationLayout.pinned.includes(drag.id)!==conversationLayout.pinned.includes(target.dataset.key) || (allRooms().find(r=>r.id===drag.id)?.capacity===2)!==(allRooms().find(r=>r.id===target.dataset.key)?.capacity===2))return;
+  if(!target || target===drag.entry || !target._pin || conversationLayout.pinned.includes(drag.id)!==conversationLayout.pinned.includes(target.dataset.key) || (allRooms().find(r=>r.id===drag.id)?.capacity===2)!==(allRooms().find(r=>r.id===target.dataset.key)?.capacity===2))return;
   const box=target.getBoundingClientRect();target.dataset.drop=event.clientY<box.top+box.height/2?'before':'after';
 },{passive:false});
 document.addEventListener('pointerup',()=>{
@@ -1134,11 +1172,40 @@ function renderRooms() {
   const focused=document.activeElement,restoreFocus=$('conversation-tabs').contains(focused) || !!$('home-direct-tabs')?.contains(focused) || $('direct-room-list').contains(focused);
   const all=allRooms();
   const contexts=all.map(room=>conversationContext(room.id));
+  const direct=all.filter(room=>room.capacity===2),groups=all.filter(room=>room.capacity!==2);
+  // The peer is known before the first private-room handshake. Show the
+  // shortcut on both sides without persisting a fake room or joining one.
+  // A bound chat keeps its own visibility, even when archived or forgotten.
+  const represented=new Set(contexts.filter(c=>c.direct&&c.peer).map(c=>c.peer.id));
+  const names=new Set(contexts.map(c=>c.title)),sameName=new Set();
+  for(const friend of friends){
+    if(friend.status!=='accepted'||friend.direct_room||represented.has(friend.peer))continue;
+    const person=peerDetails(friend.peer,null,friend.name);
+    represented.add(friend.peer);
+    if(names.has(person.name))sameName.add(person.name);
+    names.add(person.name);
+    direct.push({id:'contact-'+friend.peer,friend,person});
+  }
   const unreadLabel=n=>document.documentElement.lang==='fr'
     ?n+(n===1?' message non lu':' messages non lus')
     :n+(n===1?' unread message':' unread messages');
   const update=(node,room,tab)=>{
     const button=tab?node._tab:node;
+    if(room.friend){
+      const {friend,person}=room;
+      const status=person.online&&person.availability!=='invisible'?'Online':'Offline';
+      const label=person.name+(sameName.has(person.name)?' · '+friend.peer.slice(0,8):'');
+      node.dataset.peer=friend.peer;
+      profileAvatar(button._avatar,person.name,person.avatar_hash,friend.peer);
+      button._name.textContent=label;
+      button._meta.textContent=window.OchatI18n?.t(status)||status;
+      button.title=uiCopy('Message ','Envoyer un message à ')+label;
+      button.setAttribute('aria-label',button.title);
+      button.onclick=()=>action(button,async()=>{
+        if(await messageFriend(friend))closePanel('navigation-dialog');
+      });
+      return;
+    }
     if(tab){node.classList.toggle('selected',room.id===selectedRoom);node._remove.title='Delete conversation from this device';node._remove.setAttribute('aria-label',`Delete ${conversationContext(room.id).title} from this device`);node._remove.onclick=()=>requestForgetRoom(room.id);}
     const snapshot=(state?.room?.id===room.id?state:roomSnapshots.get(room.id)),count=unread.get(room.id)||0;
     button.classList.toggle('selected',room.id===selectedRoom);const context=conversationContext(room.id);profileAvatar(button._avatar,context.title,context.direct?context.peer?.avatar_hash:context.room?.image_hash,context.peer?.id || '');button._avatar.classList.toggle('group-avatar',!context.direct);button._name.textContent=context.title;button._voice.hidden=!(snapshot?.voice || snapshot?.peers?.some(peer=>peer.voice));button._voice.title='Voice chat in progress';button._badge.hidden=!count;button._badge.textContent=count>99?'99+':String(count);button._badge.setAttribute('aria-label',unreadLabel(count));button.classList.toggle('has-unread',count>0);if(!tab)button.setAttribute('aria-label',`${context.title}${count?' · '+unreadLabel(count):''}`);button.title=context.direct?`Private chat with ${context.title} · ${room.name}`:`Group · ${room.name}`;
@@ -1161,8 +1228,27 @@ function renderRooms() {
     }
     button.onclick=()=>action(button,async()=>{await selectRoom(room.id);closePanel('navigation-dialog');});
   };
-  const create=tab=>()=>{const button=el('button',tab?'conversation-tab':'room-item');button.type='button';button._name=el('strong','');button._meta=el('small','');button._avatar=el('span','avatar tab-avatar');button._avatar.setAttribute('aria-hidden','true');const text=el('span','tab-copy');text.append(button._name,button._meta);button._badge=el('span','unread-badge');button._badge.hidden=true;button._voice=el('span','tab-voice-icon','🔊');button._voice.setAttribute('aria-label','Voice chat in progress');button._voice.hidden=true;button.append(button._avatar,text,button._badge,button._voice);if(tab){button.setAttribute('role','tab');button.setAttribute('aria-controls','conversation-panel');const entry=el('div','conversation-tab-entry');entry._tab=button;entry._pin=el('button','tab-pin');entry._pin.type='button';entry._pin.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-7 0v6l-3 4v2h12v-2l-3-4V3M12 15v6"/></svg>';entry._remove=el('button','tab-delete','×');entry._remove.type='button';entry.append(button,entry._pin,entry._remove);wireTabDrag(entry);return entry;}return button;};
-  const direct=all.filter(room=>room.capacity===2),groups=all.filter(room=>room.capacity!==2);
+  const create=tab=>item=>{
+    const button=el('button',tab?'conversation-tab':'room-item');
+    button.type='button';button._name=el('strong','');button._meta=el('small','');
+    button._avatar=el('span','avatar tab-avatar');button._avatar.setAttribute('aria-hidden','true');
+    const text=el('span','tab-copy');text.append(button._name,button._meta);
+    button._badge=el('span','unread-badge');button._badge.hidden=true;
+    button._voice=el('span','tab-voice-icon','🔊');button._voice.setAttribute('aria-label','Voice chat in progress');button._voice.hidden=true;
+    button.append(button._avatar,text,button._badge,button._voice);
+    if(!tab)return button;
+    button.setAttribute('role','tab');button.setAttribute('aria-controls','conversation-panel');
+    const entry=el('div','conversation-tab-entry');entry._tab=button;entry.append(button);
+    if(item.friend){
+      entry.classList.add('direct-conversation','contact-shortcut');
+      button.setAttribute('aria-selected','false');
+      return entry;
+    }
+    entry._pin=el('button','tab-pin');entry._pin.type='button';entry._pin.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8m-7 0v6l-3 4v2h12v-2l-3-4V3M12 15v6"/></svg>';
+    entry._remove=el('button','tab-delete','×');entry._remove.type='button';
+    entry.append(entry._pin,entry._remove);wireTabDrag(entry);
+    return entry;
+  };
   $('direct-count').textContent=String(direct.length);$('group-count').textContent=String(groups.length);
   for(const [id,items,empty] of [['direct-room-list',direct,'No private conversations yet.'],['group-room-list',groups,'Create or join a room.']]){syncKeyed($(id),items,r=>r.id,create(false),(node,room)=>update(node,room,false));if(!items.length)emptyList($(id),empty);}
   for(const [id,items] of [['private-conversation-tabs',direct],['room-conversation-tabs',groups]]){syncKeyed($(id),items,r=>r.id,create(true),(node,room)=>update(node,room,true));if(!items.length)emptyList($(id),id.startsWith('private')?'No chats':'No rooms');} $('private-tab-count').textContent=direct.length;$('room-tab-count').textContent=groups.length;
@@ -2208,8 +2294,9 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();
   const forward=event.key==='ArrowRight' || event.key==='ArrowDown';
   if(event.altKey && event.key.startsWith('Arrow')){
+    if(!tabs[index].parentElement._pin)return;
     const id=tabs[index].parentElement.dataset.key;
-    const group=tabs.filter(tab=>conversationLayout.pinned.includes(tab.parentElement.dataset.key)===conversationLayout.pinned.includes(id));
+    const group=tabs.filter(tab=>tab.parentElement._pin && conversationLayout.pinned.includes(tab.parentElement.dataset.key)===conversationLayout.pinned.includes(id));
     const target=group[group.indexOf(tabs[index])+(forward?1:-1)];
     if(target)moveConversation(id,target.parentElement.dataset.key,forward);
     return;
@@ -2326,7 +2413,8 @@ $('test-notification').onclick=()=>action($('test-notification'),async()=>{
   let result;
   try{result=await invoke('test_notification');}catch{result='failed';}
   if(!unlocked||session!==sessionGeneration)return;
-  const path=window.OchatAndroid?uiCopy('Android Settings → Notifications → Ochat','Paramètres Android → Notifications → Ochat'):
+  const path=window.OchatMobile?.ios?uiCopy('iPhone Settings → Notifications → Ochat','Réglages iPhone → Notifications → Ochat'):
+    window.OchatAndroid?uiCopy('Android Settings → Notifications → Ochat','Paramètres Android → Notifications → Ochat'):
     /Win/i.test(navigator.platform)?uiCopy('Windows Settings → System → Notifications','Paramètres Windows → Système → Notifications'):
     /Mac/i.test(navigator.platform)?uiCopy('System Settings → Notifications → Ochat','Réglages Système → Notifications → Ochat'):
     uiCopy('Desktop settings → Notifications','Paramètres du bureau → Notifications');
@@ -2986,7 +3074,7 @@ function updateNotificationSummary(){
   if(workspace.quiet_enabled)details.push(uiCopy('Quiet hours scheduled','Plages de silence programmées'));
   if(settings.availability==='busy')details.push(uiCopy('Do not disturb','Ne pas déranger'));
   if(settings.hide_notification_identity)details.push(uiCopy('Names and previews hidden','Noms et aperçus masqués'));
-  if(settings.desktop_notifications===false)details.push(window.OchatAndroid?uiCopy('Android notifications off','Notifications Android désactivées'):uiCopy('Desktop alerts off','Alertes du bureau désactivées'));
+  if(settings.desktop_notifications===false)details.push(window.OchatMobile?.ios?uiCopy('iPhone notifications off','Notifications iPhone désactivées'):window.OchatAndroid?uiCopy('Android notifications off','Notifications Android désactivées'):uiCopy('Desktop alerts off','Alertes du bureau désactivées'));
   $('notification-effective').textContent=details.join(' · ');
 }
 function setupNotificationTargets(){

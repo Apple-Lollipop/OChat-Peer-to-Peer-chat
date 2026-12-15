@@ -34,8 +34,8 @@
       audioHint.textContent = voiceMode.value === 'ptt'
         ? uiCopy('Hold the talk button during the call to speak.',
             'Pendant l’appel, maintenez le bouton de parole enfoncé pour parler.')
-        : uiCopy('Mute the microphone to stop transmitting during a call.',
-            'Coupez le micro pour arrêter de transmettre pendant un appel.');
+        : uiCopy('Calls continue when you switch apps. Mute the microphone or use Hang up in the Android notification to stop transmitting.',
+            'L’appel continue quand vous changez d’appli. Coupez le micro ou touchez Raccrocher dans la notification Android pour arrêter de transmettre.');
     }
     audioCopy();
     window.addEventListener('ochat-language', audioCopy);

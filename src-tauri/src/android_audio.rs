@@ -39,14 +39,33 @@ pub(super) async fn release_all(app: &tauri::AppHandle) {
         .await;
 }
 
+pub(super) fn hangup(app: &tauri::AppHandle) -> Channel {
+    app.state::<Microphone>().stopped.clone()
+}
+
 pub(super) fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("ochat-audio")
         .setup(|app, api| {
             let handle = api.register_android_plugin("app.ochat.mobile", "OchatAudioPlugin")?;
             let owner = app.clone();
-            let stopped = Channel::new(move |_| {
-                // Invalidate a pending grant or microphone start immediately.
-                owner.state::<DesktopState>().effects.stop_test();
+            let stopped = Channel::new(move |payload| {
+                // A background transition always cancels local recordings and
+                // permission prompts. Keep a call only when Android is providing
+                // its microphone service. Hangup actions carry a specific lease.
+                let target = match payload.deserialize::<serde_json::Value>() {
+                    Ok(serde_json::Value::Bool(end_calls)) => {
+                        owner.state::<DesktopState>().effects.stop_test();
+                        if !end_calls {
+                            return Ok(());
+                        }
+                        None
+                    }
+                    Ok(serde_json::Value::String(value)) => match Uuid::parse_str(&value) {
+                        Ok(id) => Some(id),
+                        Err(_) => return Ok(()),
+                    },
+                    _ => return Ok(()),
+                };
                 let app = owner.clone();
                 tauri::async_runtime::spawn(async move {
                     let state = app.state::<DesktopState>();
@@ -55,10 +74,14 @@ pub(super) fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                         for snapshot in hub.snapshots() {
                             let Some(room) = snapshot.room else { continue };
                             if let Some(call) = snapshot.call {
-                                if call.status != "incoming" {
+                                if call.status != "incoming"
+                                    && target.is_none_or(|id| id == call.id)
+                                {
                                     let _ = hub.end_call_in(Some(room.id)).await;
                                 }
-                            } else if snapshot.voice {
+                            } else if snapshot.voice
+                                && (target.is_none() || snapshot.voice_session == target)
+                            {
                                 let _ = hub.stop_voice_in(Some(room.id)).await;
                             }
                         }

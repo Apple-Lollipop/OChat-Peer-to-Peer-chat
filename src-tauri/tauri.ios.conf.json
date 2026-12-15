@@ -29,6 +29,7 @@
         "AVFoundation",
         "CoreMedia",
         "CoreVideo",
+        "VideoToolbox",
         "CoreImage",
         "ImageIO",
         "UniformTypeIdentifiers",

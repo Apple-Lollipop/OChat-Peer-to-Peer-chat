@@ -40,7 +40,7 @@
     let response, operation = 0, pending = false;
     function render() {
       heading.textContent = uiCopy('Android notifications', 'Notifications Android');
-      scope.querySelector('span').textContent = uiCopy('Show message and call notifications', 'Afficher les notifications de messages et d’appels');
+      scope.querySelector('span').textContent = uiCopy('Notify me of messages, calls and friend requests', 'Signaler les messages, les appels et les demandes d’ami');
       privacy.textContent = uiCopy(
         'Android may keep previews in notification history after Ochat is locked.',
         'Android peut conserver les aperçus dans l’historique des notifications après le verrouillage d’Ochat.'
@@ -49,21 +49,26 @@
       allow.textContent = uiCopy('Allow notifications', 'Autoriser les notifications');
       system.textContent = uiCopy('Open Android notification settings', 'Ouvrir les réglages de notification Android');
       explanation.textContent = uiCopy(
-        'Keep this session connected while you use other apps. Android shows a persistent notification and may still pause the network. Locking Ochat stops the service.',
-        'Gardez cette session connectée pendant l’utilisation d’autres applis. Android affiche une notification permanente et peut suspendre le réseau. Verrouiller Ochat arrête le service.'
+        'Receive messages, calls and friend requests while using other apps. This device remembers your choice. The connection starts when you unlock Ochat and stops when you lock it. Android shows a notification and may pause the network.',
+        'Recevez les messages, appels et demandes d’ami pendant que vous utilisez d’autres applis. Ce choix est mémorisé sur cet appareil. La connexion démarre au déverrouillage d’Ochat et s’arrête quand vous le verrouillez. Android affiche une notification et peut suspendre le réseau.'
       );
-      connection.textContent = response?.active
+      const optedIn = !!(response?.active || response?.remembered);
+      connection.textContent = optedIn
         ? uiCopy('Stop background connection', 'Arrêter la connexion en arrière-plan')
         : uiCopy('Keep connected in the background', 'Rester connecté en arrière-plan');
-      connection.setAttribute('aria-pressed', String(!!response?.active));
+      connection.setAttribute('aria-pressed', String(optedIn));
       allow.hidden = !!response?.allowed;
       allow.disabled = system.disabled = pending;
       test.disabled = pending || !response?.allowed || !response.messages;
-      connection.disabled = pending || (!response?.active && (!response?.allowed || !response.connection));
+      connection.disabled = pending || (!optedIn && (!response?.allowed || !response.connection));
       status.textContent = !response ? '' : !response.allowed
         ? uiCopy('Android notifications are off.', 'Les notifications Android sont désactivées.')
-        : !response.messages || !response.silent || !response.connection
+        : !response.messages || !response.silent || !response.connection || response.calls === false
           ? uiCopy('Some categories are blocked in Android settings.', 'Certaines catégories sont bloquées dans les réglages Android.')
+          : response.remembered && !response.active
+          ? uiCopy('Background connection paused. Turn it off and on to retry.', 'Connexion en arrière-plan suspendue. Désactivez-la puis réactivez-la pour réessayer.')
+          : response.active
+          ? uiCopy('Background connection active.', 'Connexion en arrière-plan active.')
           : uiCopy('Android notifications are allowed.', 'Les notifications Android sont autorisées.');
     }
 
@@ -81,7 +86,7 @@
       let next;
       try {
         next = action === 'service'
-          ? await invoke('android_connection_service', {enabled: !response?.active})
+          ? await invoke('android_connection_service', {enabled: !(response?.active || response?.remembered)})
           : await invoke('android_notification_status', {request: action === 'allow', openSettings: action === 'system'});
       } catch {
         // Keep the last known state if Android refused a foreground service.

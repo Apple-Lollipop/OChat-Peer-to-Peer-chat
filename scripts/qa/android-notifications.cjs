@@ -7,7 +7,7 @@ const {fixture,server} = require('./visual.cjs');
 function notifications() {
   const native = window.__TAURI__.core;
   const invoke = native.invoke;
-  const status = {allowed:false,active:false,messages:true,silent:true,connection:true};
+  const status = {allowed:false,active:false,remembered:false,calls:true,messages:true,silent:true,connection:true};
   const test = window.__notices = {calls:[],status,grant:false};
   native.invoke = async (command,args = {}) => {
     if(command === 'android_notification_status'){
@@ -22,7 +22,7 @@ function notifications() {
     if(command === 'android_connection_service'){
       test.calls.push(args.enabled ? 'start' : 'stop');
       if(!status.allowed && args.enabled) throw Error('Not allowed');
-      status.active = args.enabled;
+      status.remembered = status.active = args.enabled;
       return {...status};
     }
     if(command === 'test_notification'){
@@ -69,6 +69,7 @@ async function check(browser,locale) {
   await page.waitForFunction(()=>document.getElementById('notification-test-status').textContent.includes('Android'));
   await connection.tap();
   assert.equal(await connection.getAttribute('aria-pressed'),'true');
+  assert.match(await page.locator('#android-notification-status').innerText(),/active/);
   await connection.tap();
   assert.equal(await connection.getAttribute('aria-pressed'),'false');
   assert.deepEqual(await calls(),['request','settings','request','test','start','stop']);
@@ -78,6 +79,16 @@ async function check(browser,locale) {
   });
   assert.ok(await connection.isDisabled());
   assert.ok(await page.locator('#test-notification').isEnabled());
+  // A blocked channel must never leave the saved opt-in impossible to revoke.
+  await page.evaluate(()=>{
+    window.__notices.status.remembered = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForFunction(()=>document.getElementById('android-connection-service').getAttribute('aria-pressed')==='true');
+  await connection.tap();
+  assert.equal(await connection.getAttribute('aria-pressed'),'false');
+  assert.equal(await page.evaluate(()=>window.__notices.status.remembered),false);
+  assert.match(await page.locator('#settings-panel-notifications').innerText(), /friend requests|demandes d’ami/);
   assert.ok(await page.evaluate(()=>{
     const panel = document.getElementById('settings-panel-notifications');
     return panel.scrollWidth <= panel.clientWidth + 1;

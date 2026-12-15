@@ -14,6 +14,7 @@ function configureManifest(xml) {
   for (const permission of [
     'ACCESS_NETWORK_STATE','ACCESS_LOCAL_NETWORK','POST_NOTIFICATIONS',
     'FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION',
+    'FOREGROUND_SERVICE_MICROPHONE',
     'RECORD_AUDIO','MODIFY_AUDIO_SETTINGS','CAMERA'
   ]) {
     if (!xml.includes('"android.permission.' + permission + '"')) {
@@ -37,6 +38,7 @@ function configureManifest(xml) {
   service('OchatConnectionService','specialUse',
     '<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-initiated active peer-to-peer Ochat messaging session without a push server" />');
   service('OchatProjectionService','mediaProjection');
+  service('OchatCallService','microphone');
   function attribute(tag, key, value) {
     const match = xml.match(new RegExp('<' + tag + '\\s[^>]*>'));
     if (!match) throw Error('Missing Android ' + tag);
@@ -76,7 +78,7 @@ function prepare(dir) {
   const onCreate = 'super.onCreate(savedInstanceState)';
   if (!source.includes(onCreate)) throw Error('Unexpected Tauri MainActivity. Check the Android inset hook.');
   for (const file of ['OchatInsets.kt', 'OchatNetworkPlugin.kt', 'OchatDocumentsPlugin.kt',
-    'OchatNotificationsPlugin.kt', 'OchatAudioPlugin.kt', 'OchatProjectionPlugin.kt']) {
+    'OchatNotificationsPlugin.kt', 'OchatAudioPlugin.kt', 'OchatCallService.kt', 'OchatProjectionPlugin.kt']) {
     fs.copyFileSync(path.join(native, 'android', file), path.join(kotlin, file));
   }
   if (!source.includes('applyOchatInsets()')) {

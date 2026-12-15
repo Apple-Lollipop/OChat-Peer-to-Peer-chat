@@ -1,5 +1,5 @@
-//! Foreground camera and ReplayKit capture. Frames stay native except for
-//! the local preview. A private screen preview needs separate approval.
+//! Camera, app-only ReplayKit and explicit iOS 27 full-display capture.
+//! The system picker and the private preview are separate consent steps.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use linux_screen::{Capture, active};
@@ -17,6 +17,22 @@ unsafe extern "C" {
     fn ochat_stop_camera(ticket: u64);
     fn ochat_start_screen(ticket: u64, height: u32, fps: u32, quality: f64);
     fn ochat_stop_screen(ticket: u64);
+    fn ochat_supports_display() -> bool;
+    fn ochat_start_display(ticket: u64, height: u32, fps: u32, quality: f64);
+    fn ochat_approve_display(ticket: u64);
+    fn ochat_stop_display(ticket: u64);
+}
+
+#[cfg(target_os = "ios")]
+pub(super) fn supports_display() -> bool {
+    // SAFETY: this is a runtime availability query without UIKit access.
+    unsafe { ochat_supports_display() }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SourceKind {
+    Camera { rear: bool },
+    Screen { full_display: bool },
 }
 
 // Keep at most one unconsumed frame per source, including while a network
@@ -53,7 +69,7 @@ extern "C" fn ochat_video_end(ticket: u64, reason: i32) {
 
 struct Source {
     ticket: u64,
-    kind: VisualKind,
+    kind: SourceKind,
     capture: Capture,
 }
 
@@ -64,10 +80,12 @@ impl Drop for Source {
         #[cfg(target_os = "ios")]
         // SAFETY: only the matching ticket is stopped. No borrowed pointers.
         unsafe {
-            if self.kind == VisualKind::Camera {
-                ochat_stop_camera(self.ticket);
-            } else {
-                ochat_stop_screen(self.ticket);
+            match self.kind {
+                SourceKind::Camera { .. } => ochat_stop_camera(self.ticket),
+                SourceKind::Screen {
+                    full_display: false,
+                } => ochat_stop_screen(self.ticket),
+                SourceKind::Screen { full_display: true } => ochat_stop_display(self.ticket),
             }
         }
     }
@@ -126,7 +144,17 @@ pub async fn start_ios_camera(
     {
         old.stop();
     }
-    start(app, account, room, media, lease, capture, prefs, Some(rear)).await
+    start(
+        app,
+        account,
+        room,
+        media,
+        lease,
+        capture,
+        prefs,
+        SourceKind::Camera { rear },
+    )
+    .await
 }
 
 fn profile(prefs: &CapturePreferences, kind: VisualKind) -> VisualProfile {
@@ -149,12 +177,11 @@ pub(super) async fn start(
     lease: Uuid,
     capture: Capture,
     prefs: CapturePreferences,
-    rear: Option<bool>,
+    source: SourceKind,
 ) -> Reply<VisualControl> {
-    let kind = if rear.is_some() {
-        VisualKind::Camera
-    } else {
-        VisualKind::Screen
+    let kind = match source {
+        SourceKind::Camera { .. } => VisualKind::Camera,
+        SourceKind::Screen { .. } => VisualKind::Screen,
     };
     let video = profile(&prefs, kind);
     video.validate().map_err(error)?;
@@ -162,7 +189,7 @@ pub(super) async fn start(
     let ticket = NEXT.fetch_add(1, Ordering::Relaxed);
     let owner = Source {
         ticket,
-        kind,
+        kind: source,
         capture: capture.clone(),
     };
     let (tx, mut rx) = watch::channel(Frame::Pending);
@@ -177,10 +204,16 @@ pub(super) async fn start(
         // SAFETY: native producers only receive scalar values. Their callbacks
         // are routed by ticket and ignored once the owner has been dropped.
         unsafe {
-            if let Some(rear) = rear {
-                ochat_start_camera(ticket, video.height, video.fps, quality, rear.into());
-            } else {
-                ochat_start_screen(ticket, video.height, video.fps, quality);
+            match source {
+                SourceKind::Camera { rear } => {
+                    ochat_start_camera(ticket, video.height, video.fps, quality, rear.into())
+                }
+                SourceKind::Screen {
+                    full_display: false,
+                } => ochat_start_screen(ticket, video.height, video.fps, quality),
+                SourceKind::Screen { full_display: true } => {
+                    ochat_start_display(ticket, video.height, video.fps, quality)
+                }
             }
         }
     }
@@ -235,6 +268,11 @@ pub(super) async fn start(
     let stream = control.clone();
     // Discard any frame captured before confirmation.
     rx.mark_unchanged();
+    #[cfg(target_os = "ios")]
+    if matches!(source, SourceKind::Screen { full_display: true }) {
+        // SAFETY: a cancelled, superseded or interrupted ticket is ignored.
+        unsafe { ochat_approve_display(ticket) };
+    }
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
         let mut sequence = 0u64;
@@ -256,9 +294,7 @@ pub(super) async fn start(
             }
             sequence += 1;
             let timestamp = start.elapsed().as_micros() as u64;
-            if owner.kind == VisualKind::Camera
-                && !capture.preview_busy.swap(true, Ordering::AcqRel)
-            {
+            if kind == VisualKind::Camera && !capture.preview_busy.swap(true, Ordering::AcqRel) {
                 let _ = app.emit_to("main", "ochat", json!({
                     "type":"native_camera_frame","request":request,"room":room,
                     "control":stream,"sequence":sequence,"timestamp":timestamp,"key":true,"data":STANDARD.encode(&bytes)

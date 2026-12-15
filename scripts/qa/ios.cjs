@@ -32,6 +32,7 @@ function bridge(allowed) {
         blocked.push(command);
         throw Error('Unavailable iOS command ' + command);
       }
+      if (command==='test_notification') return 'requested';
       if (command==='contact_id') return 'ochat:simulated-contact';
       if (command==='send_friend_request') return {peer:'d'.repeat(64),status:'outgoing',delivered:true};
       if (command==='open_direct') return (await original('list_friends')).find(f=>f.peer===args.peer).direct_room;
@@ -238,6 +239,14 @@ async function chat(browser,locale) {
   for(const name of ['profile','appearance','audio','notifications','privacy','storage','workspace','account']) {
     assert.ok(sections.includes(name),name);
   }
+  await page.selectOption('#settings-section','notifications');
+  for(const id of ['desktop-notifications','notification-scope','notification-previews','hide-notification-identity','test-notification']){
+    assert.ok(await page.isVisible('#'+id),id);
+  }
+  assert.match(await page.innerText('.mobile-alert-info'),/iOS/);
+  await page.tap('#test-notification');
+  await page.waitForFunction(()=>window.__commands.includes('test_notification') && $('notification-test-status').textContent.includes('iPhone'));
+  assert.doesNotMatch(await page.innerText('#settings-panel-notifications'),/Windows|Desktop settings/i);
   await soundPreviews(page);
   await page.selectOption('#settings-section','audio');
   assert.ok(await page.isHidden('#input-device'));
@@ -356,6 +365,7 @@ async function directCalls(browser,locale) {
     window.__TAURI__.core.invoke = async(command,args={})=>{
       // Always cross the same strict command allowlist as the text scenarios.
       const result = await invoke(command,args);
+      if(command==='room_snapshots')return result.map(s=>s.room.id===room?direct:s);
       if(command==='select_room' && args.id===room) return direct;
       if(command==='accept_call' && window.__denyMic) {
         throw document.documentElement.lang.startsWith('fr')
@@ -364,11 +374,12 @@ async function directCalls(browser,locale) {
       }
       return result;
     };
-    window.__phoneCall = ({id,status,muted,reason})=>{
+    window.__phoneCall = ({id,status,muted,reason,missed})=>{
       if(reason) window.__event({type:'call_ended',room,reason});
       const voice = status==='active';
       const call = status ? {id,status,peer:peer.id,name:peer.name} : null;
       direct = {...direct,call,voice,muted,voice_session:voice?id:null,peers:[{...peer,voice}]};
+      if(missed)return;
       window.__event({type:'room_state',snapshot:direct});
       if(selectedRoom===room) window.__event({type:'state',snapshot:direct});
     };
@@ -400,6 +411,14 @@ async function directCalls(browser,locale) {
     },id);
     assert.ok(inside,id+' should be tappable without scrolling');
   };
+  // Simulate an invite and a hangup that the suspended WebView never saw.
+  for(const status of ['incoming',null]){
+    await page.evaluate(status=>{
+      window.__phoneCall({id:'while-paused',status,missed:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    },status);
+    await page.waitForFunction(status=>$('call-dialog').open===!!status,status);
+  }
   const ring = async id=>{
     await emit(id,'incoming');
     await page.waitForSelector('#call-dialog[open] #accept-call');

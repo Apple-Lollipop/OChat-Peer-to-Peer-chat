@@ -58,7 +58,20 @@ async fn embedded_proxy_requires_authorization_and_stopping_it_never_enables_dir
     .unwrap();
     assert!(reply.starts_with(b"HTTP/1.1 403"));
     assert!(!privacy::ready());
+
+    // A request already in flight must not survive the change of transport.
+    let (started, waiting) = tokio::sync::oneshot::channel();
+    let pending = tokio::spawn(privacy::guard(async move {
+        started.send(()).unwrap();
+        std::future::pending::<anyhow::Result<()>>().await
+    }));
+    waiting.await.unwrap();
     privacy::stop();
+    let cancelled = tokio::time::timeout(std::time::Duration::from_secs(2), pending)
+        .await
+        .expect("A protected request survived the proxy shutdown")
+        .unwrap();
+    assert!(cancelled.is_err());
     assert!(privacy::http(reqwest::Client::builder()).is_err());
     assert!(
         privacy::enabled(),

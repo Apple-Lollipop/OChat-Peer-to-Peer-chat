@@ -30,11 +30,13 @@ private const val MESSAGE_ID = 410
 private const val TEST_ID = 411
 private const val CONNECTION_ID = 412
 private const val CALL_ID = 413
+private const val FRIEND_ID = 414
+private const val BACKGROUND = "background"
 private const val STOP = "app.ochat.mobile.STOP_CONNECTION_SERVICE"
 
 private fun Context.manager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-private fun Context.base(channel: String): Notification.Builder {
+internal fun Context.base(channel: String): Notification.Builder {
     val launch = Intent(this, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return Notification.Builder(this, channel)
@@ -45,7 +47,11 @@ private fun Context.base(channel: String): Notification.Builder {
 }
 
 private fun NotificationManager.channel(id: String, name: String, silent: Boolean) {
-    val importance = if (silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
+    val importance = when {
+        silent -> NotificationManager.IMPORTANCE_LOW
+        id == CALLS -> NotificationManager.IMPORTANCE_HIGH
+        else -> NotificationManager.IMPORTANCE_DEFAULT
+    }
     val channel = NotificationChannel(id, name, importance)
     if (silent) {
         channel.setSound(null, null)
@@ -55,18 +61,22 @@ private fun NotificationManager.channel(id: String, name: String, silent: Boolea
     createNotificationChannel(channel)
 }
 
-// Only an explicit tap in the unlocked activity can start this service.
+// Only after explicit opt-in and while an unlocked activity is available.
 // No account credentials, network identifiers or message contents are passed
 // to it. It keeps the existing Rust process running while Android allows it.
 class OchatConnectionService : Service() {
     companion object {
-        var requested = false
+        @Volatile var requested = false
     }
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null || intent.action == STOP || !requested) {
+            if (intent?.action == STOP) {
+                getSharedPreferences("ochat-alerts", Context.MODE_PRIVATE).edit()
+                    .putBoolean(BACKGROUND, false).apply()
+            }
             requested = false
             stopSelf()
             return START_NOT_STICKY
@@ -117,10 +127,12 @@ class OchatConnectionService : Service() {
 class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugin.Plugin(activity) {
     private var token: String? = null
     private var visible = true
+    private var french = false
     private data class Call(val id: String, val volume: Double, val alert: Boolean, val french: Boolean, val expires: Long)
     private var incoming: Call? = null
     private val manager get() = activity.manager()
     private val preferences get() = activity.getSharedPreferences("ochat-alerts", Context.MODE_PRIVATE)
+    private val remembered get() = preferences.getBoolean(BACKGROUND, false)
 
     private fun allowed(): Boolean {
         val granted = if (Build.VERSION.SDK_INT >= 33) {
@@ -147,6 +159,8 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
         invoke.resolveObject(mapOf(
             "allowed" to allowed(),
             "active" to OchatConnectionService.requested,
+            "remembered" to remembered,
+            "calls" to channelAvailable(CALLS),
             "messages" to channelAvailable(MESSAGES),
             "silent" to channelAvailable(SILENT),
             "connection" to channelAvailable(CONNECTION)
@@ -158,13 +172,32 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
         activity.stopService(Intent(activity, OchatConnectionService::class.java))
     }
 
+    private fun startConnection(): Boolean {
+        if (token == null || !visible || activity.isFinishing || activity.isDestroyed ||
+            !allowed() || !channelAvailable(CONNECTION)
+        ) return false
+        if (OchatConnectionService.requested) return true
+        manager.channel(CONNECTION, if (french) "Connexion" else "Connection", true)
+        val service = Intent(activity, OchatConnectionService::class.java).putExtra("french", french)
+        return try {
+            OchatConnectionService.requested = true
+            activity.startForegroundService(service)
+            true
+        } catch (_: RuntimeException) {
+            OchatConnectionService.requested = false
+            false
+        }
+    }
+
     private fun clearMessages() {
         manager.cancel(MESSAGE_ID)
         manager.cancel(TEST_ID)
+        manager.cancel(FRIEND_ID)
     }
 
     private fun clearSession() {
         token = null
+        OchatCallService.stop(activity)
         stopConnection()
         clearMessages()
         incoming = null
@@ -185,6 +218,7 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
     override fun onResume(activity: AppCompatActivity) {
         visible = true
         if (!allowed() || !channelAvailable(CONNECTION)) stopConnection()
+        else if (remembered) startConnection()
         if (incoming != null) syncRing()
     }
 
@@ -197,6 +231,8 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
     fun beginSession(invoke: Invoke) {
         clearSession()
         token = invoke.getArgs().getString("token")
+        french = invoke.getArgs().getBoolean("french")
+        if (remembered) startConnection()
         invoke.resolveObject(true)
     }
 
@@ -222,6 +258,21 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
         )
         syncRing()
         invoke.resolveObject(true)
+    }
+
+    @Command
+    fun voiceSession(invoke: Invoke) {
+        val args = invoke.parseArgs(OchatCallArgs::class.java)
+        activity.runOnUiThread {
+            if (!active(invoke)) return@runOnUiThread
+            val id = args.session
+            if (id == null) {
+                OchatCallService.stop(activity)
+                invoke.resolveObject(true)
+            } else {
+                invoke.resolveObject(visible && OchatCallService.start(activity, id, args))
+            }
+        }
     }
 
     private fun syncRing() {
@@ -290,25 +341,15 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
     fun connection(invoke: Invoke) {
         if (!active(invoke)) return
         val args = invoke.getArgs()
-        if (!args.getBoolean("enabled")) {
+        french = args.getBoolean("french")
+        val enabled = args.getBoolean("enabled")
+        if (!enabled) {
             stopConnection()
-        } else {
-            if (!allowed() || !channelAvailable(CONNECTION) || !activity.hasWindowFocus()) {
-                invoke.reject("Background connection unavailable")
-                return
-            }
-            val french = args.getBoolean("french")
-            manager.channel(CONNECTION, if (french) "Connexion" else "Connection", true)
-            val service = Intent(activity, OchatConnectionService::class.java).putExtra("french", french)
-            try {
-                OchatConnectionService.requested = true
-                activity.startForegroundService(service)
-            } catch (_: RuntimeException) {
-                OchatConnectionService.requested = false
-                invoke.reject("Background connection unavailable")
-                return
-            }
+        } else if (!activity.hasWindowFocus() || !startConnection()) {
+            invoke.reject("Background connection unavailable")
+            return
         }
+        preferences.edit().putBoolean(BACKGROUND, enabled).apply()
         current(invoke)
     }
 
@@ -326,12 +367,22 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
         if (!active(invoke)) return
         val args = invoke.getArgs()
         // WebView timers can freeze with a stale reading flag on backgrounding.
-        if (args.getBoolean("reading") && activity.hasWindowFocus()) {
+        if (visible && args.getBoolean("reading") && activity.hasWindowFocus()) {
             invoke.resolveObject(false)
             return
         }
         invoke.resolveObject(post(MESSAGE_ID, args.getString("title"), args.getString("body"),
             args.getBoolean("sound"), args.getBoolean("french")))
+    }
+
+    @Command
+    fun friendRequest(invoke: Invoke) {
+        if (!active(invoke)) return
+        val args = invoke.getArgs()
+        val fr = args.getBoolean("french")
+        invoke.resolveObject(post(FRIEND_ID, "Ochat",
+            if (fr) "Nouvelle demande d’ami" else "New friend request",
+            args.getBoolean("sound"), fr))
     }
 
     private fun post(id: Int, title: String, body: String, sound: Boolean, french: Boolean): Boolean {
@@ -342,7 +393,7 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
         val notification = activity.base(channel)
             .setContentTitle(title)
             .setContentText(body)
-            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setCategory(if (id == FRIEND_ID) Notification.CATEGORY_SOCIAL else Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setTimeoutAfter(5 * 60_000L)
             .build()

@@ -6,7 +6,7 @@
   let api,epoch=0,options=null,collapsed=false,soundAvailable=false,soundMedia=null,nativeScreen=false,focusedCard=null,layoutFrame=0;
   const ctx=()=>api?.context() || {};
   const t=label=>window.OchatI18n?.t(label)??label;
-  let galleryAvailable=false;
+  let galleryAvailable=false,fullDisplayAvailable=false;
   const mediaId=voice=>voice?.call?.id || voice?.voice_channel || voice?.room?.id;
   const voiceLease=voice=>voice?.call?.id || voice?.voice_session || voice?.room?.id;
   const matches=(voice,media)=>!!voice?.voice && mediaId(voice)===media;
@@ -49,7 +49,7 @@
     if(kind==='screen' && nativeScreen)$('capture-options-hint').textContent='The desktop portal lets you choose a screen or window. Native compatibility capture uses JPEG up to 15 FPS. Applying quality asks you to choose a source again.';
     if(kind==='screen' && !soundAvailable && !android)$('capture-options-hint').textContent+=' System sound capture is unavailable on this platform.';
     $('capture-options-error').textContent='';$('capture-start').textContent=captures.has(kind)?'Apply changes':kind==='camera'?'Start camera':'Choose screen or window…';
-    window.OchatScreenShare?.prepare({kind,voice,editing:captures.has(kind),nativeScreen,soundAvailable});
+    window.OchatScreenShare?.prepare({kind,voice,editing:captures.has(kind),nativeScreen,soundAvailable,fullDisplayAvailable});
     $('portal-details')?.remove();
     api.show('capture-options-dialog');
     const choice=options;const button=$('capture-start');button.disabled=true;
@@ -554,20 +554,21 @@
       const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
       return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
     })();
-    const token={epoch,generation:ctx().generation,lease,nativeRequest:request};
+    const fullDisplay=ios && kind==='screen' && fullDisplayAvailable && $('ios-screen-scope')?.value==='display';
+    const token={epoch,generation:ctx().generation,lease,nativeRequest:request,fullDisplay};
     pending.set(kind,token);sync();
     if(kind==='screen')token.preview=window.OchatSources?.portal(token,prefs,ctx().voice,api);
     try{
       const args={room,media,lease,request,prefs};
+      if(fullDisplay)args.fullDisplay=true;
       const rear=kind==='camera'&&$('camera-facing')?.value==='rear';
       const control=kind==='camera'?await api.invoke('start_ios_camera',{...args,rear}):await api.invoke('start_linux_screen',args);
       if(pending.get(kind)!==token || epoch!==token.epoch || !ctx().unlocked || ctx().generation!==token.generation || voiceLease(ctx().voice)!==lease){
         stopNative(kind,request);return;
       }
       let c;const ui=makeCard('You',kind,true,()=>c);
-      c={...ui,native:true,request,room,media,lease,generation:token.generation,kind,control,prefs,stopped:false};
-      // An iPhone only shares Ochat itself. Keep Stop sharing in the dock
-      // without feeding a live copy of the app back into its own recording.
+      c={...ui,native:true,request,room,media,lease,generation:token.generation,kind,control,prefs,fullDisplay,stopped:false};
+      // Avoid feeding a live copy of Ochat back into its own screen stream.
       if(ios&&kind==='screen')ui.card.remove();
       else c.renderer=window.OchatVideoRenderer.create(ui.surface);
       captures.set(kind,c);pending.delete(kind);updateCaption(c);sync();
@@ -714,9 +715,21 @@
     const target=$(id);if(target)geometry?.observe(target);
   }
   if(android||ios)document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden)return;
+    if(!document.hidden){
+      // The native bridge discards incoming video frames while iOS hides the
+      // WebView. Resume only streams the user was already watching.
+      if(ios)for(const item of remote.values()){
+        if(item.watching&&currentOffer(item)){
+          api.invoke('request_visual_keyframe',{room:item.room,peer:item.peer,control:item.control}).catch(()=>{});
+        }
+      }
+      return;
+    }
     if(captures.has('camera')||pending.has('camera'))stop('camera');
-    if(ios&&(captures.has('screen')||pending.has('screen')))stop('screen');
+    const screen=captures.get('screen')||pending.get('screen');
+    // The full-display picker can temporarily cover WKWebView. Native code
+    // cancels on an actual background transition before consent.
+    if(ios&&screen&&!screen.fullDisplay)stop('screen');
   });
   window.addEventListener('resize',queueLayout);
   window.addEventListener('ochat-language',()=>{
@@ -730,7 +743,7 @@
     api.toast(uiCopy('Screen sharing stopped for privacy.','Partage arrêté pour protéger vos informations.'));
   }
   window.OchatMedia={sync,event,reset,openOptions,stop,protectScreen,getLocalScreen:()=>captures.get('screen'),observeLayout:node=>geometry?.observe(node),
-    init(callbacks){api=callbacks;window.addEventListener('ochat-fullscreen-error',event=>api.toast(event.detail));api.invoke('screen_capture_capabilities').then(value=>{nativeScreen=!!value?.native;galleryAvailable=!!value?.gallery;}).catch(()=>{});api.invoke('system_audio_capabilities').then(value=>soundAvailable=!!value?.available).catch(()=>{});
+    init(callbacks){api=callbacks;window.addEventListener('ochat-fullscreen-error',event=>api.toast(event.detail));api.invoke('screen_capture_capabilities').then(value=>{nativeScreen=!!value?.native;galleryAvailable=!!value?.gallery;fullDisplayAvailable=ios&&!!value?.full_display;}).catch(()=>{});api.invoke('system_audio_capabilities').then(value=>soundAvailable=!!value?.available).catch(()=>{});
       for(const kind of ['camera','screen'])$(kind+'-button').onclick=()=>captures.has(kind)||pending.has(kind)?stop(kind):openOptions(kind);
       $('collapse-video').onclick=()=>{collapsed=!collapsed;stage();};
       $('capture-options-form').onsubmit=async event=>{event.preventDefault();const choice=options,button=$('capture-start');if(!choice||choice.dismissed||button.disabled)return;choice.newCapture=!captures.has(choice.kind);choice.busy=true;choice.completed=false;button.disabled=true;$('capture-options-error').textContent='';

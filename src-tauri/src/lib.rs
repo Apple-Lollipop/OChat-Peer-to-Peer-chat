@@ -39,6 +39,9 @@ mod desktop;
 mod discord_commands;
 #[cfg(target_os = "ios")]
 mod ios_audio;
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod ios_notifications;
 #[cfg(target_os = "ios")]
 mod ios_privacy;
 #[cfg(target_os = "ios")]
@@ -71,6 +74,8 @@ mod screen_sources;
 use screen_sources::*;
 #[cfg(target_os = "android")]
 mod android_audio;
+#[cfg(any(mobile, test))]
+mod mobile_alerts;
 #[cfg(any(mobile, test))]
 mod mobile_audio;
 mod voice_message_commands;
@@ -134,7 +139,7 @@ struct Session {
     node: Arc<ChatNode>,
     vault: Arc<Vault>,
     bridge: tauri::async_runtime::JoinHandle<()>,
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     notification_session: Uuid,
 }
 struct TestRun {
@@ -504,19 +509,22 @@ async fn attach(
     #[cfg(mobile)]
     let shortcut_error = None;
     let mut events = node.subscribe();
+    #[cfg(mobile)]
+    let mut requests = mobile_alerts::FriendRequests::new(&node);
     #[cfg(target_os = "android")]
-    let notification_session = android_notifications::begin(&app).await;
+    let notification_session = android_notifications::begin(&app, &node).await;
+    #[cfg(target_os = "ios")]
+    let notification_session = ios_notifications::begin(&node.settings());
     let effects = state.effects.clone();
-    #[cfg(any(desktop, target_os = "android"))]
     let bridge_node = node.clone();
     let bridge_vault = vault.clone();
     #[cfg(target_os = "ios")]
     let mut ringer = ios_ring::Ringer::new(app.clone(), Arc::downgrade(&node));
     let bridge = tauri::async_runtime::spawn(async move {
         #[cfg(target_os = "android")]
-        let mut incoming = None;
-        #[cfg(target_os = "android")]
-        let mut voice_room = None;
+        let mut calls = android_notifications::Calls::default();
+        #[cfg(target_os = "ios")]
+        let mut alerts = ios_notifications::Alerts::default();
         loop {
             match events.recv().await {
                 Ok(event) => {
@@ -524,8 +532,11 @@ async fn attach(
                     ringer.event(&event);
                     match &event {
                         Event::VisualTick { .. } | Event::VisualKeyframe { .. } => {}
-                        Event::VisualFrame { .. } | Event::VisualPacket { .. } =>
-                        {
+                        Event::VisualFrame { .. } | Event::VisualPacket { .. } => {
+                            #[cfg(target_os = "ios")]
+                            if ios_audio::backgrounded() {
+                                continue;
+                            }
                             #[cfg(desktop)]
                             effects.viewer.route(&app, &event)
                         }
@@ -538,27 +549,16 @@ async fn attach(
                             }
                             #[cfg(desktop)]
                             effects.event(&event, &bridge_node, &app);
-                            // End Android communication mode even if the UI
-                            // is suspended at the time of a remote hangup.
-                            #[cfg(target_os = "android")]
-                            if let Event::RoomState { snapshot } = &event
-                                && let Some(room) = snapshot.room.as_ref()
-                            {
-                                if snapshot.voice {
-                                    voice_room = Some(room.id);
-                                } else if voice_room == Some(room.id) {
-                                    voice_room = None;
-                                    let _ = android_audio::route(&app, Some(room.id), None, false)
-                                        .await;
-                                }
-                            }
+                            #[cfg(target_os = "ios")]
+                            alerts.event(&bridge_node, notification_session, &mut requests, &event);
                             #[cfg(target_os = "android")]
                             android_notifications::event(
                                 &app,
                                 &bridge_node,
                                 &effects,
                                 notification_session,
-                                &mut incoming,
+                                &mut calls,
+                                &mut requests,
                                 &event,
                             )
                             .await;
@@ -567,8 +567,15 @@ async fn attach(
                     let _ = app.emit_to("main", "ochat", event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    #[cfg(target_os = "android")]
+                    calls
+                        .refresh(&app, &bridge_node, notification_session)
+                        .await;
                     #[cfg(target_os = "ios")]
-                    ringer.refresh();
+                    {
+                        ringer.refresh();
+                        alerts.refresh(&bridge_node, notification_session);
+                    }
                     let _=app.emit_to("main","ochat",serde_json::json!({"type":"notice","text":"The interface fell behind. Reload the room history to see saved messages."}));
                 }
                 Err(_) => break,
@@ -587,7 +594,7 @@ async fn attach(
         node,
         vault,
         bridge,
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         notification_session,
     });
     Ok(reply)
@@ -658,6 +665,8 @@ async fn lock_account(_app: tauri::AppHandle, state: State<'_, DesktopState>) ->
     let _ = app.notification().remove_all_active();
     #[cfg(target_os = "android")]
     android_notifications::end(&_app).await;
+    #[cfg(target_os = "ios")]
+    ios_notifications::clear(true);
     let session = state.session.lock().await.take();
     #[cfg(desktop)]
     desktop::sync_language(&app, locale::system_french());
@@ -1601,6 +1610,8 @@ async fn save_settings(
         let _ = app.notification().remove_all_active();
         #[cfg(target_os = "android")]
         android_notifications::end(&_app).await;
+        #[cfg(target_os = "ios")]
+        ios_notifications::clear(true);
         if let Some(session) = state.session.lock().await.take() {
             session.bridge.abort();
             session.node.close().await;
@@ -1640,6 +1651,8 @@ async fn save_settings(
     desktop::sync_language(&app, locale::french(&account.settings()));
     #[cfg(target_os = "android")]
     android_notifications::dismiss(&_app).await;
+    #[cfg(target_os = "ios")]
+    ios_notifications::clear(false);
     Ok(false)
 }
 #[cfg(desktop)]

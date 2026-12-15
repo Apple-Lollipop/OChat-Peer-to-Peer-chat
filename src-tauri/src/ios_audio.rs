@@ -1,13 +1,22 @@
-//! Permission and lifecycle for explicit foreground audio. An incoming
+//! Permission and lifecycle for calls started in the foreground. An incoming
 //! ring alone must never request permission or open the microphone.
 use super::{DesktopState, Reply, error, locale, node};
-use std::{ffi::c_void, sync::OnceLock, sync::atomic::Ordering, time::Duration};
+use std::{
+    ffi::c_void,
+    sync::OnceLock,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use tauri::{Emitter, Manager};
 use tokio::sync::{Mutex, MutexGuard, oneshot};
 
 unsafe extern "C" {
     fn ochat_request_microphone(context: *mut c_void, reply: extern "C" fn(*mut c_void, i32));
-    fn ochat_observe_call_interruptions(stop: extern "C" fn(), changed: extern "C" fn(i32, i32));
+    fn ochat_observe_call_interruptions(
+        stop: extern "C" fn(),
+        changed: extern "C" fn(i32, i32),
+        background: extern "C" fn(i32),
+    );
     fn ochat_set_audio_route(call: i32, speaker: i32, automatic: i32) -> i32;
 }
 
@@ -42,11 +51,27 @@ pub(super) async fn route(
 
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 static PROMPT: Mutex<()> = Mutex::const_new(());
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn backgrounded() -> bool {
+    BACKGROUND.load(Ordering::Acquire)
+}
+
+extern "C" fn background(value: i32) {
+    BACKGROUND.store(value != 0, Ordering::Release);
+    if value != 0
+        && let Some(app) = APP.get()
+    {
+        // Cancel private drafts, mic tests and pending permissions. Ongoing
+        // duplex calls own their own audio worker and are left untouched.
+        app.state::<DesktopState>().effects.stop_test();
+    }
+}
 
 pub(super) fn setup(app: &mut tauri::App) {
     if APP.set(app.handle().clone()).is_ok() {
         // SAFETY: this callback remains valid for the lifetime of the app.
-        unsafe { ochat_observe_call_interruptions(interrupted, route_changed) };
+        unsafe { ochat_observe_call_interruptions(interrupted, route_changed, background) };
     }
 }
 
@@ -122,7 +147,8 @@ pub(super) async fn authorize<'a>(
         .map_err(|_| cancelled)?
         .map_err(|_| cancelled)?;
     let guard = state.account_guard.lock().await;
-    if epoch != state.effects.recording_epoch.load(Ordering::SeqCst) || status < 0 {
+    if backgrounded() || epoch != state.effects.recording_epoch.load(Ordering::SeqCst) || status < 0
+    {
         return Err(cancelled.into());
     }
     if status != 1 {

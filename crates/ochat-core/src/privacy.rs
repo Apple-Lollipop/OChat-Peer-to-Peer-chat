@@ -116,13 +116,17 @@ fn tor_config(directory: Option<&Path>) -> Result<TorClientConfig> {
         #[cfg(not(target_os = "ios"))]
         return Ok(TorClientConfig::default());
     };
-    let mut builder =
+    let builder =
         TorClientConfigBuilder::from_directories(path.join("tor-state"), path.join("tor-cache"));
     // The iOS sysinfo backend deliberately performs no process inspection.
     // Avoid the 8 GiB fallback when RAM cannot be queried. This is Arti's
     // reclamation threshold for tracked queues, not a process memory cap.
     #[cfg(target_os = "ios")]
-    builder.system().memory().max(256 * 1024 * 1024_usize);
+    let builder = {
+        let mut builder = builder;
+        builder.system().memory().max(256 * 1024 * 1024_usize);
+        builder
+    };
     Ok(builder.build()?)
 }
 

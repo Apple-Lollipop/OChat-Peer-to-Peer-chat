@@ -78,9 +78,10 @@ void ochat_request_microphone(void *context, void (*reply)(void *, int32_t)) {
 }
 
 // Register once per process. NotificationCenter retains the observer blocks.
-// Backgrounding ends a call. A permission dialog only resigns activity and
-// must not cancel the user's own answer before they can grant access.
-void ochat_observe_call_interruptions(void (*stop)(void), void (*changed)(int32_t, int32_t)) {
+// A real interruption ends duplex audio. Locking the display or changing
+// apps keeps a call alive. A permission popup only resigns active status.
+void ochat_observe_call_interruptions(void (*stop)(void), void (*changed)(int32_t, int32_t),
+                                      void (*background)(int32_t)) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:AVAudioSessionRouteChangeNotification
                         object:AVAudioSession.sharedInstance
@@ -95,10 +96,16 @@ void ochat_observe_call_interruptions(void (*stop)(void), void (*changed)(int32_
     }];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification
                         object:nil
-                         queue:nil
+                         queue:NSOperationQueue.mainQueue
                     usingBlock:^(NSNotification *notification) {
+        background(1);
         releaseNoteRoute();
-        stop();
+    }];
+    [center addObserverForName:UIApplicationWillEnterForegroundNotification
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *notification) {
+        background(0);
     }];
     [center addObserverForName:AVAudioSessionInterruptionNotification
                         object:AVAudioSession.sharedInstance

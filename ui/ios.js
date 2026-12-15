@@ -51,10 +51,11 @@
   };
   function language() {
     local(warning,
-      'iPhone preview. Create a test account. Keep Ochat open to receive calls and messages. Push notifications are unavailable.',
-      'Version d’essai pour iPhone. Créez un compte de test. Gardez Ochat ouvert pour recevoir les appels et les messages. Les notifications push sont indisponibles.');
+      'iPhone preview. Create a test account. Local notifications work while iOS lets Ochat run. Calls and messages cannot wake a suspended app.',
+      'Version d’essai pour iPhone. Créez un compte de test. Les notifications locales fonctionnent tant qu’iOS laisse Ochat actif. Les appels et messages ne réveillent pas une app suspendue.');
     for (const hint of [document.querySelector('#call-description + .field-hint'),get('join-privacy')]) {
-      local(hint,'Keep Ochat open during the call.','Gardez Ochat ouvert pendant l’appel.');
+      local(hint,'Call audio continues in the background. The camera stops when you leave Ochat.',
+        'Le son de l’appel continue en arrière-plan. La caméra s’arrête quand vous quittez Ochat.');
     }
     local(get('recovery-explanation'),
       'Keep this key in a safe place. It lets you reset your password while your account is on this iPhone.',

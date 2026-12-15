@@ -115,6 +115,44 @@ async function run(browser,ios) {
       const width=await page.locator(panel).evaluate(el=>el.scrollWidth-el.clientWidth);
       assert.ok(width<=2,section+' overflows by '+width+'px');
     }
+    // A remote acceptance must populate the drawer without opening or
+    // selecting a chat first. The first tap then negotiates a real room.
+    await page.tap('#settings-cancel');
+    await page.tap('#navigation-toggle');
+    await page.tap('#friends-button');
+    const shortcut=page.locator('#private-conversation-tabs .contact-shortcut');
+    assert.equal(await shortcut.count(),0);
+    await page.evaluate(async()=>{
+      const core=window.__TAURI__.core,invoke=core.invoke;
+      const contacts=await invoke('list_friends'),friend=contacts.find(p=>p.status==='incoming');
+      friend.status='accepted';
+      const direct=(await invoke('room_snapshots')).find(s=>s.room.capacity===2);
+      const room={...direct.room,id:'10000000-0000-4000-8000-000000000003',name:friend.name};
+      const peers=[{...direct.peers[0],id:friend.peer,name:friend.name}];
+      window.__firstChat=0;
+      core.invoke=async(command,args)=>{
+        if(command==='list_friends')return contacts;
+        if(command==='open_direct'&&args.peer===friend.peer){
+          window.__firstChat++;friend.direct_room=room.id;return room.id;
+        }
+        if(command==='list_rooms'&&friend.direct_room)return [...await invoke(command,args),room];
+        if(command==='room_participants'&&args.room===room.id)return peers;
+        if(command==='select_room'&&args.id===room.id)return {...direct,room,peers,members:peers};
+        return invoke(command,args);
+      };
+      window.__event({type:'friends_changed'});
+    });
+    await shortcut.waitFor({state:'visible'});
+    assert.equal(await shortcut.locator('strong').innerText(),'Noah');
+    assert.equal(await shortcut.locator('.tab-more,.tab-delete,.tab-pin').count(),0);
+    assert.equal(await page.evaluate(()=>window.__firstChat),0);
+    await shot('new-friend');
+    await shortcut.locator('[role=tab]').tap();
+    await page.waitForSelector('#navigation-dialog',{state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.__firstChat),1);
+    assert.equal(await page.innerText('#room-title'),'Noah');
+    assert.equal(await shortcut.count(),0);
+    assert.equal(await page.locator('#private-conversation-tabs [role=tab]').count(),2);
     assert.deepEqual(errors,[]);
     console.log('Passed',name,'navigation, swipe, settings, menus, hit targets, reduced motion and drafts');
   } catch(e) {

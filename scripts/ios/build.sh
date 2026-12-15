@@ -24,6 +24,14 @@ case "$component" in
     bundle=app.ochat.ios
     name=Ochat
     builds=("${GITHUB_RUN_NUMBER:-1}")
+    sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+    if (( ${sdk%%.*} >= 27 )); then
+      # Tauri links the static library in Xcode. A weak framework keeps the
+      # same binary usable on iOS 17–26 with app-only ReplayKit capture.
+      settings="$(mktemp -d)/ScreenCaptureKit.xcconfig"
+      printf '%s\n' 'OTHER_LDFLAGS = $(inherited) -weak_framework ScreenCaptureKit' > "$settings"
+      export XCODE_XCCONFIG_FILE="$settings"
+    fi
     ;;
   *) exit 2 ;;
 esac
@@ -67,6 +75,16 @@ for number in "${builds[@]}"; do
     test -n "$(read_plist NSLocalNetworkUsageDescription)"
     test -n "$(read_plist NSMicrophoneUsageDescription)"
     test -n "$(read_plist NSCameraUsageDescription)"
+    [[ "$(read_plist UIBackgroundModes:0)" == audio ]]
+    [[ "$(read_plist UIBackgroundModes:1)" == screen-capture ]]
+    if (( ${sdk%%.*} >= 27 )); then
+      xcrun otool -l "$executable" | awk '
+        $1 == "cmd" { weak = ($2 == "LC_LOAD_WEAK_DYLIB") }
+        weak && $1 == "name" && /ScreenCaptureKit.framework/ { linked = 1 }
+        END { if (!linked) exit 1 }
+      '
+      echo "::notice::iOS audio and full-display background modes, weak ScreenCaptureKit link verified"
+    fi
   fi
   if [[ $target == aarch64 ]]; then
     file="$name-$version-$number-unsigned.ipa"

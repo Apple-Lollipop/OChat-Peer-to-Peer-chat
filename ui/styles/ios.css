@@ -227,3 +227,4 @@
 @media(min-width:900px) {
   .ochat-ios body.discord-shell #navigation-toggle {display:none}
 }
+.ochat-ios #ios-screen-scope {width:100%;margin:4px 0 10px}

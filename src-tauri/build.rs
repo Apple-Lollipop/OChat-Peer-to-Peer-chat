@@ -25,8 +25,10 @@ fn main() {
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .file("native/ios_privacy.m")
+                .file("native/ios_notifications.m")
                 .file("native/ios_documents.m")
                 .file("native/ios_screen.m")
+                .file("native/ios_display.m")
                 .file("native/ios_audio.m")
                 .file("native/ios_camera.m")
                 .file("native/ios_ring.m")
@@ -34,8 +36,10 @@ fn main() {
             println!("cargo:rustc-link-lib=framework=AVFAudio");
             for name in [
                 "AVFoundation",
+                "UserNotifications",
                 "CoreMedia",
                 "CoreVideo",
+                "VideoToolbox",
                 "CoreImage",
                 "CoreGraphics",
                 "ImageIO",

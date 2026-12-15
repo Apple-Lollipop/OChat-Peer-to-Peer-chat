@@ -215,6 +215,23 @@ async function inspect(browser,theme,language){
   await page.click('#spaces-groups');await page.locator('#spaces-welcome').waitFor();await capture('empty');
   await page.click('#spaces-welcome .secondary');await page.locator('#join-dialog[open]').waitFor();await key('Escape');
   await page.click('#friends-button');await page.locator('#spaces-empty-direct').waitFor();
+  // The very first accepted friend should make the private list visible
+  // even when neither side has ever created a room or sent a message.
+  await page.evaluate(async()=>{
+    const core=window.__TAURI__.core,invoke=core.invoke;
+    core.invoke=async(command,args)=>command==='list_friends'?
+      [{peer:'c'.repeat(64),name:'Noah',status:'accepted',direct_room:null}]:invoke(command,args);
+    await handleEvent({type:'friends_changed'});
+  });
+  const shortcut=page.locator('#private-conversation-tabs .contact-shortcut [role=tab]');
+  await shortcut.waitFor();
+  assert.equal(await shortcut.locator('strong').innerText(),'Noah');
+  assert.equal(await page.locator('#spaces-empty-direct').isVisible(),false);
+  assert.equal(await page.locator('#private-conversation-tabs .tab-more').count(),0);
+  await shortcut.press('Alt+ArrowUp');
+  assert.equal(await page.evaluate(()=>allRooms().length),0);
+  assert.equal(await page.evaluate(()=>window.__qaCalls.some(c=>c.command==='open_direct')),false);
+  await capture('new-contact');
   assert.equal(await page.evaluate(()=>window.__qaCalls.some(c=>['join_voice_channel','stop_voice','start_call','reconnect_room'].includes(c.command))),false);
   await page.evaluate(()=>lockAccount());assert.equal(await page.evaluate(()=>document.body.dataset.space),undefined);
   assert.deepEqual(errors,[]);

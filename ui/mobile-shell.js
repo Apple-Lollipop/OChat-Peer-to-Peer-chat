@@ -113,8 +113,8 @@
   document.addEventListener('pointerdown',e=>body.classList.toggle('phone-touch',e.pointerType==='touch'),true);
   document.addEventListener('keydown',()=>body.classList.remove('phone-touch'),true);
   if (!ios) return;
-  // Hide only the system-delivery controls. Foreground ringing, voice
-  // cues and individual conversation preferences are still meaningful.
+  // Audio inputs and outputs are managed by iOS. Local notification
+  // preferences still apply whenever the P2P session can receive events.
   for (const id of ['input-device','output-device','talk-key']) {
     const input=$(id);
     const row=input.closest('.pref-row');
@@ -127,17 +127,16 @@
   intro.className='field-hint mobile-alert-info';
   const notifications=$('desktop-notifications').closest('.preference-group');
   notifications.querySelector('h3').after(intro);
-  for (const id of ['desktop-notifications','notification-scope','notification-previews',
-    'hide-notification-identity','test-notification','notification-test-status']) {
-    const node=$(id);
-    const row=node.closest('.pref-row,label')||node;
-    row.hidden=true;
-    if (row.nextElementSibling?.classList.contains('field-hint')) row.nextElementSibling.hidden=true;
-  }
+  const alertLabel=$('desktop-notifications').closest('label').querySelector('span');
+  const privacy=$('hide-notification-identity').closest('label').nextElementSibling;
   function strings() {
     const text=(node,en,fr)=>{if(node){node.translate=false;node.textContent=language()?fr:en;}};
-    text(intro,'Keep Ochat open to receive calls and messages.','Gardez Ochat ouvert pour recevoir les appels et les messages.');
-    text(notifications.querySelector('h3'),'In-app alerts','Alertes dans Ochat');
+    text(intro,
+      'Ochat can alert you while running, including during a background call. If iOS suspends Ochat, open it again to reconnect. Use the test button to check permission.',
+      'Ochat peut vous alerter tant qu’il fonctionne, y compris pendant un appel en arrière-plan. Si iOS le suspend, rouvrez Ochat pour vous reconnecter. Le bouton de test permet de vérifier l’autorisation.');
+    text(notifications.querySelector('h3'),'iPhone notifications','Notifications iPhone');
+    text(alertLabel,'Show messages, calls and friend requests','Afficher les messages, les appels et les demandes d’ami');
+    text(privacy,'Previews may appear on the lock screen.','Les aperçus peuvent apparaître sur l’écran verrouillé.');
     text($('sound-volume').closest('.pref-row')?.nextElementSibling?.matches('.field-hint') ?
       $('sound-volume').closest('.pref-row').nextElementSibling : null,
       'Sounds are available with Ochat open.','Les sons sont disponibles quand Ochat est ouvert.');
