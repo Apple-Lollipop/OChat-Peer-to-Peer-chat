@@ -331,6 +331,31 @@ test('appearance choices apply without changing account content',async t=>{
 test('incoming calls require an explicit action and can be declined',async t=>{
   const a=await setup(t);a.session({...connected,call:{id:'call',peer:'peer',name:'Peer',status:'incoming'}});assert.equal(a.get('call-dialog').open,true);assert.equal(a.get('accept-call').hidden,false);assert.equal(a.calls.some(([c])=>['accept_call','start_voice'].includes(c)),false);a.get('decline-call').click();await flush();assert.ok(a.calls.some(([c])=>c==='end_call'));a.session(connected);assert.equal(a.get('call-dialog').open,false);
 });
+test('a delayed private room selection preserves a live incoming call until cancellation',async t=>{
+  const a=await setup(t),original=a.window.__TAURI__.core.invoke,reads=[];
+  await a.app.completeAccount({snapshot:base,settings:structuredClone(settings),rooms:[]});
+  const ringing={...connected,call:{id:'ring',peer:'peer',name:'Peer',status:'incoming'}};
+  a.window.__TAURI__.core.invoke=(command,args)=>{
+    if(command==='snapshot')return new Promise(resolve=>reads.push(resolve));
+    if(command==='list_rooms')return Promise.resolve([connected.room]);
+    return original(command,args);
+  };
+  // The hub publishes RoomState followed by State. Both selections can be
+  // waiting on IPC when the first reply arrives without the incoming call.
+  await a.app.handleEvent({type:'room_state',snapshot:connected});
+  const join=a.app.handleEvent({type:'state',snapshot:connected});
+  await a.app.handleEvent({type:'room_state',snapshot:ringing});
+  const ring=a.app.handleEvent({type:'state',snapshot:ringing});
+  assert.equal(a.get('call-dialog').open,true);
+  reads[0](connected);await join;
+  reads[1](ringing);await ring;
+  assert.equal(a.get('room-title').textContent,'Peer');
+  assert.equal(a.get('call-dialog').open,true);
+  assert.equal(a.get('accept-call').hidden,false);
+  await a.app.handleEvent({type:'room_state',snapshot:connected});
+  await a.app.handleEvent({type:'state',snapshot:connected});
+  assert.equal(a.get('call-dialog').open,false);
+});
 test('messages render markup literally and typing labels aggregate peers',async t=>{
   const a=await setup(t);a.session({...connected,peers:[{...connected.peers[0],typing:true}]});assert.equal(a.get('typing-status').textContent,'Peer is typing…');await a.app.handleEvent({type:'message',room:'room',id:'message',peer:'peer',name:'Peer',text:'<img src=x onerror=alert(1)>',emojis:[],timestamp:1});assert.equal(a.get('timeline').querySelector('.bubble').textContent,'<img src=x onerror=alert(1)>');assert.equal(a.get('timeline').querySelector('img'),null);
 });

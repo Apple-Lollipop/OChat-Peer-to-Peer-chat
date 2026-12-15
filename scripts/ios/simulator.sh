@@ -70,12 +70,15 @@ else
     attempts=120
     if [[ "$stage" == restored && "${OCHAT_TOR_PROBE:-0}" == 1 ]]; then attempts=320; fi
     for ((i=0;i<attempts;i++)); do
+      if [[ -f "$data/tmp/ochat-smoke-failed" ]]; then break; fi
       if [[ -f "$data/tmp/ochat-smoke" ]] && grep -qx "$stage" "$data/tmp/ochat-smoke"; then break; fi
       sleep 1
     done
     if ! grep -qx "$stage" "$data/tmp/ochat-smoke"; then
       echo "Failed to verify $stage"
-      if [[ -f "$data/tmp/ochat-smoke" ]]; then head -c 100 "$data/tmp/ochat-smoke"; fi
+      if [[ -f "$data/tmp/ochat-smoke" ]]; then
+        echo "Last simulator stage: $(head -c 100 "$data/tmp/ochat-smoke")"
+      fi
       exit 1
     fi
     if [[ "$stage" == restored && "${OCHAT_TOR_PROBE:-0}" == 1 ]]; then

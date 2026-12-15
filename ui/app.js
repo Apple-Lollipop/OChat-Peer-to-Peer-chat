@@ -2526,12 +2526,16 @@ async function handleEvent(event) {
     if(moving){
       if(pendingSelection!==null)return;
       // A late State notification must not undo a newer selection.
-      const revision=selectionRevision;
+      const revision=selectionRevision,before=roomSnapshots.get(id);
       const latest=await invoke('snapshot');
       if(!unlocked || revision!==selectionRevision || deletedRooms.has(id))return;
       if(latest?.room?.id!==id || latest.text_channel!==snapshot.text_channel)return;
+      // A newer RoomState can bring a call or cancellation while this IPC
+      // is pending. Selecting the room invalidates the paired State handler.
+      const live=roomSnapshots.get(id);
+      if(live!==before && (!live || live.text_channel!==latest.text_channel))return;
       await changeSelection(async current=>{
-        activateConversation(id,latest);
+        activateConversation(id,live!==before?live:latest);
         await refreshRooms();
         if(current())await loadRoom(id);
       });

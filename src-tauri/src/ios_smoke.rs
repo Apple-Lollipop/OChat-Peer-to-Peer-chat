@@ -48,9 +48,14 @@ pub(super) async fn ios_smoke(state: State<'_, DesktopState>, stage: String) -> 
             }
             Ok(())
         }
-        "boot" | "account" | "unlock" | "peer" | "incoming" | "cancelled" | "answer" | "denied"
-        | "history" | "group" | "group-call" | "voice-message" | "audio-idle" | "created"
-        | "tor-config" | "tor-unlock" | "tor-active" | "tor-stop" | "tor-closed" | "restored" => {
+        "failure" => {
+            std::fs::write(std::env::temp_dir().join("ochat-smoke-failed"), b"1").map_err(error)
+        }
+        "ring-sent" | "ring-received" | "ring-visible" | "cancelling" | "cancel-received"
+        | "boot" | "account" | "unlock" | "peer" | "incoming" | "cancelled" | "answer"
+        | "denied" | "history" | "group" | "group-call" | "voice-message" | "audio-idle"
+        | "created" | "tor-config" | "tor-unlock" | "tor-active" | "tor-stop" | "tor-closed"
+        | "restored" => {
             if stage == "audio-idle"
                 && (node(&state).await?.media_busy()
                     || state.effects.recording.lock().unwrap().is_some())

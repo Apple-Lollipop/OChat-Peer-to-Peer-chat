@@ -1,6 +1,10 @@
 // Injected only into a disposable CI simulator. Write stage names, never
 // messages, invitations, recovery keys or error payloads, to the host.
-window.addEventListener('load', async () => {
+window.addEventListener('load', () => {
+  runSimulatorChecks().catch(() => window.__TAURI__.core.invoke('ios_smoke',{stage:'failure'}));
+}, {once:true});
+
+async function runSimulatorChecks() {
   const invoke = window.__TAURI__.core.invoke;
   const stage = name => invoke('ios_smoke', {stage:name});
   const check = value => { if (!value) throw new Error('iOS simulator check failed'); };
@@ -38,15 +42,32 @@ window.addEventListener('load', async () => {
     const answer = document.getElementById('accept-call');
     const decline = document.getElementById('decline-call');
     const ringing = () => dialog.open && answer.getClientRects().length && decline.getClientRects().length;
+    const ring = async () => {
+      await stage('ring');
+      await stage('ring-sent');
+      // Observe the native peer separately from WebKit. Do not select or
+      // refresh the room here. That would hide ordering bugs at first join.
+      for (let i=0; i<150; i++) {
+        const rooms = await invoke('room_snapshots');
+        if (rooms.some(s=>s.call?.status==='incoming')) {
+          await stage('ring-received');
+          await until(ringing);
+          await stage('ring-visible');
+          return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      check(false);
+    };
     await stage('incoming');
-    await stage('ring');
-    await until(ringing);
+    await ring();
     check(!(await invoke('snapshot')).voice);
+    await stage('cancelling');
     await stage('cancel');
+    await stage('cancel-received');
     await until(()=>!dialog.open);
     await stage('cancelled');
-    await stage('ring');
-    await until(ringing);
+    await ring();
     await stage('answer');
     // The test runner denies microphone access before launching. The
     // incoming call must remain dismissible, without transmitting audio.
@@ -127,4 +148,4 @@ window.addEventListener('load', async () => {
     check(saved.filter(item=>item.event.type==='message').length===2);
   }
   await stage(existing?'restored':'created');
-}, {once:true});
+}

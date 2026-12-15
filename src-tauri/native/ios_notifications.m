@@ -5,7 +5,8 @@
 // account is the only producer. Serialize session changes and posts on main.
 static NSUUID *session;
 static NSString *callID;
-static UNMutableNotificationContent *incoming;
+static NSString *postedCallID;
+static void (^incoming)(void);
 static NSString *const testID = @"ochat.test";
 
 static void removeAlert(NSString *identifier) {
@@ -17,16 +18,22 @@ static void removeAlert(NSString *identifier) {
 
 static void clearAll(void) {
     callID = nil;
+    postedCallID = nil;
     incoming = nil;
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     [center removeAllPendingNotificationRequests];
     [center removeAllDeliveredNotifications];
 }
 
-static void deliver(NSString *identifier, UNNotificationContent *content) {
+static void deliver(NSString *identifier, NSString *title, NSString *body, BOOL sound) {
     if (!session || UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) return;
     NSUUID *owner = session;
     BOOL isCall = [callID isEqual:identifier];
+    if (isCall) postedCallID = identifier;
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    content.title = title;
+    content.body = body;
+    if (sound) content.sound = UNNotificationSound.defaultSound;
     UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
     [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request
         withCompletionHandler:^(NSError *error) {
@@ -63,7 +70,7 @@ static void installObservers(void) {
         NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
         [events addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
              queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if (incoming && callID) deliver(callID, incoming);
+            if (incoming && callID) incoming();
         }];
         [events addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
              queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -102,30 +109,31 @@ void ochat_alert(const uint8_t *token, const uint8_t *identifier, _Bool call,
                  _Bool sound) {
     NSUUID *owner = [[NSUUID alloc] initWithUUIDBytes:token];
     NSString *key = identifier ? [[NSUUID alloc] initWithUUIDBytes:identifier].UUIDString : nil;
-    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
-    if (key) {
-        content.title = [[NSString alloc] initWithBytes:title length:titleLen encoding:NSUTF8StringEncoding];
-        content.body = [[NSString alloc] initWithBytes:body length:bodyLen encoding:NSUTF8StringEncoding];
-        if (sound) content.sound = UNNotificationSound.defaultSound;
-    }
+    // Copy only the borrowed bytes on the P2P thread. The main queue
+    // creates notification content only when iOS is actually in background.
+    NSString *heading = [[NSString alloc] initWithBytes:title length:titleLen encoding:NSUTF8StringEncoding];
+    NSString *detail = [[NSString alloc] initWithBytes:body length:bodyLen encoding:NSUTF8StringEncoding];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (![owner isEqual:session]) return;
         if (call) {
             if ([callID isEqual:key]) return;
-            removeAlert(callID);
+            removeAlert(postedCallID);
+            postedCallID = nil;
             callID = key;
-            incoming = key ? content : nil;
+            incoming = nil;
             if (key) {
+                incoming = ^{ deliver(key, heading, detail, sound); };
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                     if ([owner isEqual:session] && [callID isEqual:key]) {
-                        removeAlert(key);
+                        removeAlert(postedCallID);
+                        postedCallID = nil;
                         callID = nil;
                         incoming = nil;
                     }
                 });
             }
         }
-        if (key) deliver(key, content);
+        if (key) deliver(key, heading, detail, sound);
     });
 }
 
