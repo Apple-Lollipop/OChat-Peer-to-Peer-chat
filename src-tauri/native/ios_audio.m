@@ -50,6 +50,9 @@ int32_t ochat_set_audio_route(int32_t call, int32_t speaker, int32_t automatic) 
     // cleared by iOS if the user subsequently connects a new accessory.
     int32_t output = currentOutput(session);
     if (automatic && output != 2) return output;
+    // Rejoining a channel can request the private route already in use.
+    // An unnecessary port override still notifies both RemoteIO streams.
+    if ((speaker && output == 1) || (!speaker && (output == 2 || output == 3))) return output;
     AVAudioSessionPortOverride target = speaker ? AVAudioSessionPortOverrideSpeaker
                                                : AVAudioSessionPortOverrideNone;
     if (![session overrideOutputAudioPort:target error:nil]) {

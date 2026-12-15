@@ -430,6 +430,14 @@ impl AudioSession {
         report(&self.shared.error, kind.into());
     }
     #[cfg(test)]
+    pub(crate) fn report_test_ios_route_change(&self, kind: cpal::ErrorKind) {
+        report_for_platform(
+            &self.shared.error,
+            cpal::Error::with_message(kind, "Audio route changed"),
+            true,
+        );
+    }
+    #[cfg(test)]
     pub(crate) fn buffered_samples(&self, peer: &str) -> usize {
         self.shared
             .encoded
@@ -579,6 +587,23 @@ impl CaptureProcessor {
     }
 }
 fn report(errors: &Errors, e: cpal::Error) {
+    report_for_platform(errors, e, cfg!(target_os = "ios"));
+}
+
+fn report_for_platform(errors: &Errors, e: cpal::Error, ios: bool) {
+    // CPAL 0.18.2's iOS SessionEventManager refreshes RemoteIO latency and
+    // reports an AVAudioSession port override on BOTH streams. This includes
+    // our own speakerphone button. Only that specific notification is benign.
+    // A media-services reset also uses StreamInvalidated and must remain fatal.
+    if ios
+        && matches!(
+            e.kind(),
+            cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::DeviceChanged
+        )
+        && e.message() == Some("Audio route changed")
+    {
+        return;
+    }
     // These are advisory notifications: CPAL keeps the stream running.
     // In particular WASAPI reports capture discontinuities as Xrun before
     // delivering the next buffer. Ending the call here turns a brief glitch
@@ -1254,6 +1279,39 @@ mod tests {
         );
         report(&session.shared.error, cpal::ErrorKind::Xrun.into());
         assert!(session.take_error().unwrap().contains("not available"));
+    }
+
+    #[test]
+    fn ios_route_changes_are_distinct_from_device_or_stream_failures() {
+        use cpal::ErrorKind::*;
+        let session = AudioSession::test_receiver();
+        for kind in [StreamInvalidated, DeviceChanged] {
+            session.report_test_ios_route_change(kind);
+            assert!(session.take_error().is_none());
+            report_for_platform(
+                &session.shared.error,
+                cpal::Error::with_message(kind, "Audio route changed"),
+                false,
+            );
+            assert!(session.take_error().is_some());
+        }
+        for (kind, message) in [
+            (StreamInvalidated, "Audio media services were reset"),
+            (StreamInvalidated, "Stream lock poisoned"),
+            (
+                DeviceNotAvailable,
+                "No suitable audio route for the session category",
+            ),
+            (PermissionDenied, "Audio route changed"),
+        ] {
+            report_for_platform(
+                &session.shared.error,
+                cpal::Error::with_message(kind, message),
+                true,
+            );
+            session.report_test_ios_route_change(StreamInvalidated);
+            assert!(session.take_error().unwrap().contains(message));
+        }
     }
 
     #[test]

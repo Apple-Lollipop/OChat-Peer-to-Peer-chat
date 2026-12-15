@@ -361,6 +361,15 @@ async function directCalls(browser,locale) {
   await ended('ended');
   await page.waitForSelector('#voice-bar',{state:'hidden'});
 
+  // A failure reported by either peer is not evidence of a permission denial.
+  await emit('remote-failure','active');
+  await page.waitForSelector('#voice-bar #stop-voice');
+  await ended('failed');
+  await page.waitForSelector('#voice-bar',{state:'hidden'});
+  const failure=await page.innerText('#toast');
+  assert.match(failure,fr?/Échec de l’appel/:/call failed/);
+  assert.doesNotMatch(failure,/micro|réglages|settings/i);
+
   // A denied permission must leave a visible error and a way to decline.
   await resize(page,393,852);
   await page.evaluate(()=>window.__denyMic=true);

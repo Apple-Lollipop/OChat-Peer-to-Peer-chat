@@ -58,8 +58,10 @@
     timeout:['No answer.','Aucune réponse.'],
     cancelled:['Call cancelled.','Appel annulé.'],
     ended:['Call ended.','Appel terminé.'],
+    // Either participant can report a failed call. Only a local permission
+    // refusal in respond() can tell us that this phone needs Settings.
     failed:window.OchatMobile?.ios
-      ? ['Call audio failed. Check microphone access in Settings.','Échec audio de l’appel. Vérifiez l’accès au micro dans Réglages.']
+      ? ['The call failed. Try calling again.','Échec de l’appel. Réessayez de joindre votre correspondant.']
       : ['Call audio failed. Check Audio settings.','Échec audio de l’appel. Vérifiez les réglages audio.'],
     disconnected:['Call ended: participant disconnected.','Appel terminé après la déconnexion du correspondant.']
   };
@@ -107,8 +109,8 @@
       if(!unlocked||generation!==sessionGeneration||presented?.id!==id)return;
       if(accept&&window.OchatMobile?.ios){
         const message=error?.message||String(error);
-        $('call-error').textContent=/micro/i.test(message)?message:
-          (fr()?'Impossible de répondre. Vérifiez l’accès au micro dans Réglages puis réessayez.':'Could not answer. Check microphone access in Settings and try again.');
+        $('call-error').textContent=/micro/i.test(message) && /settings|réglages/i.test(message)?message:
+          (fr()?'Impossible de répondre à cet appel. Réessayez.':'Could not answer this call. Try again.');
         return;
       }
       $('call-error').textContent=accept?(fr()?'Réponse impossible. Vérifiez le micro et les réglages audio, puis réessayez.':'Could not answer. Check your microphone and audio settings, then try again.'):

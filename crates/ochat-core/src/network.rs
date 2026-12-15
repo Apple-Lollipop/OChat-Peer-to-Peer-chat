@@ -5744,6 +5744,24 @@ mod tests {
         *node.call.lock().unwrap() = Some(call);
         *node.audio.lock().unwrap() = Some(AudioSession::test_receiver());
         node.muted.store(true, Ordering::Relaxed);
+        for kind in [
+            cpal::ErrorKind::StreamInvalidated,
+            cpal::ErrorKind::DeviceChanged,
+        ] {
+            // Both RemoteIO callbacks are notified before the next health check.
+            for _ in 0..2 {
+                node.audio
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .report_test_ios_route_change(kind);
+            }
+            node.check_audio_health();
+            assert_eq!(node.call.lock().unwrap().as_ref().unwrap().view.id, id);
+            assert!(node.audio.lock().unwrap().is_some());
+            assert!(node.muted.load(Ordering::Relaxed));
+        }
         for _ in 0..100 {
             node.audio
                 .lock()
@@ -5765,6 +5783,40 @@ mod tests {
         node.check_audio_health();
         assert!(node.call.lock().unwrap().is_none());
         assert!(node.audio.lock().unwrap().is_none());
+        node.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ios_speaker_toggle_preserves_group_voice() {
+        let node = ChatNode::start("Alice", false).await.unwrap();
+        node.create_room("Group audio", 0).await.unwrap();
+        let channel = node
+            .list_channels()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.kind == crate::channels::ChannelKind::Voice)
+            .unwrap()
+            .id;
+        let session = Uuid::new_v4();
+        {
+            let mut state = node.channels.lock().unwrap();
+            state.voice = Some(channel);
+            state.session = Some(session);
+        }
+        *node.audio.lock().unwrap() = Some(AudioSession::test_receiver());
+        for _ in 0..4 {
+            node.audio
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .report_test_ios_route_change(cpal::ErrorKind::StreamInvalidated);
+            node.check_audio_health();
+            let snapshot = node.snapshot();
+            assert!(snapshot.voice);
+            assert_eq!(snapshot.voice_channel, Some(channel));
+            assert_eq!(snapshot.voice_session, Some(session));
+        }
         node.close().await;
     }
 
