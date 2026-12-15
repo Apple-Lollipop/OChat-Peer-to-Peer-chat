@@ -6,7 +6,7 @@ Encrypted peer-to-peer conversations, voice calls and shared spaces for desktop.
 
 **[Android ARM64 preview](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/releases/tag/android-v0.0.10)** for phones and tablets is still in development. Testing has been limited to emulators. Background notifications, calls and camera features may have bugs. Back up your account before trying it and use a separate account for simultaneous desktop and Android tests. See [Android test results and limitations](docs/ANDROID.md).
 
-**[Experimental iPhone client](docs/IOS.md)** for foreground text chat. Use a separate test account. The unsigned IPA requires personal signing and weekly renewal with a free Apple account. Physical device testing is pending.
+**[Experimental iPhone client](docs/IOS.md)** for text chat and one-to-one voice calls with Ochat open. Use a separate test account. The unsigned IPA requires personal signing and weekly renewal with a free Apple account. Messaging has been tested on an iPhone. Microphone and speaker checks on hardware are pending.
 
 | Platform | Choose a file from the release assets |
 |---|---|

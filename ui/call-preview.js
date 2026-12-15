@@ -1,6 +1,7 @@
 /* No capture or transmission is requested by the voice preflight. */
 (() => {
   const $ = id => document.getElementById(id);
+  const systemAudioRoute = !!(window.OchatAndroid || window.OchatMobile?.ios);
   const dialog = document.createElement('dialog');
   dialog.id = 'join-voice';
   dialog.setAttribute('aria-labelledby','join-voice-title');
@@ -187,7 +188,7 @@
   $('join-cancel').onclick = () => dialog.close();
   $('join-confirm').onclick = () => {
     if (!choice || $('join-confirm').disabled) return;
-    if(choice.privateCall && !choice.failed && !window.OchatMobile){
+    if(choice.privateCall && !choice.failed && !systemAudioRoute){
       choice.devices=Object.fromEntries(devices.map(([id,key])=>[key,$(id).value||null]));
     }
     choice.confirmed = true;
@@ -211,8 +212,8 @@
     const generation = sessionGeneration;
     dialog.dataset.private=String(privateCall);
     for(const id of ['join-avatar','join-devices','join-status'])$(id).hidden=!privateCall;
-    if(window.OchatMobile)$('join-devices').hidden=true;
-    $('join-audio').hidden=privateCall || !!window.OchatMobile;
+    if(systemAudioRoute)$('join-devices').hidden=true;
+    $('join-audio').hidden=privateCall || systemAudioRoute;
     $('join-confirm').disabled=privateCall;
     if(privateCall){
       const person=conversationContext(room).peer;
@@ -225,9 +226,9 @@
     $('join-voice-title').textContent = privateCall?'Start a private call':'Join voice';
     $('join-confirm').textContent = privateCall?'Call':'Join voice';
     const result = await new Promise(resolve=>{
-      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall&&!window.OchatMobile};
+      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall&&!systemAudioRoute};
       show('join-voice');
-      if(privateCall && !window.OchatMobile)loadDevices(choice);
+      if(choice.loading)loadDevices(choice);
       else if(privateCall)sync();
     });
     if(!result || !unlocked || sessionGeneration!==generation || selectedRoom!==room)return false;
