@@ -6,11 +6,17 @@
 
 ## Mettre à jour Ochat sur l’iPhone
 
-Le build 19 ajoute les appels de groupe, les notes vocales, le choix du haut-parleur, les GIF RisiBank, les pièces jointes et la vidéo. Il reprend les appels privés du build 11. **Conserver l’application installée** pour préserver le coffre. Garder le même compte Apple et la même méthode de signature.
+Le build 21 corrige une interruption des appels privés et des salons vocaux apparue au build 19. Ochat traitait un changement de sortie audio, notamment l’activation du haut-parleur, comme une panne. Le message sur l’accès au micro est désormais réservé au refus d’autorisation. **Conserver l’application installée** pour préserver le coffre. Garder le même compte Apple et la même méthode de signature.
 
 1. Brancher et déverrouiller l’iPhone. Lancer AltServer sur le PC.
-2. Avec la [méthode USB d’AltServer](https://faq.altstore.io/release-notes/altserver), maintenir **Maj** pendant le clic sur l’icône AltServer près de l’horloge Windows. Choisir **Sideload .ipa…**, puis l’iPhone et le fichier `releases/iOS/Ochat/Ochat-0.0.10-19-unsigned.ipa`. Si l’installation précédente a été faite dans AltStore Classic, importer ce même IPA via **My Apps → +** avec AltServer accessible.
+2. Avec la [méthode USB d’AltServer](https://faq.altstore.io/release-notes/altserver), maintenir **Maj** pendant le clic sur l’icône AltServer près de l’horloge Windows. Choisir **Sideload .ipa…**, puis l’iPhone et le fichier `releases/iOS/Ochat/Ochat-0.0.10-21-unsigned.ipa`. Si l’installation précédente a été faite dans AltStore Classic, importer ce même IPA via **My Apps → +** avec AltServer accessible.
 3. Rouvrir Ochat et vérifier que l’identité, les contacts et les messages sont présents. Si une seconde icône apparaît ou si Ochat propose de créer un compte, conserver les deux installations et vérifier l’identifiant signé et le compte Apple avant de poursuivre.
+
+### Vérifier la correction audio
+
+1. Si Ochat est déjà autorisé dans **Réglages → Confidentialité et sécurité → Microphone**, conserver ce réglage. Garder Ochat ouvert pendant l’essai.
+2. Sans écouteurs, décrocher un appel privé du PC. Parler dans les deux sens pendant une dizaine de secondes. Désactiver puis réactiver le haut-parleur et vérifier que le son continue de passer dans les deux sens.
+3. Raccrocher puis rejoindre le même salon vocal sur les deux appareils. Répéter la bascule avec le micro coupé, puis le réactiver et vérifier la voix dans les deux sens.
 
 ### Prendre en main les nouveautés
 
@@ -38,7 +44,7 @@ Les fichiers `.ipa` sont des archives **non signées** pour appareil ARM64. Les 
 |---|---|---|
 | 1 | `Probe/OchatProbe-0.1.0-1-unsigned.ipa` | Compteur jetable, sans compte ni messagerie |
 | 2 | `Probe/OchatProbe-0.1.0-2-unsigned.ipa` | Mise à jour du même compteur |
-| 3 | `Ochat/Ochat-0.0.10-19-unsigned.ipa` | Messagerie, appels, notes vocales et médias au premier plan |
+| 3 | `Ochat/Ochat-0.0.10-21-unsigned.ipa` | Messagerie, appels, notes vocales et médias au premier plan |
 
 Chaque dossier contient `SHA256SUMS.txt`. Pour comparer une empreinte sur Windows, ouvrir PowerShell dans le dossier contenant l’IPA et utiliser `Get-FileHash *.ipa -Algorithm SHA256`.
 
@@ -88,14 +94,15 @@ L’installation, les messages privés et la conversation vocale en privé ont �
 | Compteur | [Construction sur Mac hébergé](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49508775171/job/152417730695). Deux IPA appareil et leurs empreintes SHA-256 vérifiés sous Windows. [Mise à jour sur iOS 27.2](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49513137294/job/152432800947) réussie, compteur conservé à 37 après passage au build 2. |
 | IPA de messagerie | [Build 7](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49511018264/job/152425474009), révision `d8f82b0`. Aucun accès caméra ou microphone demandé. |
 | IPA avec appels | [Build 11](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49630701210/job/152850682568), révision `a2cc36e`, Xcode 26.6 et SDK 26.5. ARM64, iOS 17 minimum, même identifiant `app.ochat.ios`, réseau local et microphone déclarés, sans accès caméra. Empreinte SHA-256 et absence des marqueurs du simulateur vérifiées sous Windows. |
+| Correctif des appels | [Build 21](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49655373951/job/152939157279), révision `5d081af`, Xcode et SDK 27.1. Identifiant et autorisations identiques au build 19. Empreinte SHA-256 de l’IPA non signé vérifiée sur Windows `0d56d16c595594e5004b80f1e4156f82874c152279de0433f3b73cc037086022`. Les tests du cœur injectent les notifications de changement de sortie de CPAL sur les flux d’entrée et de sortie et vérifient que le vocal reste actif en privé et en groupe. Les vrais échecs de périphérique restent détectés. |
 | IPA mobile | [Build 19](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49649963855/job/152919743750), révision `618d0be`, Xcode et SDK 27.1. ARM64, iOS 17 minimum, même identifiant `app.ochat.ios`, autorisations de réseau local, de microphone et de caméra. Le code de l’application est identique à celui du simulateur du build 16. Les changements entre les deux concernent la documentation et la sélection des machines et caches de compilation. Empreinte SHA-256 vérifiée sur Windows pour l’IPA non signé `b1fb69c8305dc02b4a5c9030e3dee688cee7a24f3d72276540fb30949ef65b23`. |
-| Groupe et notes sur simulateur | [Scénario natif et tactile du build 16](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49641317740/job/152888705789), révision `728ac26`. Deux lancements validés sur iPhone 15 Pro simulé, iOS 27.2, Xcode 27.1. Après récupération de l’historique, le groupe est créé et le refus du micro empêche l’entrée en vocal et l’enregistrement sans laisser de session active. Le parcours WebKit 27.2 en français et anglais utilise un pont natif simulé pour les appels, les notes, les GIF et les fichiers. |
+| Groupe et notes sur simulateur | [Scénario natif et tactile du build 16](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49641317740/job/152888705789) rejoué avec succès sur le [build 21](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49655373951/job/152939158073). Deux lancements validés sur iPhone 15 Pro simulé, iOS 27.2, Xcode 27.1. Après récupération de l’historique, le groupe est créé et le refus du micro empêche l’entrée en vocal et l’enregistrement sans laisser de session active. Le parcours WebKit 27.2 en français et anglais utilise un pont natif simulé pour les appels, les notes, les GIF et les fichiers. |
 | Appels sur simulateur | [Test natif du build 11](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49630701210/job/152850683145) réussi sur iPhone 15 Pro simulé. Le premier appel affiche les deux boutons et disparaît à l’annulation distante. Le deuxième vérifie la réponse avec le micro interdit par iOS puis le refus local. Les deux messages sont retrouvés après relance. La conversation privée a ensuite été confirmée sur appareil avec le build 11. |
 | Messagerie sur simulateur | [Test natif iPhone 15 Pro](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49511018264/job/152425473368) sous iOS 27.2 avec Xcode 27.1, puis navigation WebKit 27.2 sur Mac. Les deux tests ont réussi. Création et verrouillage du coffre, mauvais mot de passe refusé, deux messages échangés entre pairs locaux par le cœur Rust et retrouvés après arrêt et relance. |
 | Même SDK que l’IPA | [Contre-vérification iOS 26.5](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49515650750) sur iPhone 15 Pro simulé. Le compteur a survécu à la mise à jour et Ochat a retrouvé les messages après relance. |
 | Interface sous Windows | 356 tests JavaScript, 12 tests Android avec les simulations associées et les contrôles de navigation, de positionnement et de réduction des animations sur les deux plateformes. Les parcours iPhone en français et anglais passent dans WebKit et Edge, y compris les appels depuis l’accueil et une autre discussion, le clavier et la rotation. |
-| Rust sur Windows | 37 tests du client et un test avec deux pairs, 166 tests actifs du cœur. Le contrôle en ligne de RisiBank a aussi réussi. Les tests d’intégration couvrent les salons, le transfert des notes vocales, leur conservation chiffrée et la suppression après reconnexion. |
-| iPhone physique | Messages privés au build 7 et appel vocal privé au build 11 confirmés. Sur la nouvelle version, contrôler notamment le groupe, les deux sorties audio, le Bluetooth, les notes vocales, la vidéo, les sauvegardes, la 5G et le renouvellement. |
+| Rust sur Windows | 37 tests du client et un test avec deux pairs, 168 tests actifs du cœur. Le contrôle en ligne de RisiBank a aussi réussi. Les tests d’intégration couvrent les salons, le transfert des notes vocales, leur conservation chiffrée et la suppression après reconnexion. |
+| iPhone physique | Messages privés au build 7 et appel vocal privé au build 11 confirmés. Au build 19, échec en privé et en groupe malgré le micro autorisé. Au build 21, vérifier la conversation dans les deux sens avant et après chaque changement de sortie, les écouteurs Bluetooth et les notes vocales. La vidéo, les sauvegardes, la 5G et le renouvellement restent à tester. |
 
 ## Ce qui a été implémenté
 
