@@ -15,7 +15,7 @@ if [[ ! -d "$sdk/System/Library/Frameworks/ScreenCaptureKit.framework" ]]; then
   echo 'Install Xcode command line tools with a macOS 12.3 or later SDK for ScreenCaptureKit.' >&2
   exit 1
 fi
-plutil -lint src-tauri/Info.plist src-tauri/Entitlements.plist
+plutil -lint src-tauri/Info.plist src-tauri/Info.macos.plist src-tauri/Entitlements.plist
 rustup target add "$target"
 npm ci
 npm test
