@@ -63,6 +63,8 @@ NODE
   done
 else
   install "releases/iOS/Ochat-${GITHUB_RUN_NUMBER:-1}.app"
+  # Exercise the actual iOS denial path without capturing any host audio.
+  xcrun simctl privacy "$sim" revoke microphone "$bundle"
   for stage in created restored; do
     launch
     for _ in {1..120}; do

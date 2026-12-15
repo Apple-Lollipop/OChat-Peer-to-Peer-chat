@@ -5481,6 +5481,7 @@ dependencies = [
  "nnnoiseless",
  "objc2",
  "objc2-av-foundation",
+ "objc2-avf-audio",
  "opus",
  "rand 0.9.5",
  "reqwest",

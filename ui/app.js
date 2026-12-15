@@ -574,10 +574,16 @@ function renderDock() {
   const groupTitle=conversationContext(voice.room.id).title;
   const channelTitle=voice.channels?.find(c=>c.id===voice.voice_channel)?.name;
   $('voice-label').textContent=channelTitle?channelTitle+' · '+groupTitle:groupTitle;
+  if(window.OchatMobile?.ios && voice.call?.name)$('voice-label').textContent=voice.call.name;
   $('voice-label').title=$('voice-label').textContent;
   $('stop-voice').textContent=voice.call?'Hang up':'Leave';$('stop-voice').title=voice.call?'Hang up':'Leave voice';$('stop-voice').setAttribute('aria-label',$('stop-voice').title);
   $('mute-button').textContent=voice.muted?'Unmute':'Mute';$('voice-hint').textContent=voice.muted?'Microphone muted · listening only':settings?.audio.push_to_talk?(talkRoom?'Transmitting while held':'Push-to-talk · listening'):'Microphone active';
   $('mute-button').title=$('voice-hint').textContent;$('mute-button').setAttribute('aria-pressed',String(!!voice.muted));
+  if(window.OchatMobile?.ios){
+    if(voice.muted)$('voice-hint').textContent='Microphone muted';
+    updateVoiceTimer();
+    return;
+  }
   const peers=[{id:voice.id,name:`${voice.name} (you)`,avatar_hash:voice.avatar_hash,speaking:voice.speaking},...voice.peers.filter(p=>p.voice && (!voice.voice_channel || p.voice_channel===voice.voice_channel))];syncVoiceList($('voice-roster'),peers,voice.room.id);renderTalk();updateVoiceTimer();
 }
 function hasBlockingDialog() {return [...document.querySelectorAll('dialog[open]')].some(dialog=>dialog.id==='emoji-dialog'&&dialog.classList.contains('emoji-popover')?false:dialog.id==='navigation-dialog'?navigationModal:dialog.id==='details-dialog'?detailsModal:true);}
@@ -896,11 +902,12 @@ function render(next) {
   const key = JSON.stringify([selectedRoom,isActiveRoom(),state.name,state.avatar_hash,state.voice,state.voice_channel,state.channels,settings?.availability,state.speaking,members,friends]);
   if (key !== membersKey) { membersKey=key;const sorted=[...members].sort((a,b)=>Number(b.online!==false)-Number(a.online!==false)||a.name.localeCompare(b.name));const list=selectedRoom?[...sorted.filter(peer=>peer.online!==false),{id:state.id,name:state.name,self:true,tor_enabled:!!settings?.tor_enabled,avatar_hash:state.avatar_hash,voice:state.voice,voice_channel:state.voice_channel,availability:settings?.availability,speaking:state.speaking,online:isActiveRoom(),route:'self'},...sorted.filter(peer=>peer.online===false)]:[];syncKeyed($('members'),list,p=>p.id,createMember,updateMember);if(!list.length)emptyList($('members'),'No participants.');window.OchatProfiles?.groups(); }
   const privateRoom = room?.capacity === 2;
+  const unavailableCall = window.OchatMobile?.ios && !privateRoom;
   const otherVoice=activeVoice()?.room?.id!==selectedRoom ? activeVoice() : null;
   $('voice-button').textContent = privateRoom ? 'Call' : state.voice ? 'Voice connected' : 'Join voice';
-  $('voice-button').disabled = !!window.OchatMobile?.textOnly || state.permissions?.calls===false || !isActiveRoom() || state.voice || !!state.call || !!otherVoice || (privateRoom && !state.peers.length) || !!$('voice-button').dataset.busy;
+  $('voice-button').disabled = !!unavailableCall || state.permissions?.calls===false || !isActiveRoom() || state.voice || !!state.call || !!otherVoice || (privateRoom && !state.peers.length) || !!$('voice-button').dataset.busy;
   $('voice-button').title=otherVoice?`Leave voice in ${conversationContext(otherVoice.room.id).title} first`:!isActiveRoom()?'Reconnect to use voice':privateRoom && !state.peers.length?'The other participant must be online':privateRoom?'Start a private call':'Join group voice';
-  $('voice-button').hidden = isActiveRoom() && state.voice;
+  $('voice-button').hidden = unavailableCall || (isActiveRoom() && state.voice);
   window.OchatCalls?.sync();
   const typing = isActiveRoom() ? peers.filter(p => p.typing && p.online!==false && p.id!==state.id).map(p => p.name) : [];
   if(window.OchatInteractions) window.OchatInteractions.typing(typing);
@@ -1692,7 +1699,7 @@ function transfer(event) {
 
 function stopTyping() { clearTimeout(typingTimer); clearInterval(typingPulse); typingPulse = null; if (unlocked && state?.room) invoke('set_typing',{active:false,room:selectedRoom,channel:selectedChannel()}).catch(() => {}); }
 function onInput() { updateMentions(); $('message').style.height = 'auto'; $('message').style.height = `${Math.min($('message').scrollHeight,130)}px`; renderComposer(); clearTimeout(typingTimer); if (!isActiveRoom() || !$('message').value.trim()) { stopTyping(); return; } invoke('set_typing',{active:true,room:selectedRoom,channel:selectedChannel()}).catch(() => {}); if (!typingPulse) typingPulse = setInterval(() => { if (unlocked && isActiveRoom() && $('message').value.trim()) invoke('set_typing',{active:true,room:selectedRoom,channel:selectedChannel()}).catch(() => {}); },2000); typingTimer = setTimeout(stopTyping,2000); }
-function renderCall() { if (!window.OchatMobile?.textOnly) window.OchatCalls?.render?.(); }
+function renderCall() { window.OchatCalls?.render?.(); }
 // Browser navigation leaves Ochat's Tor transport and requires an explicit choice.
 let externalLinkChoice=null;
 async function openExternalLink(url){

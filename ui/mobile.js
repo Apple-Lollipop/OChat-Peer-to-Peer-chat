@@ -6,6 +6,7 @@
   const root = document.documentElement;
   root.classList.add('ochat-mobile');
   window.OchatMobile = Object.freeze({
+    // Text-only messages still support a separate one-to-one audio call.
     ios, textOnly:ios,
     hiddenSections:new Set(ios ? ['shortcuts','audio','notifications','storage'] : ['shortcuts'])
   });

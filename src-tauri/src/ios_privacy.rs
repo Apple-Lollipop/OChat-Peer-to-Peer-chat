@@ -24,6 +24,7 @@ extern "C" fn network_changed() {
 }
 
 pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    super::ios_audio::setup(app);
     let window = app.get_webview_window("main").ok_or("Missing chat view")?;
     window.with_webview(|webview| {
         // SAFETY: Tauri supplies a live WKWebView here on the UI thread.

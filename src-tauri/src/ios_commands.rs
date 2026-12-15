@@ -1,4 +1,4 @@
-//! Deliberately separate registration for the text-only iPhone client. New
+//! Deliberately separate registration for the iPhone client. New
 //! desktop or Android commands are never exported to WKWebView implicitly.
 use super::*;
 
@@ -78,6 +78,11 @@ pub(super) fn handle(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         delete_history,
         message_by_id,
         send_text,
+        call_peer,
+        accept_call,
+        end_call,
+        set_muted,
+        audio_status,
         set_typing,
         message_updates,
         update_message,
@@ -145,6 +150,11 @@ mod tests {
             "select_text_channel",
             "history",
             "send_text",
+            "call_peer",
+            "accept_call",
+            "end_call",
+            "set_muted",
+            "audio_status",
             "unread_counts",
             "retry_message",
         ] {
@@ -154,7 +164,7 @@ mod tests {
             "start_voice",
             "start_voice_message",
             "join_voice_channel",
-            "call_peer",
+            "audio_devices",
             "test_microphone",
             "prepare_capture",
             "start_visual",

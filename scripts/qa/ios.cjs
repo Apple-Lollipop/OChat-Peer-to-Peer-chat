@@ -204,7 +204,7 @@ async function chat(browser,locale) {
   await page.tap('#send-button');
   await page.waitForFunction(()=>!$('message').value);
   // Offers, replies and images from full clients must remain readable without
-  // calling file or image commands in the text-only client.
+  // calling file or image commands in the iPhone client.
   await page.evaluate(()=>{
     const base={room:selectedRoom,channel:selectedChannel(),peer:'b'.repeat(64),name:'Maya',timestamp:Date.now()};
     window.__event({...base,type:'message',id:'synthetic-image',text:'ochat-image:'+'c'.repeat(64),emojis:[],mentions:[]});
@@ -252,6 +252,133 @@ async function chat(browser,locale) {
   await done();
 }
 
+// Exercise the real event listener and controls. ChatHub publishes RoomState
+// for all conversations and additionally State for the selected one.
+async function directCalls(browser,locale) {
+  const {page,done} = await open(browser,locale);
+  const fr = locale==='fr-FR';
+  const {group,room} = await page.evaluate(async()=>{
+    const invoke = window.__TAURI__.core.invoke;
+    let direct = (await invoke('room_snapshots')).find(s=>s.room.capacity===2);
+    const room = direct.room.id, peer = direct.peers[0];
+    window.__TAURI__.core.invoke = async(command,args={})=>{
+      // Always cross the same strict command allowlist as the text scenarios.
+      const result = await invoke(command,args);
+      if(command==='select_room' && args.id===room) return direct;
+      if(command==='accept_call' && window.__denyMic) {
+        throw document.documentElement.lang.startsWith('fr')
+          ? 'Autorisez le micro dans Réglages > Confidentialité et sécurité > Microphone pour Ochat.'
+          : 'Allow microphone access for Ochat in Settings > Privacy & Security > Microphone.';
+      }
+      return result;
+    };
+    window.__phoneCall = ({id,status,muted,reason})=>{
+      if(reason) window.__event({type:'call_ended',room,reason});
+      const voice = status==='active';
+      const call = status ? {id,status,peer:peer.id,name:peer.name} : null;
+      direct = {...direct,call,voice,muted,voice_session:voice?id:null,peers:[{...peer,voice}]};
+      window.__event({type:'room_state',snapshot:direct});
+      if(selectedRoom===room) window.__event({type:'state',snapshot:direct});
+    };
+    return {group:selectedRoom,room};
+  });
+  const emit = (id,status,muted=false,reason=null)=>page.evaluate(
+    event=>window.__phoneCall(event),{id,status,muted,reason});
+  const ended = reason=>emit(null,null,false,reason);
+  const expected = [];
+  const checkCalls = async()=>assert.deepEqual(await page.evaluate(()=>window.__qaCalls
+    .filter(c=>['accept_call','call_peer','set_muted','end_call'].includes(c.command))
+    .map(({command,args})=>command==='call_peer' ? {command,args:{room:args.room,muted:args.muted}} : {command,args})),expected);
+  const act = async(selector,command,args={room})=>{
+    const count = expected.filter(c=>c.command===command).length;
+    await page.tap(selector);
+    await page.waitForFunction(({command,count})=>
+      window.__commands.filter(c=>c===command).length>count,{command,count});
+    expected.push({command,args});
+    await checkCalls();
+  };
+  // Playwright's tap auto-scrolls the dialog. Require a usable touch target
+  // before scrolling, including while the keyboard shrinks the viewport.
+  const reachable = async id=>{
+    const inside = await page.evaluate(id=>{
+      const element = document.getElementById(id);
+      const {x,y,width,height} = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(x+width/2,y+height/2);
+      return width>=44 && height>=44 && element.contains(hit);
+    },id);
+    assert.ok(inside,id+' should be tappable without scrolling');
+  };
+  const ring = async id=>{
+    await emit(id,'incoming');
+    await page.waitForSelector('#call-dialog[open] #accept-call');
+    assert.match(await page.innerText('#call-title'),fr?/Maya vous appelle/:/Maya is calling/);
+    await reachable('accept-call');
+    await reachable('decline-call');
+    assert.ok(await page.isHidden('#cancel-call'));
+    assert.ok(await page.isHidden('#voice-bar'));
+  };
+  await resize(page,393,852);
+  await page.fill('#message','Draft');
+  await resize(page,393,421);
+  await ring('cancelled');
+  assert.equal(await page.evaluate(()=>selectedRoom),group);
+  await checkCalls();
+  await ended('cancelled');
+  await page.waitForSelector('#call-dialog',{state:'hidden'});
+  assert.match(await page.innerText('#toast'),fr?/Appel annulé/:/Call cancelled/);
+  await resize(page,852,393);
+  await ring('declined');
+  await act('#decline-call','end_call');
+  await ended('declined');
+  assert.equal(await page.evaluate(()=>selectedRoom),group);
+  assert.equal(await page.inputValue('#message'),'Draft');
+
+  await resize(page,393,852);
+  await ring('answered');
+  await act('#accept-call','accept_call',{id:'answered',muted:false});
+  assert.equal(await page.evaluate(()=>selectedRoom),room);
+  await emit('answered','active');
+  await page.waitForSelector('#voice-bar #stop-voice');
+  assert.ok(await page.isHidden('#call-dialog'));
+  for(const id of ['camera-button','screen-button','voice-message-button','dock-audio-settings']) {
+    assert.ok(await page.isHidden('#'+id),id);
+  }
+  await reachable('stop-voice');
+  await reachable('mute-button');
+  await act('#mute-button','set_muted',{room,muted:true});
+  await emit('answered','active',true);
+  await resize(page,852,393);
+  assert.equal(await page.getAttribute('#mute-button','aria-pressed'),'true');
+  await act('#mute-button','set_muted',{room,muted:false});
+  await emit('answered','active');
+  await act('#stop-voice','end_call');
+  await ended('ended');
+  await page.waitForSelector('#voice-bar',{state:'hidden'});
+
+  // A denied permission must leave a visible error and a way to decline.
+  await resize(page,393,852);
+  await page.evaluate(()=>window.__denyMic=true);
+  await ring('denied');
+  await act('#accept-call','accept_call',{id:'denied',muted:false});
+  await page.waitForSelector('#call-error:not(:empty)');
+  assert.match(await page.innerText('#call-error'),fr?/micro.*Réglages/i:/microphone.*Settings/i);
+  assert.ok(await page.isHidden('#voice-bar'));
+  await act('#decline-call','end_call');
+  await ended('declined');
+  await page.evaluate(()=>window.__denyMic=false);
+  await page.tap('#voice-button');
+  await page.waitForSelector('#join-voice[open] #join-confirm');
+  assert.ok(await page.isHidden('#join-devices'));
+  await checkCalls();
+  await page.check('#join-muted');
+  await act('#join-confirm','call_peer',{room,muted:true});
+  await emit('outgoing','outgoing',true);
+  await act('#cancel-call','end_call');
+  await ended('cancelled');
+  await checkCalls();
+  await done();
+}
+
 (async()=>{
   const engine=process.env.OCHAT_IOS_QA_ENGINE || (process.platform==='win32'?'both':'webkit');
   assert.ok(['both','webkit','chromium'].includes(engine),'Set OCHAT_IOS_QA_ENGINE to both, webkit or chromium.');
@@ -262,8 +389,11 @@ async function chat(browser,locale) {
         await chromium.launch({channel:process.env.OCHAT_QA_BROWSER || (process.platform==='win32'?'msedge':undefined)});
       try {
         await account(browser);
-        for (const locale of ['fr-FR','en-US']) await chat(browser,locale);
-        console.log('iOS browser simulation passed in',name,browser.version(),'— synthetic account, private chat, groups, rotation, privacy, FR/EN.');
+        for (const locale of ['fr-FR','en-US']) {
+          await chat(browser,locale);
+          await directCalls(browser,locale);
+        }
+        console.log('iOS browser simulation passed in',name,browser.version(),'— synthetic account, private chat, direct calls, groups, rotation, privacy, FR/EN.');
       } finally { await browser.close(); }
     }
   } finally { server.close(); }

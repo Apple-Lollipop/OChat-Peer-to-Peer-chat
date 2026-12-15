@@ -40,7 +40,16 @@ fn access() -> Access {
 pub(super) fn authorized() -> bool {
     #[cfg(target_os = "macos")]
     return access() == Access::Authorized;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    {
+        use objc2_avf_audio::{AVAudioApplication, AVAudioApplicationRecordPermission};
+        // SAFETY: iOS 17+ exposes this thread-safe, non-prompting permission query.
+        unsafe {
+            AVAudioApplication::sharedInstance().recordPermission()
+                == AVAudioApplicationRecordPermission::Granted
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     true
 }
 
@@ -65,6 +74,10 @@ fn request() -> tokio::sync::oneshot::Receiver<bool> {
 }
 
 pub(super) async fn ensure() -> Result<()> {
+    // Permission prompts belong to the explicit start/answer commands. A
+    // received signal alone must never cause iOS to present the prompt.
+    #[cfg(target_os = "ios")]
+    anyhow::ensure!(authorized(), "Microphone access was not granted");
     #[cfg(target_os = "macos")]
     {
         use anyhow::{Context, ensure};

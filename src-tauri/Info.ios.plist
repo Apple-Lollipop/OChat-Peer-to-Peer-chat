@@ -2,5 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Ochat connects directly to other Ochat users on your local network to exchange encrypted messages.</string>
+  <string>Ochat connects directly to other Ochat users on your local network for encrypted messages and voice calls.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Ochat uses the microphone for private voice calls you start or answer. Ochat utilise le micro pour les appels privés que vous lancez ou acceptez.</string>
 </dict></plist>

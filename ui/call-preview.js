@@ -57,12 +57,14 @@
     timeout:['No answer.','Aucune réponse.'],
     cancelled:['Call cancelled.','Appel annulé.'],
     ended:['Call ended.','Appel terminé.'],
-    failed:['Call audio failed. Check Audio settings.','Échec audio de l’appel. Vérifiez les réglages audio.'],
+    failed:window.OchatMobile?.ios
+      ? ['Call audio failed. Check microphone access in Settings.','Échec audio de l’appel. Vérifiez l’accès au micro dans Réglages.']
+      : ['Call audio failed. Check Audio settings.','Échec audio de l’appel. Vérifiez les réglages audio.'],
     disconnected:['Call ended: participant disconnected.','Appel terminé après la déconnexion du correspondant.']
   };
   function render(){
     const calls=[state,...roomSnapshots.values()];
-    const snapshot=unlocked&&calls.find(s=>s?.room&&!deletedRooms.has(s.room.id)&&s.call&&s.call.id!==finished&&
+    const snapshot=unlocked&&calls.find(s=>s?.room&&(!window.OchatMobile?.ios||s.room.capacity===2)&&!deletedRooms.has(s.room.id)&&s.call&&s.call.id!==finished&&
       s.call.status!=='active'&&(s===state||s.room.id!==selectedRoom));
     if(!snapshot){
       presented=null;
@@ -99,8 +101,14 @@
       if(selectedRoom!==room)await selectRoom(room);
       if(!unlocked||generation!==sessionGeneration||presented?.id!==id||selectedRoom!==room||state.call?.id!==id)return;
       await invoke('accept_call',{id,muted});
-    }catch{
+    }catch(error){
       if(!unlocked||generation!==sessionGeneration||presented?.id!==id)return;
+      if(accept&&window.OchatMobile?.ios){
+        const message=error?.message||String(error);
+        $('call-error').textContent=/micro/i.test(message)?message:
+          (fr()?'Impossible de répondre. Vérifiez l’accès au micro dans Réglages puis réessayez.':'Could not answer. Check microphone access in Settings and try again.');
+        return;
+      }
       $('call-error').textContent=accept?(fr()?'Réponse impossible. Vérifiez le micro et les réglages audio, puis réessayez.':'Could not answer. Check your microphone and audio settings, then try again.'):
         (fr()?'Impossible de raccrocher. Réessayez.':'Could not end the call. Try again.');
     }
@@ -179,7 +187,7 @@
   $('join-cancel').onclick = () => dialog.close();
   $('join-confirm').onclick = () => {
     if (!choice || $('join-confirm').disabled) return;
-    if(choice.privateCall && !choice.failed && !window.OchatAndroid){
+    if(choice.privateCall && !choice.failed && !window.OchatMobile){
       choice.devices=Object.fromEntries(devices.map(([id,key])=>[key,$(id).value||null]));
     }
     choice.confirmed = true;
@@ -197,12 +205,14 @@
   });
   async function join(room,channel,name,privateCall=false) {
     if(choice || !unlocked || room!==selectedRoom)return false;
+    if(window.OchatMobile?.ios && !privateCall)return false;
+    clearCallNotice?.();clearCallNotice=null;
     const voice = activeVoice();
     const generation = sessionGeneration;
     dialog.dataset.private=String(privateCall);
     for(const id of ['join-avatar','join-devices','join-status'])$(id).hidden=!privateCall;
-    if(window.OchatAndroid)$('join-devices').hidden=true;
-    $('join-audio').hidden=privateCall || !!window.OchatAndroid;
+    if(window.OchatMobile)$('join-devices').hidden=true;
+    $('join-audio').hidden=privateCall || !!window.OchatMobile;
     $('join-confirm').disabled=privateCall;
     if(privateCall){
       const person=conversationContext(room).peer;
@@ -215,9 +225,9 @@
     $('join-voice-title').textContent = privateCall?'Start a private call':'Join voice';
     $('join-confirm').textContent = privateCall?'Call':'Join voice';
     const result = await new Promise(resolve=>{
-      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall&&!window.OchatAndroid};
+      choice={room,generation,resolve,confirmed:false,privateCall,loading:privateCall&&!window.OchatMobile};
       show('join-voice');
-      if(privateCall && !window.OchatAndroid)loadDevices(choice);
+      if(privateCall && !window.OchatMobile)loadDevices(choice);
       else if(privateCall)sync();
     });
     if(!result || !unlocked || sessionGeneration!==generation || selectedRoom!==room)return false;

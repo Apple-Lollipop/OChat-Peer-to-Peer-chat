@@ -65,9 +65,10 @@ for number in "${builds[@]}"; do
   grep -Eq "platform[[:space:]]+$platform[[:space:]]*$" "$staging/$name-$number-platform.txt"
   if [[ $component == client ]]; then
     test -n "$(read_plist NSLocalNetworkUsageDescription)"
-    for key in NSMicrophoneUsageDescription NSCameraUsageDescription; do
-      if read_plist "$key" >/dev/null 2>&1; then echo "Unexpected permission: $key"; exit 1; fi
-    done
+    test -n "$(read_plist NSMicrophoneUsageDescription)"
+    if read_plist NSCameraUsageDescription >/dev/null 2>&1; then
+      echo "Unexpected camera permission"; exit 1
+    fi
   fi
   if [[ $target == aarch64 ]]; then
     file="$name-$version-$number-unsigned.ipa"

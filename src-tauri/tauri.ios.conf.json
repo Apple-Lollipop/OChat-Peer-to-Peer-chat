@@ -16,7 +16,7 @@
     }
   },
   "bundle": {
-    "shortDescription": "Encrypted peer-to-peer messaging",
+    "shortDescription": "Encrypted peer-to-peer messages and private voice calls",
     "iOS": {
       "minimumSystemVersion": "17.0",
       "frameworks": [

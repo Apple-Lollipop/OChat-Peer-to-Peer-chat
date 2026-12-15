@@ -4,7 +4,7 @@
 use ochat_core::{Event, hub::ChatHub as ChatNode};
 use std::{sync::Arc, time::Duration};
 
-pub async fn echo(phone: &Arc<ChatNode>) -> anyhow::Result<()> {
+pub async fn echo(phone: &Arc<ChatNode>) -> anyhow::Result<Arc<ChatNode>> {
     let peer = ChatNode::start("Simulator peer", false).await?;
     let invite = peer.create_room("Simulator", 2).await?;
     let mut incoming = peer.subscribe();
@@ -34,7 +34,16 @@ pub async fn echo(phone: &Arc<ChatNode>) -> anyhow::Result<()> {
         Ok::<(), anyhow::Error>(())
     })
     .await??;
-    peer.close().await;
+    Ok(peer)
+}
+
+pub async fn no_call(a: &ChatNode, b: &ChatNode) -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while a.media_busy() || b.media_busy() {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    })
+    .await?;
     Ok(())
 }
 
@@ -56,7 +65,35 @@ fn simulator_echo_survives_reopening_a_vault() {
             )
             .unwrap();
         let phone = ChatNode::start_with_vault(Arc::new(vault)).await.unwrap();
-        echo(&phone).await.unwrap();
+        let peer = echo(&phone).await.unwrap();
+        // The sender can cancel and the phone can decline the next call.
+        // Neither endpoint may capture audio just because it is ringing.
+        for cancel in [true, false] {
+            peer.call_peer().await.unwrap();
+            let id = peer.snapshot().call.unwrap().id;
+            tokio::time::timeout(Duration::from_secs(8), async {
+                while phone.snapshot().call.is_none() {
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+            })
+            .await
+            .unwrap();
+            let call = phone.snapshot().call.unwrap();
+            assert_eq!(call.status, "incoming");
+            assert_eq!(call.id, id);
+            assert!(!phone.snapshot().voice && !peer.snapshot().voice);
+            if cancel {
+                peer.end_call().await.unwrap();
+            } else {
+                phone
+                    .end_call_in(Some(phone.snapshot().room.unwrap().id))
+                    .await
+                    .unwrap();
+            }
+            no_call(&phone, &peer).await.unwrap();
+            assert!(phone.accept_with_mic(id, None).await.is_err());
+        }
+        peer.close().await;
         let identity = phone.id();
         let room = phone.snapshot().room.unwrap().id;
         phone.close().await;

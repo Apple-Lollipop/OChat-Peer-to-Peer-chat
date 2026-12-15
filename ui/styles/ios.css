@@ -43,6 +43,125 @@
 }
 .ochat-ios body.discord-shell #conversation-panel .topbar {padding-inline:0 6px;gap:2px}
 .ochat-ios body.discord-shell #conversation-panel .header-actions {gap:0}
+.ochat-ios body.discord-shell #conversation-panel #voice-button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:44px;
+  padding:0;
+  font-size:0;
+  color:var(--oc-accent);
+}
+.ochat-ios body.discord-shell #conversation-panel #voice-button::before {
+  content:'';
+  display:block;
+  width:22px;
+  height:22px;
+  margin:0;
+  background:currentColor;
+  mask:url('../icons/call.svg') center/contain no-repeat;
+}
+/* Keep the caller, microphone state and both actions visible above the
+   keyboard, even when the user has switched to another conversation. */
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar:not([hidden]) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto 44px 44px;
+  align-items:center;
+  margin:4px 12px;
+  padding:6px 8px 6px 14px;
+  gap:0 10px;
+  max-height:none;
+  background:color-mix(in srgb,var(--oc-green) 8%,var(--oc-bg));
+}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar
+  :is(.dock-heading,.dock-status,.visual-controls,.dock-split) {display:contents}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar .dock-status-line {grid-area:1/2/3/3}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #voice-state {display:none}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #voice-label {
+  grid-area:1/1;
+  display:block;
+  font-size:15px;
+  line-height:20px;
+  font-weight:600;
+  color:var(--oc-text);
+}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #voice-hint {
+  grid-area:2/1;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-size:13px;
+}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #voice-elapsed {font-size:14px}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar :is(#mute-button,#stop-voice) {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:0;
+  width:44px;
+  height:44px;
+  border-radius:50%;
+}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #mute-button {grid-area:1/3/3/4}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #stop-voice {grid-area:1/4/3/5}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar :is(#mute-button,#stop-voice)::before {
+  flex-basis:22px;
+  width:22px;
+  height:22px;
+  margin:0;
+}
+.ochat-ios body.discord-shell #call-dialog {
+  overflow-y:auto;
+  padding:20px;
+  border-radius:20px!important;
+}
+.ochat-ios body.discord-shell #call-avatar {margin:4px auto 14px}
+.ochat-ios body.discord-shell #call-title {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
+.ochat-ios body.discord-shell #call-description {margin:0}
+.ochat-ios body.discord-shell #call-description + .field-hint {margin:4px 0 12px}
+.ochat-ios body.discord-shell #call-dialog .checkbox-row {
+  justify-content:center;
+  margin:0;
+  min-height:44px;
+}
+.ochat-ios body.discord-shell #incoming-muted {width:20px;height:20px;accent-color:var(--oc-accent)}
+.ochat-ios body.discord-shell #call-dialog .call-actions {margin-top:12px}
+.ochat-ios body.discord-shell :is(#call-dialog,#join-voice) .dialog-actions button {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:6px;
+  min-height:46px;
+  flex:1;
+  font-size:15px;
+}
+.ochat-ios body.discord-shell #call-dialog #accept-call {background:#087654;color:#fff}
+.ochat-ios body.discord-shell #call-dialog :is(#decline-call,#cancel-call) {background:#bc263b;color:#fff}
+.ochat-ios body.discord-shell #call-dialog .call-actions button::before {
+  content:'';
+  display:block;
+  width:19px;
+  height:19px;
+  background:currentColor;
+  mask:url('../icons/hangup.svg') center/contain no-repeat;
+}
+.ochat-ios body.discord-shell #call-dialog #accept-call::before {mask-image:url('../icons/call.svg')}
+.ochat-ios body.discord-shell #call-error:empty {display:none}
+@media(max-height:500px) {
+  .ochat-ios body.discord-shell #call-dialog {padding:12px 16px}
+  .ochat-ios body.discord-shell #call-avatar {width:44px;height:44px;margin:0 auto 6px;font-size:17px}
+  .ochat-ios body.discord-shell #call-description + .field-hint {display:none}
+  .ochat-ios body.discord-shell #call-dialog .call-actions {margin-top:4px}
+  .ochat-ios body.discord-shell #call-dialog #call-error {margin:8px 0 0;font-size:13px}
+}
+@media(max-height:320px) {
+  .ochat-ios body.discord-shell #call-avatar {display:none}
+}
 .ochat-ios body.discord-shell #navigation-dialog :is(.channel-select,.channel-manage,.channel-add,#account-menu-toggle),
 .ochat-ios body.discord-shell :is(#copy-contact-id,#copy-contact-id-legacy,#friend-filters button,.friend-message,.friend-more summary) {
   min-height:44px;

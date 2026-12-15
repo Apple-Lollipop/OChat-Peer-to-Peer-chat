@@ -27,6 +27,9 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 #[path = "audio_render.rs"]
 mod audio_render;
+#[cfg(target_os = "ios")]
+#[path = "ios_audio_session.rs"]
+mod ios_audio_session;
 #[path = "microphone_permission.rs"]
 mod microphone_permission;
 const RATE: u32 = crate::voice_codec::RATE;
@@ -91,9 +94,9 @@ pub fn devices() -> Result<Vec<AudioDeviceInfo>> {
 }
 fn selected(input: bool, id: Option<&str>) -> Result<cpal::Device> {
     let host = cpal::default_host();
-    // A migrated desktop device ID cannot address the Android audio route.
+    // A migrated desktop device ID cannot address the mobile audio route.
     // Keep that preference in the backup and follow the system route here.
-    if let Some(id) = id.filter(|_| !cfg!(target_os = "android")) {
+    if let Some(id) = id.filter(|_| !cfg!(any(target_os = "android", target_os = "ios"))) {
         let device = host
             .device_by_id(&id.parse().context("Invalid device ID")?)
             .context("Selected device is unavailable. Choose another device in Settings")?;
@@ -340,7 +343,12 @@ impl AudioSession {
         }
     }
     pub(crate) fn notify_on_exit(&self, settings: &crate::settings::Settings) {
-        if CallCue::Leave.enabled(settings) && !self.shared.deafened.load(Ordering::Acquire) {
+        // A separate output stream after hangup would reactivate the iOS
+        // session we just released, potentially interrupting other apps.
+        if !cfg!(target_os = "ios")
+            && CallCue::Leave.enabled(settings)
+            && !self.shared.deafened.load(Ordering::Acquire)
+        {
             let gain = settings.sound_volume * settings.audio.output_volume;
             *self.shared.exit_tone.lock().unwrap() = Some((settings.audio.clone(), gain));
         }
@@ -691,6 +699,16 @@ fn run_audio(
     ready: oneshot::Sender<std::result::Result<(), String>>,
     gate: Arc<crate::transmission::TalkGate>,
 ) -> Result<()> {
+    // CPAL reads channel counts from the active AVAudioSession. Declare the
+    // guard first so both RemoteIO streams close before session deactivation.
+    #[cfg(target_os = "ios")]
+    let _call_session = match ios_audio_session::activate(&shared.stop) {
+        Ok(session) => session,
+        Err(e) => {
+            let _ = ready.send(Err(format!("{e:#}")));
+            return Err(e);
+        }
+    };
     let initialized: Result<_> = (|| {
         let input = selected(true, settings.input_device.as_deref())?;
         let output = selected(false, settings.output_device.as_deref())?;
@@ -927,6 +945,9 @@ fn departure_uses_output_gain_without_keeping_the_microphone_open() {
     session.notify_on_exit(&settings);
     drop(session);
     assert!(shared.stop.load(Ordering::Acquire));
+    #[cfg(target_os = "ios")]
+    assert!(shared.exit_tone.lock().unwrap().is_none());
+    #[cfg(not(target_os = "ios"))]
     assert_eq!(shared.exit_tone.lock().unwrap().take().unwrap().1, 0.15);
 }
 /// A short two-note attachment cue, generated locally at the mixer sample rate.

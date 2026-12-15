@@ -1,5 +1,5 @@
-/* The iPhone client uses the same account, draft and navigation state as
-   the other clients. Only the native text commands are registered on iOS. */
+/* The iPhone client shares account, draft, calling and navigation state
+   with the other clients. iOS manages the audio route for private calls. */
 (() => {
   if (!window.OchatMobile?.ios) return;
   const get = id => document.getElementById(id);
@@ -38,7 +38,9 @@
     '#change-password-button + .field-hint','#my-emojis-button','#my-emojis-button + .field-hint',
     '.profile-photo-controls','.profile-photo-controls + .field-hint','#room-illustration-actions',
     '#room-notifications-button','label:has(#global-snooze)','.pref-row:has(#window-opacity,#chat-image-size)',
-    '#sidebar-voice','#voice-button','#voice-message-button','#voice-bar','#room-voice-roster',
+    '#sidebar-voice','#voice-message-button','#room-voice-roster','#voice-roster',
+    '#talk-button','#deafen-button','#camera-button','#screen-button','#voice-diagnostics-button',
+    '#dock-audio-settings','#voice-bar .quick-device-menu','#dock-technical',
     '#transfers-button','#shared-items-button','[data-inspector-target="shared-items-button"]','#sidebar-files','#attach-button',
     '#add-emoji','#emoji-library-hint','#personal-tab','.emoji-credit'
   ];
@@ -74,8 +76,11 @@
   };
   function language() {
     local(warning,
-      'iPhone preview. Create a test account. Backups and notifications are unavailable. Keep Ochat open to receive messages.',
-      'Version d’essai pour iPhone. Créez un compte de test. Sauvegardes et notifications indisponibles. Gardez Ochat ouvert pour recevoir les messages.');
+      'iPhone preview. Create a test account. Keep Ochat open to receive calls and messages. Backups and push notifications are unavailable.',
+      'Version d’essai pour iPhone. Créez un compte de test. Gardez Ochat ouvert pour recevoir les appels et les messages. Sauvegardes et notifications push indisponibles.');
+    for (const hint of [document.querySelector('#call-description + .field-hint'),get('join-privacy')]) {
+      local(hint,'Keep Ochat open during the call.','Gardez Ochat ouvert pendant l’appel.');
+    }
     local(get('recovery-explanation'),
       'Keep this key in a safe place. It lets you reset your password while your account is on this iPhone.',
       'Conservez cette clé en lieu sûr. Elle permet de réinitialiser votre mot de passe tant que votre compte est sur cet iPhone.');

@@ -46,6 +46,10 @@ webpki-roots = "1"
 [target.'cfg(target_os = "windows")'.dependencies]
 wasapi = "0.26"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioApplication", "AVAudioSession", "AVAudioSessionTypes"] }
+
 # Arti's sysinfo dependency needs process inspection APIs unavailable on iOS.
 [target.'cfg(not(any(target_os = "windows", target_os = "ios")))'.dependencies]
 arti-client = { version = "0.47", default-features = false, features = ["tokio", "rustls", "compression"] }

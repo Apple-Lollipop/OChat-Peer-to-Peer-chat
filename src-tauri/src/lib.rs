@@ -36,7 +36,11 @@ mod community_commands;
 mod desktop;
 mod discord_commands;
 #[cfg(target_os = "ios")]
+mod ios_audio;
+#[cfg(target_os = "ios")]
 mod ios_privacy;
+#[cfg(target_os = "ios")]
+mod ios_ring;
 #[cfg(all(target_os = "ios", target_abi = "sim"))]
 mod ios_smoke;
 mod locale;
@@ -503,12 +507,16 @@ async fn attach(
     #[cfg(any(desktop, target_os = "android"))]
     let bridge_node = node.clone();
     let bridge_vault = vault.clone();
+    #[cfg(target_os = "ios")]
+    let mut ringer = ios_ring::Ringer::new(app.clone(), Arc::downgrade(&node));
     let bridge = tauri::async_runtime::spawn(async move {
         #[cfg(target_os = "android")]
         let mut incoming = None;
         loop {
             match events.recv().await {
                 Ok(event) => {
+                    #[cfg(target_os = "ios")]
+                    ringer.event(&event);
                     match &event {
                         Event::VisualTick { .. } | Event::VisualKeyframe { .. } => {}
                         Event::VisualFrame { .. } | Event::VisualPacket { .. } =>
@@ -540,6 +548,8 @@ async fn attach(
                     let _ = app.emit_to("main", "ochat", event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    #[cfg(target_os = "ios")]
+                    ringer.refresh();
                     let _=app.emit_to("main","ochat",serde_json::json!({"type":"notice","text":"The interface fell behind. Reload the room history to see saved messages."}));
                 }
                 Err(_) => break,
@@ -1722,6 +1732,8 @@ async fn call_peer(
 ) -> Reply<()> {
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&_app, &state).await?;
+    #[cfg(target_os = "ios")]
+    let _guard = ios_audio::authorize(&_app, &state).await?;
     state.effects.stop_test();
     node(&state)
         .await?
@@ -1738,6 +1750,19 @@ async fn accept_call(
 ) -> Reply<()> {
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&_app, &state).await?;
+    #[cfg(target_os = "ios")]
+    let _guard = {
+        // A cancelled or superseded call must not trigger a system prompt.
+        let snapshot = node(&state).await?.snapshot();
+        if !snapshot
+            .call
+            .is_some_and(|c| c.id == id && c.status == "incoming")
+        {
+            return Err("This call is no longer available".into());
+        }
+        ios_ring::silence(&_app, id).await?;
+        ios_audio::authorize(&_app, &state).await?
+    };
     state.effects.stop_test();
     #[cfg(desktop)]
     state.effects.stop_ring();

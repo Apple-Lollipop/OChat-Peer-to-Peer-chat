@@ -25,7 +25,10 @@ fn main() {
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .file("native/ios_privacy.m")
-                .compile("ochat_privacy");
+                .file("native/ios_audio.m")
+                .file("native/ios_ring.m")
+                .compile("ochat_ios");
+            println!("cargo:rustc-link-lib=framework=AVFAudio");
             println!("cargo:rustc-link-lib=framework=Network");
             println!("cargo:rustc-link-lib=framework=UIKit");
             println!("cargo:rustc-link-lib=framework=Foundation");
