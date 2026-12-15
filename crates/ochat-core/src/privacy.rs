@@ -1,10 +1,13 @@
 //! Embedded Tor egress. A dead proxy never falls back to a direct connection.
-use anyhow::{Context, Result, ensure};
-#[cfg(not(windows))]
+#[cfg(any(not(target_os = "ios"), test))]
+use anyhow::ensure;
+use anyhow::{Context, Result};
+#[cfg(not(any(windows, target_os = "ios")))]
 use arti_client::{TorClient, TorClientConfig, config::TorClientConfigBuilder};
 #[cfg(windows)]
 #[path = "privacy_windows.rs"]
 mod windows;
+#[cfg(not(target_os = "ios"))]
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     path::Path,
@@ -13,6 +16,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+#[cfg(not(target_os = "ios"))]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -39,6 +43,7 @@ pub fn enabled() -> bool {
 pub fn ready() -> bool {
     policy().lock().unwrap().ready.load(Ordering::Acquire)
 }
+#[cfg(any(not(target_os = "ios"), test))]
 fn destination_host(target: &url::Url) -> Result<String> {
     let host = target.host_str().context("Missing proxy host")?;
     // Iroh uses absolute DNS names. Arti requires the equivalent name without
@@ -102,6 +107,18 @@ pub async fn configure(required: bool, directory: Option<&Path>) -> Result<Optio
     if !required {
         return Ok(None);
     }
+    // Keep the policy set to required if startup fails. In particular a
+    // migrated profile must never downgrade to a direct connection on iOS.
+    start_proxy(directory).await
+}
+
+#[cfg(target_os = "ios")]
+async fn start_proxy(_directory: Option<&Path>) -> Result<Option<url::Url>> {
+    anyhow::bail!("Tor is unavailable on iOS. No direct connection was made")
+}
+
+#[cfg(not(target_os = "ios"))]
+async fn start_proxy(directory: Option<&Path>) -> Result<Option<url::Url>> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(not(windows))]
     let config: TorClientConfig = if let Some(path) = directory {
