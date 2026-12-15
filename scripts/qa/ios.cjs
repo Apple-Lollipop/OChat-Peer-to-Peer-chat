@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium,webkit} = require('playwright');
 const {fixture,server} = require('./visual.cjs');
-const {mobileBridge,mobileChat,soundPreviews} = require('./mobile-chat.cjs');
+const {mobileBridge,mobileChat,soundPreviews,reachable:stableTargets} = require('./mobile-chat.cjs');
 
 // Keep the bridge strict even if application code handles a failed invoke.
 const handlers = fs.readFileSync(path.resolve(__dirname,'../../src-tauri/src/ios_commands.rs'),'utf8')
@@ -313,10 +313,11 @@ async function tor(browser,locale) {
   assert.ok(await page.isVisible('#tor-pending-change'));
   await checkState('off',fr?'Tor est désactivé':'Tor is off');
   await page.tap('#settings-save');
-  await page.waitForSelector('#unlock-form');
+  await page.waitForSelector('#auth-dialog[open][data-mode=unlock] #unlock-form');
   assert.ok(await page.evaluate(()=>window.__qaCalls.some(c=>c.command==='save_settings'&&c.args.settings.tor_enabled&&!c.args.settings.relay_only)));
   await page.fill('#unlock-password','synthetic-password');
-  await page.tap('#unlock-form [type=submit]');
+  await stableTargets(page,'#unlock-form [type=submit]:enabled');
+  await page.tap('#unlock-form [type=submit]',{timeout:18000});
   await page.waitForSelector('#navigation-friends');
   await privacy();
   assert.ok(await toggle.isChecked());
@@ -403,6 +404,7 @@ async function directCalls(browser,locale) {
   // Playwright's tap auto-scrolls the dialog. Require a usable touch target
   // before scrolling, including while the keyboard shrinks the viewport.
   const reachable = async id=>{
+    await stableTargets(page,'#'+id);
     const inside = await page.evaluate(id=>{
       const element = document.getElementById(id);
       const {x,y,width,height} = element.getBoundingClientRect();

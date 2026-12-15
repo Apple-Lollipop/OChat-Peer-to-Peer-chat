@@ -10,6 +10,7 @@
     "test:ios": "node scripts/qa/ios.cjs",
     "android:init": "node scripts/android/build.cjs init",
     "android:apk": "node scripts/android/build.cjs apk",
+    "android:preview": "node scripts/android/build.cjs preview",
     "android:release": "node scripts/android/build.cjs release",
     "test:android": "node --test tests/android-build.test.cjs tests/android-emulator.test.cjs && node scripts/qa/android.cjs && node scripts/qa/android-notifications.cjs && node scripts/qa/storage.cjs",
     "test:android:emulator": "node scripts/qa/android-emulator.cjs",

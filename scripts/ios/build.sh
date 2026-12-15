@@ -25,7 +25,7 @@ case "$component" in
     name=Ochat
     builds=("${GITHUB_RUN_NUMBER:-1}")
     sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-    if (( ${sdk%%.*} >= 27 )); then
+    if [[ $target == aarch64 ]] && (( ${sdk%%.*} >= 27 )); then
       # Tauri links the static library in Xcode. A weak framework keeps the
       # same binary usable on iOS 17–26 with app-only ReplayKit capture.
       settings="$(mktemp -d)/ScreenCaptureKit.xcconfig"
@@ -40,6 +40,21 @@ mkdir -p "$staging"
 # Xcode invokes a generated npm run tauri script from gen/apple. Calling the
 # binary directly during init would produce a broken "node tauri" invocation.
 npm run tauri -- ios init --ci
+if [[ $component == client && $target == aarch64 ]] && (( ${sdk%%.*} >= 27 )); then
+  # Persist the weak framework in the app target as well. Some Tauri and
+  # CocoaPods subprocesses do not retain the xcconfig environment override.
+  ruby -rxcodeproj -e '
+    project = Xcodeproj::Project.open(Dir["src-tauri/gen/apple/*.xcodeproj"].fetch(0))
+    target = project.targets.find { |t| t.product_type == "com.apple.product-type.application" }
+    abort "Missing iOS application target" unless target
+    target.build_configurations.each do |config|
+      settings = config.build_settings
+      flags = Array(settings["OTHER_LDFLAGS"] || "$(inherited)")
+      settings["OTHER_LDFLAGS"] = flags + ["-weak_framework", "ScreenCaptureKit"]
+    end
+    project.save
+  ' || echo "::warning::Using xcconfig fallback for ScreenCaptureKit"
+fi
 icons=$(find src-tauri/gen/apple -name AppIcon.appiconset -type d -print -quit)
 test -d "$icons"
 cp src-tauri/icons/ios/AppIcon-*.png "$icons/"
@@ -75,13 +90,16 @@ for number in "${builds[@]}"; do
     test -n "$(read_plist NSLocalNetworkUsageDescription)"
     test -n "$(read_plist NSMicrophoneUsageDescription)"
     test -n "$(read_plist NSCameraUsageDescription)"
-    [[ "$(read_plist UIBackgroundModes:0)" == audio ]]
-    [[ "$(read_plist UIBackgroundModes:1)" == screen-capture ]]
-    if (( ${sdk%%.*} >= 27 )); then
+    test -n "$(read_plist NSScreenCaptureUsageDescription)"
+    modes="$(read_plist UIBackgroundModes)"
+    grep -Eq '^[[:space:]]*audio[[:space:]]*$' <<<"$modes" || { echo "Missing audio mode"; exit 1; }
+    grep -Eq '^[[:space:]]*screen-capture[[:space:]]*$' <<<"$modes" || { echo "Missing screen-capture mode"; exit 1; }
+    echo "::notice::iOS audio and screen-capture modes verified"
+    if [[ $target == aarch64 ]] && (( ${sdk%%.*} >= 27 )); then
       xcrun otool -l "$executable" | awk '
         $1 == "cmd" { weak = ($2 == "LC_LOAD_WEAK_DYLIB") }
         weak && $1 == "name" && /ScreenCaptureKit.framework/ { linked = 1 }
-        END { if (!linked) exit 1 }
+        END { if (!linked) { print "Missing weak ScreenCaptureKit load command"; exit 1 } }
       '
       echo "::notice::iOS audio and full-display background modes, weak ScreenCaptureKit link verified"
     fi

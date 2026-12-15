@@ -136,7 +136,7 @@ async function captureSettings(page,locale) {
     return {screen,hint,camera:prepare('camera')};
   });
   assert.deepEqual(screen,{size:720,maxSize:720,fps:10,maxFps:10,jpeg:true,audio:false});
-  assert.match(hint,locale==='fr-FR'?/écran partagé/:/split screen/);
+  assert.match(hint,locale==='fr-FR'?/arrêter le partage depuis la notification Android/:/stop sharing from the Android notification/);
   assert.deepEqual(camera,{size:1080,maxSize:1080,fps:15,maxFps:15,jpeg:true,audio:false});
 }
 

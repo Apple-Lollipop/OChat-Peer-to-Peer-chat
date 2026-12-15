@@ -33,6 +33,20 @@ fn main() {
                 .file("native/ios_camera.m")
                 .file("native/ios_ring.m")
                 .compile("ochat_ios");
+            // Tauri asks Cargo to link the cdylib as well as a staticlib for
+            // Xcode. Both linkers need a weak reference to the iOS 27 SDK.
+            if std::env::var("CARGO_CFG_TARGET_ABI").as_deref() != Ok("sim")
+                && std::process::Command::new("xcrun")
+                    .args(["--sdk", "iphoneos", "--show-sdk-version"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| String::from_utf8(o.stdout).ok())
+                    .and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok())
+                    .is_some_and(|major| major >= 27)
+            {
+                println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+            }
             println!("cargo:rustc-link-lib=framework=AVFAudio");
             for name in [
                 "AVFoundation",

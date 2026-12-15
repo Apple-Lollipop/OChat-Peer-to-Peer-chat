@@ -39,6 +39,7 @@ function mobileBridge() {
       case 'prepare_capture':return crypto.randomUUID();
       case 'start_ios_camera':return control('camera',args.media);
       case 'start_linux_screen':return new Promise((resolve,reject)=>{
+        if(args.fullDisplay&&window.__displayDenied)return reject('Display capture not authorized by signing profile');
         screen={request:args.request,confirm:()=>resolve(control('screen',args.media)),cancel:()=>reject('Cancelled')};
       });
       case 'confirm_linux_screen':case 'stop_linux_screen':
@@ -77,16 +78,31 @@ function mobileBridge() {
 
 const calls=(page,command)=>page.evaluate(name=>window.__qaCalls.filter(c=>c.command===name).map(c=>c.args),command);
 const pressed=(page,id,on)=>page.waitForSelector('#'+id+'[aria-pressed="'+on+'"]');
-// Playwright scrolls before tapping. Check the original position, especially after
-// rotation, to catch controls clipped by the keyboard or covered by other buttons.
+// The voice state often arrives before the join sheet and keyboard have gone
+// away. Sample two consecutive rendered frames without Playwright auto-scroll.
+// Keep testing the whole bounding box and the actual hit target at its center.
 async function reachable(page,...selectors) {
-  for(const selector of selectors) {
-    const hit=await page.locator(selector).evaluate(node=>{
-      const {x,y,width,height}=node.getBoundingClientRect();
-      return x>=0 && y>=0 && x+width<=innerWidth+1 && y+height<=innerHeight+1 &&
-        width>0 && height>0 && node.contains(document.elementFromPoint(x+width/2,y+height/2));
-    });
-    assert.ok(hit,selector+' should be tappable without scrolling at '+JSON.stringify(page.viewportSize()));
+  try{
+    await page.waitForFunction(async selectors=>{
+      const sample=()=>{
+        const layout=[];
+        for(const selector of selectors){
+          const node=document.querySelector(selector);
+          if(!node)return null;
+          const {x,y,width,height}=node.getBoundingClientRect();
+          if(x<0 || y<0 || x+width>innerWidth+1 || y+height>innerHeight+1 ||
+             !width || !height || !node.contains(document.elementFromPoint(x+width/2,y+height/2)))return null;
+          layout.push(x,y,width,height);
+        }
+        return layout.join(',');
+      };
+      const first=sample();
+      if(!first)return false;
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      return first===sample();
+    },selectors,{timeout:18000});
+  }catch(error){
+    throw new Error(selectors.join(', ')+' should be tappable without scrolling at '+JSON.stringify(page.viewportSize()),{cause:error});
   }
 }
 
@@ -119,6 +135,7 @@ async function groupVoice(page,resize) {
   await page.check('#join-muted');
   await page.tap('#join-confirm');
   await pressed(page,'mute-button',true);
+  await page.waitForSelector('#join-voice',{state:'hidden'});
   assert.deepEqual(await calls(page,'join_voice_channel'),[{room,channel,muted:true}]);
   assert.deepEqual(await calls(page,'call_peer'),[]);
   assert.deepEqual((await calls(page,'set_audio_route')).at(-1),{room,speaker:true,automatic:true});
@@ -244,13 +261,30 @@ async function video(page,room,media) {
       if(!ios||fullDisplay){
         assert.equal(await page.getAttribute('#screen-button','aria-pressed'),'true');
         assert.ok(!(await calls(page,'stop_linux_screen')).some(c=>c.request===request));
-        await page.tap('#screen-button');
+        // A private recovery sheet must end capture on both platforms.
+        await page.evaluate(()=>prepareDialog('recovery-dialog'));
+        assert.deepEqual(await calls(page,'stop_voice'),[]);
       }
     }
     await pressed(page,'screen-button',false);
     assert.deepEqual((await calls(page,'stop_linux_screen')).at(-1),{request});
   }
   assert.deepEqual((await calls(page,'stop_visual')).map(a=>a.control.kind),ios?['camera','screen','screen']:['screen']);
+  if(ios){
+    // Refusing a full-display stream must not silently start an app capture.
+    const count=(await calls(page,'start_linux_screen')).length;
+    await page.evaluate(()=>window.__displayDenied=true);
+    await page.tap('#screen-button');
+    await page.waitForSelector('#capture-options-dialog[open] #capture-start:enabled');
+    await page.selectOption('#ios-screen-scope','display');
+    await page.tap('#capture-start');
+    await page.waitForSelector('#capture-options-dialog[open] #capture-options-error:not(:empty)');
+    assert.match(await page.innerText('#capture-options-error'),/signature|signing profile/i);
+    assert.equal(await page.inputValue('#ios-screen-scope'),'app');
+    assert.equal((await calls(page,'start_linux_screen')).length,count+1);
+    await page.tap('#capture-options-dialog .close-dialog');
+    await page.evaluate(()=>delete window.__displayDenied);
+  }
 }
 
 async function prepareAudioSink(page,selector) {
@@ -469,4 +503,4 @@ async function mobileChat(page,resize=resizeAndroid) {
   assert.deepEqual(outbound,[]);
 }
 
-module.exports={mobileBridge,mobileChat,soundPreviews};
+module.exports={mobileBridge,mobileChat,soundPreviews,reachable};

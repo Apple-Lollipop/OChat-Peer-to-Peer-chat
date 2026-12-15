@@ -635,7 +635,7 @@ function renderDock() {
 function hasBlockingDialog() {return [...document.querySelectorAll('dialog[open]')].some(dialog=>dialog.id==='emoji-dialog'&&dialog.classList.contains('emoji-popover')?false:dialog.id==='navigation-dialog'?navigationModal:dialog.id==='details-dialog'?detailsModal:true);}
 function closePanel(id,restore=true) {if(id==='navigation-dialog' && unlocked && window.innerWidth>=900)return;const dialog=$(id);if(!dialog?.open)return;if(!restore)panelOpeners.delete(id);dialog.close();}
 function prepareDialog(id) {
-  if(window.OchatMobile?.ios && ['settings-dialog','auth-dialog','recovery-dialog','reauth-dialog','password-dialog','invite-dialog','join-dialog','privacy-dialog'].includes(id)){
+  if(window.OchatMobile && ['settings-dialog','auth-dialog','recovery-dialog','reauth-dialog','password-dialog','invite-dialog','join-dialog','privacy-dialog'].includes(id)){
     window.OchatMedia?.protectScreen();
   }
   if(id!=='risibank-dialog')$('risibank-dialog')?.close();

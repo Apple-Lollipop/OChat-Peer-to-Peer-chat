@@ -67,7 +67,14 @@
   function captureError(error,kind){
     if(ios){
       const fr=document.documentElement.lang.startsWith('fr');
-      if((error?.message||String(error))==='Capture permission denied'){
+      const reason=error?.message||String(error);
+      if(reason==='Display capture not authorized by signing profile')return fr
+        ?'Cette signature ne permet pas de partager tout l’écran. Choisissez « Ochat uniquement ».'
+        :'This signing profile cannot share the entire screen. Choose “Ochat only”.';
+      if(reason==='Display capture unavailable')return fr
+        ?'Le partage de tout l’écran est indisponible sur cet iPhone. Choisissez « Ochat uniquement ».'
+        :'Full screen sharing is unavailable on this iPhone. Choose “Ochat only”.';
+      if(reason==='Capture permission denied'){
         if(kind==='camera')return fr?'Autorisez la caméra dans Réglages > Confidentialité et sécurité > Appareil photo > Ochat.':'Allow the camera in Settings > Privacy & Security > Camera > Ochat.';
         return fr?'Partage annulé. Vous pouvez réessayer.':'Screen sharing cancelled. Try again when ready.';
       }
@@ -738,7 +745,7 @@
     stage();
   });
   function protectScreen(){
-    if(!ios||(!pending.has('screen')&&!captures.has('screen')))return;
+    if((!ios&&!android)||(!pending.has('screen')&&!captures.has('screen')))return;
     stop('screen');
     api.toast(uiCopy('Screen sharing stopped for privacy.','Partage arrêté pour protéger vos informations.'));
   }

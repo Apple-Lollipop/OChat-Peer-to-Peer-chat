@@ -180,6 +180,20 @@ struct Effects {
     recording_epoch: AtomicU64,
 }
 impl Effects {
+    #[cfg(any(mobile, test))]
+    fn sharing_screen(&self) -> bool {
+        self.linux_screen
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|capture| !capture.cancel.is_cancelled())
+    }
+
+    #[cfg(any(mobile, test))]
+    fn alert_settings(&self, settings: Settings) -> Settings {
+        mobile_alerts::alert_settings(settings, self.sharing_screen())
+    }
+
     #[cfg(desktop)]
     fn stop_ring(&self) {
         if let Some((_, _, cancel)) = self.ring.lock().unwrap().take() {
@@ -550,7 +564,13 @@ async fn attach(
                             #[cfg(desktop)]
                             effects.event(&event, &bridge_node, &app);
                             #[cfg(target_os = "ios")]
-                            alerts.event(&bridge_node, notification_session, &mut requests, &event);
+                            alerts.event(
+                                &bridge_node,
+                                &effects,
+                                notification_session,
+                                &mut requests,
+                                &event,
+                            );
                             #[cfg(target_os = "android")]
                             android_notifications::event(
                                 &app,
@@ -680,6 +700,16 @@ async fn lock_account(_app: tauri::AppHandle, state: State<'_, DesktopState>) ->
 }
 #[tauri::command]
 async fn reveal_key(state: State<'_, DesktopState>, password: String) -> Reply<String> {
+    #[cfg(mobile)]
+    if state.effects.sharing_screen() {
+        let french = locale::french(&node(&state).await?.settings());
+        return Err(locale::text(
+            french,
+            "Stop screen sharing before displaying your recovery key.",
+            "Arrêtez le partage d’écran avant d’afficher votre clé de récupération.",
+        )
+        .into());
+    }
     let vault = vault(&state).await?;
     tauri::async_runtime::spawn_blocking(move || vault.reveal_key(&password))
         .await

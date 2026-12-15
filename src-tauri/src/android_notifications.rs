@@ -241,7 +241,7 @@ pub(super) async fn event(
     if *peer == node.id() {
         return;
     }
-    let settings = node.settings().for_channel(room, channel);
+    let settings = effects.alert_settings(node.settings().for_channel(room, channel));
     if !settings.desktop_notifications || settings.availability == "busy" {
         return;
     }

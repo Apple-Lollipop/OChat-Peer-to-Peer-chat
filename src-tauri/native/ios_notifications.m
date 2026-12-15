@@ -47,11 +47,7 @@ static void deliver(NSString *identifier, UNNotificationContent *content) {
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completion {
     // Ochat already has a foreground call sheet and a message sound.
     if ([notification.request.identifier isEqual:testID]) {
-        if (@available(iOS 14.0, *)) {
-            completion(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionSound);
-        } else {
-            completion(UNNotificationPresentationOptionAlert | UNNotificationPresentationOptionSound);
-        }
+        completion(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionSound);
     } else {
         completion(0);
     }
@@ -71,7 +67,9 @@ static void installObservers(void) {
         }];
         [events addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
              queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            removeAlert(callID);
+            // Unread state stays in the account. The application refreshes
+            // messages and friend requests when its view becomes visible.
+            [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
         }];
     });
 }

@@ -67,11 +67,16 @@ pub(super) async fn ios_smoke(state: State<'_, DesktopState>, stage: String) -> 
                     Ok(false) => "failed",
                     Err(_) => "unavailable",
                 };
-                let relay = if node(&state).await?.contact_id().await.is_ok() {
-                    "online"
-                } else {
-                    "unavailable"
-                };
+                // A cold Tor bootstrap may outlast several relay reconnect
+                // backoffs. Bound the total wait without changing user timeouts.
+                let client = node(&state).await?;
+                let mut relay = "unavailable";
+                for _ in 0..6 {
+                    if client.contact_id().await.is_ok() {
+                        relay = "online";
+                        break;
+                    }
+                }
                 std::fs::write(tmp.join("ochat-tor-smoke"), format!("{verdict} {relay}"))
                     .map_err(error)?;
             }

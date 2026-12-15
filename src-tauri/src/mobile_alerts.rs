@@ -80,6 +80,32 @@ fn background_microphone_is_never_requested_for_an_invitation() {
     assert_eq!(call_leases(None, Some(id)), (None, Some(id)));
 }
 
+// A banner may be visible on a shared display. Never persist this override.
+pub(super) fn alert_settings(mut settings: Settings, sharing_screen: bool) -> Settings {
+    settings.hide_notification_identity |= sharing_screen;
+    settings
+}
+
+#[test]
+fn alerts_hide_identity_only_while_screen_is_shared() {
+    let mut prefs = Settings::default();
+    prefs.notification_previews = true;
+    prefs.hide_notification_identity = false;
+    let shared = alert_settings(prefs.clone(), true);
+    let alert = ochat_core::notifications::desktop_message(
+        &shared,
+        Uuid::new_v4(),
+        "sender",
+        "room",
+        "secret",
+        false,
+        false,
+    );
+    assert_eq!(alert, ("Ochat".into(), "New message".into()));
+    assert!(!alert_settings(prefs, false).hide_notification_identity);
+    assert!(alert_settings(shared, false).hide_notification_identity);
+}
+
 #[test]
 fn friends_alert_on_arrival_once_per_pending_request() {
     let mut settings = Settings::default();

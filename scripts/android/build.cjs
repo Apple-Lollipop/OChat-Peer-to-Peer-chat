@@ -129,16 +129,19 @@ function linkDenied(log, abi) {
 
 function buildPlan(action, target = action === 'release' ? 'aarch64' : 'x86_64', ...extra) {
   const release = action === 'release';
-  if (!['init','apk','release'].includes(action) || !['x86_64','aarch64'].includes(target) ||
+  const preview = action === 'preview';
+  if (!['init','apk','release','preview'].includes(action) || !['x86_64','aarch64'].includes(target) ||
       (release && target !== 'aarch64') || extra.length) {
-    throw Error('Use npm run android:init, npm run android:apk -- [x86_64|aarch64] or npm run android:release');
+    throw Error('Use npm run android:init, npm run android:apk -- [x86_64|aarch64], npm run android:preview -- [x86_64|aarch64] or npm run android:release');
   }
   if (action === 'init') return null;
   const abi = target === 'x86_64' ? 'x86_64' : 'arm64-v8a';
   const variant = (target === 'x86_64' ? 'X86_64' : 'Arm64') + (release ? 'Release' : 'Debug');
   return {
-    target, abi, profile:release ? 'release' : 'debug',
-    tauri:['build', '--ci', ...(release ? ['--apk', '--aab'] : ['--debug', '--apk']),
+    // A personal preview uses the same local debug signature and application
+    // ID as the emulator APK, with optimized audio/video code from Rust.
+    target, abi, profile:release || preview ? 'release' : 'debug',
+    tauri:['build', '--ci', ...(release ? ['--apk', '--aab'] : preview ? ['--apk'] : ['--debug', '--apk']),
       '--split-per-abi', '--target', target, '--', '--locked'],
     // Repack from scratch to avoid retaining unused space from a previous .so.
     gradle:[':app:package' + variant, '--rerun', ':app:assemble' + variant,
@@ -155,13 +158,18 @@ function packageOnWindows(env, plan) {
   // Tauri just built this ABI and removed any previous link for the same ABI.
   fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
   console.log('Windows symlinks unavailable. Packaging the compiled ' + abi + ' library with Gradle.');
-  const result = spawnSync(path.join(env.JAVA_HOME, 'bin/java.exe'), [
+  runGradle(env, plan);
+}
+
+function runGradle(env, plan) {
+  const java = env.JAVA_HOME ? path.join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
+  const result = spawnSync(java, [
     '-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
     ...plan.gradle
   ], { cwd:project, env, stdio:'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw Error('Android packaging failed');
-  if (profile === 'debug') console.log('APK directory: ' + path.join(project,'app/build/outputs/apk'));
+  if (plan.gradle.some(task => task.endsWith('Debug'))) console.log('APK directory: ' + path.join(project,'app/build/outputs/apk'));
 }
 
 // The generated Tauri project has no release signing config. Do not silently
@@ -221,7 +229,12 @@ async function main(...argv) {
       child.once('error', reject);
       child.once('close', resolve);
     });
-    if (status === 0) return;
+    if (status === 0) {
+      // The CLI built the release variant. Reuse its native library and
+      // assemble the test package without re-running Rust in debug mode.
+      if (argv[0] === 'preview' && args[0] === 'build') runGradle(env, plan);
+      return;
+    }
     if (process.platform === 'win32' && args[0] === 'build' && linkDenied(tail, plan.abi)) {
       return packageOnWindows(env, plan);
     }
@@ -236,7 +249,7 @@ async function main(...argv) {
   if (plan.profile === 'release') requireUnsigned(project, env);
   else env.CARGO_PROFILE_DEV_DEBUG ??= '0';
   await tauri(...plan.tauri);
-  if (plan.profile === 'release') checkRelease(env);
+  if (argv[0] === 'release') checkRelease(env);
 }
 
 module.exports = { configureManifest, prepare, environment, linkDenied, buildPlan, requireUnsigned, checkReleaseEntries };

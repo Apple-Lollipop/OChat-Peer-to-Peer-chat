@@ -91,6 +91,17 @@ test('debug keeps the emulator default and the optional ARM64 APK', () => {
   assert.ok(!arm.tauri.includes('--aab'));
 });
 
+test('personal previews use optimized Rust and keep the existing test package for both architectures', () => {
+  for(const target of ['aarch64','x86_64']){
+    const plan = buildPlan('preview',target);
+    assert.equal(plan.profile,'release');
+    assert.deepEqual(plan.tauri,['build','--ci','--apk','--split-per-abi','--target',target,'--','--locked']);
+    assert.deepEqual(plan.gradle,buildPlan('apk',target).gradle);
+    assert.equal(plan.abi,buildPlan('apk',target).abi);
+  }
+  assert.throws(()=>buildPlan('preview','unknown'));
+});
+
 test('unsigned release builds the ARM64 APK and bundle on both packaging paths', () => {
   const release = buildPlan('release');
   assert.equal(release.target, 'aarch64');

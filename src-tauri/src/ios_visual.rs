@@ -238,6 +238,9 @@ pub(super) async fn start(
                 let frame = rx.borrow_and_update().clone();
                 match frame {
                     Frame::Ended(1) => return Err("Capture permission denied".into()),
+                    Frame::Ended(4) => return Err("Display capture not authorized by signing profile".into()),
+                    Frame::Ended(_) if matches!(source, SourceKind::Screen { full_display: true }) =>
+                        return Err("Display capture unavailable".into()),
                     Frame::Ended(_) => return Err("Capture is unavailable on this device.".into()),
                     Frame::Jpeg(_) if kind == VisualKind::Camera => break,
                     Frame::Jpeg(bytes) if !preview => {

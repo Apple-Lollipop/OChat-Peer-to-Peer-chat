@@ -3,7 +3,9 @@
 
 // Only the "Entire screen" choice uses this pipeline. It is independent of
 // the app-only ReplayKit recorder and never falls back to another source.
-#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000 && __has_include(<ScreenCaptureKit/ScreenCaptureKit.h>)
+// The display picker requires a real device. The simulator still covers
+// call lifecycle, account state, app capture and notification preferences.
+#if !TARGET_OS_SIMULATOR && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000 && __has_include(<ScreenCaptureKit/ScreenCaptureKit.h>)
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <ImageIO/ImageIO.h>
@@ -95,6 +97,11 @@ static OchatDisplay *display API_AVAILABLE(ios(27.0));
     if (!self.approved) [self stop:3];
 }
 - (void)locked:(NSNotification *)note { [self stop:3]; }
+- (void)failed:(NSError *)error {
+    if (error.code == SCStreamErrorMissingEntitlements) [self stop:4];
+    else if (error.code == SCStreamErrorUserDeclined) [self stop:1];
+    else [self stop:2];
+}
 - (void)present {
     SCContentSharingPicker *picker = SCContentSharingPicker.sharedPicker;
     if (!picker.available || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
@@ -113,7 +120,7 @@ static OchatDisplay *display API_AVAILABLE(ios(27.0));
     [picker present];
 }
 - (void)contentSharingPickerStartDidFailWithError:(NSError *)error {
-    dispatch_async(dispatch_get_main_queue(), ^{ [self stop:2]; });
+    dispatch_async(dispatch_get_main_queue(), ^{ [self failed:error]; });
 }
 - (void)contentSharingPicker:(SCContentSharingPicker *)picker didCancelForStream:(SCStream *)stream {
     dispatch_async(dispatch_get_main_queue(), ^{ [self stop:1]; });
@@ -135,8 +142,9 @@ static OchatDisplay *display API_AVAILABLE(ios(27.0));
         }
         SCStream *capture = [[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
         self.frames = dispatch_queue_create("app.ochat.display", DISPATCH_QUEUE_SERIAL);
-        if (![capture addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.frames error:NULL]) {
-            [self stop:2];
+        NSError *outputError = nil;
+        if (![capture addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.frames error:&outputError]) {
+            [self failed:outputError];
             return;
         }
         self.stream = capture;
@@ -147,14 +155,14 @@ static OchatDisplay *display API_AVAILABLE(ios(27.0));
                 if (self.stopped) {
                     if (!error) [capture stopCaptureWithCompletionHandler:^(NSError *stopError) {}];
                 } else if (error) {
-                    [self stop:2];
+                    [self failed:error];
                 }
             });
         }];
     });
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-    dispatch_async(dispatch_get_main_queue(), ^{ [self stop:3]; });
+    dispatch_async(dispatch_get_main_queue(), ^{ [self failed:error]; });
 }
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
     @autoreleasepool {

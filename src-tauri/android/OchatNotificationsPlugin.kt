@@ -217,6 +217,9 @@ class OchatNotificationsPlugin(private val activity: Activity) : app.tauri.plugi
 
     override fun onResume(activity: AppCompatActivity) {
         visible = true
+        // Resume reconciles unread counts and friend requests from the vault.
+        // Leave the active conversation service and call controls intact.
+        clearMessages()
         if (!allowed() || !channelAvailable(CONNECTION)) stopConnection()
         else if (remembered) startConnection()
         if (incoming != null) syncRing()

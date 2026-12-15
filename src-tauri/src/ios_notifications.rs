@@ -100,6 +100,7 @@ impl Alerts {
     pub(super) fn event(
         &mut self,
         node: &ChatNode,
+        effects: &super::Effects,
         token: Uuid,
         requests: &mut FriendRequests,
         event: &Event,
@@ -161,7 +162,7 @@ impl Alerts {
         if *peer == node.id() {
             return;
         }
-        let settings = node.settings().for_channel(room, channel);
+        let settings = effects.alert_settings(node.settings().for_channel(room, channel));
         let Some(conversation) = node
             .snapshots()
             .into_iter()

@@ -33,6 +33,7 @@
         "CoreImage",
         "ImageIO",
         "UniformTypeIdentifiers",
+        "UserNotifications",
         "ReplayKit",
         "SafariServices"
       ]

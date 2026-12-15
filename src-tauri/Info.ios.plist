@@ -10,6 +10,8 @@
   <string>Ochat connects directly to other Ochat users on your local network for encrypted messages and voice calls.</string>
   <key>NSCameraUsageDescription</key>
   <string>Ochat uses the camera when you start video during a call. Ochat utilise la caméra lorsque vous activez la vidéo pendant un appel.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Ochat shares your screen with the call participants after you confirm the preview. Ochat partage votre écran avec les participants à l’appel après confirmation de l’aperçu.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Ochat uses your microphone for calls, voice channels, voice messages and mic tests. Ochat utilise le micro pour les appels, les salons vocaux, les messages vocaux et les tests du micro.</string>
 </dict></plist>
