@@ -4,7 +4,7 @@
 (() => {
   if (!window.OchatMobile) return;
   const notes = new WeakMap();
-  let api, dock, room = null, note = null, pending = Promise.resolve();
+  let api, dock, room = null, session = null, switching = null, note = null, pending = Promise.resolve();
   const route = (room, speaker, automatic = false) => {
     // Order teardown before a rapid redial, channel switch or second note.
     const result = pending.then(() => api.invoke('set_audio_route', {room,speaker,automatic}));
@@ -86,15 +86,24 @@
   }
   function sync(voice) {
     const next = voice?.room?.id || null;
-    if (!api || next === room) return;
+    const key = next && [next,voice.voice_channel,voice.voice_session,voice.call?.id].join('/');
+    if (!api || session === key) return;
+    session = key;
     if (note) release(note);
     if (room) route(room,null).catch(() => {});
     room = next;
     if (!room) return;
-    paint(dock,'speaker');
-    route(room,true,true).then(output => {
-      if (room === next) paint(dock,output);
-    },error => { if (room === next) api.toast(error); });
+    // The core closes the old worker before it opens a new channel. Keep
+    // private listening across that transition, even if a stop event arrives.
+    const quiet = switching?.room === next && switching.channel === voice.voice_channel && switching.quiet;
+    switching = null;
+    paint(dock,quiet ? 'receiver' : 'speaker');
+    route(room,!quiet,!quiet).then(output => {
+      if (session === key) paint(dock,output);
+    },error => { if (session === key) api.toast(error); });
+  }
+  function prepareSwitch(target, channel) {
+    switching = room && target ? {room:target,channel,quiet:dock.dataset.output !== 'speaker'} : null;
   }
   function init(callbacks) {
     api = callbacks;
@@ -112,5 +121,5 @@
     else if (note && disconnected) release(note);
     else if (note) paint(notes.get(note),output);
   }
-  window.OchatMobileVoice = Object.freeze({init,sync,attach,play,release,changed,stopPlayback:() => release(note)});
+  window.OchatMobileVoice = Object.freeze({init,sync,prepareSwitch,attach,play,release,changed,stopPlayback:() => release(note)});
 })();

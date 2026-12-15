@@ -16,7 +16,7 @@
     }
   },
   "bundle": {
-    "shortDescription": "Encrypted peer-to-peer messages and private voice calls",
+    "shortDescription": "Encrypted chat, voice channels, video calls and private file transfers",
     "iOS": {
       "minimumSystemVersion": "17.0",
       "frameworks": [
@@ -29,7 +29,6 @@
         "AVFoundation",
         "CoreMedia",
         "CoreVideo",
-        "CoreGraphics",
         "CoreImage",
         "ImageIO",
         "UniformTypeIdentifiers",

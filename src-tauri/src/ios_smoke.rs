@@ -49,7 +49,14 @@ pub(super) async fn ios_smoke(state: State<'_, DesktopState>, stage: String) -> 
             Ok(())
         }
         "boot" | "account" | "unlock" | "peer" | "incoming" | "cancelled" | "answer" | "denied"
-        | "history" | "created" | "restored" => {
+        | "history" | "group" | "group-call" | "voice-message" | "audio-idle" | "created"
+        | "restored" => {
+            if stage == "audio-idle"
+                && (node(&state).await?.media_busy()
+                    || state.effects.recording.lock().unwrap().is_some())
+            {
+                return Err("Unexpected simulator audio session".into());
+            }
             std::fs::write(std::env::temp_dir().join("ochat-smoke"), stage).map_err(error)
         }
         _ => Err("Invalid simulator stage".into()),

@@ -70,5 +70,38 @@ window.addEventListener('load', async () => {
   check(messages.length===2);
   check(messages.some(event=>event.peer===snapshot.id && event.text==='Bonjour 👋'));
   check(messages.some(event=>event.peer!==snapshot.id && event.text==='Réponse 🐈'));
+  if (existing) {
+    // Keep the first-launch vault and its restoration check unchanged. Only
+    // this disposable second session creates a group, with no other members.
+    await stage('group');
+    await invoke('create_room',{name:'Simulator group',direct:false});
+    const group = await invoke('snapshot');
+    const room = group.room?.id;
+    check(room && room!==rooms[0].id && group.id===snapshot.id);
+    const channels = await invoke('list_channels',{room});
+    const voice = channels.find(c=>c.kind==='voice');
+    const text = channels.find(c=>c.kind==='text');
+    check(voice && text);
+    await invoke('select_text_channel',{room,channel:text.id});
+    const denied = async (command,args) => {
+      try { await invoke(command,args); }
+      catch (error) {
+        const message = String(error);
+        check(/micro/i.test(message) && /settings|réglages/i.test(message));
+        return;
+      }
+      check(false);
+    };
+    await stage('group-call');
+    await denied('join_voice_channel',{room,channel:voice.id,muted:false});
+    check(!(await invoke('snapshot')).voice);
+    await stage('voice-message');
+    await denied('start_voice_message',{room,channel:text.id});
+    await stage('audio-idle');
+    const current = await invoke('snapshot');
+    check(current.id===snapshot.id && current.room.id===room && current.text_channel===text.id);
+    const restored = await invoke('history',{room:rooms[0].id,channel:null});
+    check(restored.filter(item=>item.event.type==='message').length===2);
+  }
   await stage(existing?'restored':'created');
 }, {once:true});

@@ -1,6 +1,6 @@
 const {test}=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(t,override,android=false){
+async function setup(t,override,mobile=false){
  const {Window}=await import('happy-dom');
  const w=new Window({settings:{enableJavaScriptEvaluation:true,suppressInsecureJavaScriptEnvironmentWarning:true}});
  t.after(()=>w.happyDOM.close());
@@ -10,7 +10,8 @@ async function setup(t,override,android=false){
  const blobs=[],revoked=[],calls=[],errors=[];
  w.URL.createObjectURL=blob=>{blobs.push(blob);return 'blob:recording'};w.URL.revokeObjectURL=url=>revoked.push(url);
  const context={unlocked:true,room:'room-a',channel:'text-a',connected:true,voice:false};
- if(android)w.OchatAndroid={};
+ if(mobile==='ios')w.OchatMobile={ios:true};
+ else if(mobile)w.OchatAndroid={};
  w.eval(fs.readFileSync('ui/audio-waveform.js','utf8'));
  w.eval(fs.readFileSync('ui/voice-messages.js','utf8'));
  w.OchatVoiceMessages.init({context:()=>({...context}),error:error=>errors.push(String(error)),invoke:async(command,args)=>{
@@ -76,9 +77,9 @@ test('Android permission refusal leaves a usable recorder and never sends',async
  assert.ok(!a.calls.some(c=>c.command==='send_voice_message'));
 });
 
-test('Android discards capture and local preview when the activity leaves the screen',async t=>{
+for(const platform of ['android','ios'])test(platform+' discards capture and local preview when the app leaves the screen',async t=>{
  for(const preview of [false,true]){
-  const a=await setup(t,null,true);
+  const a=await setup(t,null,platform);
   await a.click('voice-message-button');
   if(preview)await a.click('voice-message-stop');
   Object.defineProperty(a.w.document,'hidden',{value:true});
@@ -89,6 +90,36 @@ test('Android discards capture and local preview when the activity leaves the sc
   assert.ok(!a.calls.some(c=>c.command==='send_voice_message'));
   assert.deepEqual(a.revoked,preview?['blob:recording']:[]);
  }
+});
+
+test('disconnecting headphones pauses a voice note, and backgrounding cancels a late playback request',async t=>{
+ const a=await setup(t,null,'ios'),w=a.w;
+ w.uiCopy=en=>en;
+ w.document.body.insertAdjacentHTML('beforeend','<section id="voice-bar"><div class="visual-controls"></div></section>');
+ w.eval(fs.readFileSync('ui/mobile-voice.js','utf8'));
+ const routes=[],voice=w.OchatMobileVoice,player=a.get('voice-message-preview');
+ let playing=false,grant;
+ player.pause=()=>{playing=false;};
+ player.play=async()=>{playing=true;};
+ voice.init({invoke:async(command,args)=>{
+  assert.equal(command,'set_audio_route');
+  routes.push(args.speaker);
+  if(args.speaker===null)return 'system';
+  return new Promise(resolve=>{grant=resolve;});
+ }});
+ voice.attach(player,a.get('voice-preview-clock'));
+ assert.deepEqual(routes,[]);
+ const first=voice.play(player);await flush();
+ grant('headset');await first;
+ assert.equal(playing,true);
+ voice.changed({output:'receiver',disconnected:true});
+ await flush();assert.equal(playing,false);
+ const second=voice.play(player);await flush();
+ Object.defineProperty(w.document,'hidden',{value:true});
+ w.document.dispatchEvent(new w.Event('visibilitychange'));
+ grant('speaker');await second;await flush();
+ assert.equal(playing,false);
+ assert.deepEqual(routes,[true,null,true,null]);
 });
 
 test('Android asks for the call only after confirmation and preserves the system audio route',async t=>{

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium,webkit} = require('playwright');
 const {fixture,server} = require('./visual.cjs');
-const {mobileBridge,mobileChat} = require('./mobile-chat.cjs');
+const {mobileBridge,mobileChat,soundPreviews} = require('./mobile-chat.cjs');
 
 // Keep the bridge strict even if application code handles a failed invoke.
 const handlers = fs.readFileSync(path.resolve(__dirname,'../../src-tauri/src/ios_commands.rs'),'utf8')
@@ -238,7 +238,15 @@ async function chat(browser,locale) {
   for(const name of ['profile','appearance','audio','notifications','privacy','storage','workspace','account']) {
     assert.ok(sections.includes(name),name);
   }
+  await soundPreviews(page);
+  await page.selectOption('#settings-section','audio');
+  assert.ok(await page.isHidden('#input-device'));
+  assert.ok(await page.isHidden('#output-device'));
+  assert.ok(!await page.evaluate(()=>window.__commands.includes('test_microphone')));
+  await page.tap('#test-microphone');
+  await page.waitForFunction(()=>$('microphone-level').value===.25);
   await page.selectOption('#settings-section','account');
+  await page.waitForFunction(()=>window.__commands.includes('stop_microphone_test'));
   assert.ok(await page.isVisible('#export-backup'));
   await page.selectOption('#settings-section','privacy');
   assert.ok(await page.isHidden('#tor-enabled'));
@@ -394,7 +402,7 @@ async function directCalls(browser,locale) {
           await mobileChat(page,resize);
           await done();
         }
-        console.log('iOS browser simulation passed in',name,browser.version(),'— account, chats, direct and group calls, voice notes, GIFs, photos, files, rotation, privacy, FR/EN.');
+        console.log('iOS browser simulation passed in',name,browser.version(),'— account, chats, direct and group calls, camera, screen preview, voice notes, GIFs, photos, files, rotation, privacy, FR/EN.');
       } finally { await browser.close(); }
     }
   } finally { server.close(); }

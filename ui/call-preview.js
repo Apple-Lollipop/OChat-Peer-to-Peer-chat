@@ -237,7 +237,9 @@
     if(!unlocked || sessionGeneration!==generation || selectedRoom!==room)return false;
     if(privateCall && (activeVoice() || state.call || !state.peers.some(p=>p.online!==false)))return false;
     releaseTalk();
-    await invoke(privateCall?'call_peer':'join_voice_channel',{room,channel,muted:result.muted});
+    window.OchatMobileVoice?.prepareSwitch(room,channel);
+    try { await invoke(privateCall?'call_peer':'join_voice_channel',{room,channel,muted:result.muted}); }
+    catch (error) { window.OchatMobileVoice?.prepareSwitch(null); throw error; }
     return true;
   }
 

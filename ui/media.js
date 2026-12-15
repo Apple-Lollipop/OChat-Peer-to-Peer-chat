@@ -545,7 +545,15 @@
   }
   async function startNative(prefs,choice){
     const {kind,room,media,lease}=choice;
-    const request=crypto.randomUUID();
+    // Some WKWebView versions expose random bytes but omit randomUUID on
+    // app-specific URL schemes. Keep the same v4 UUID format on both paths.
+    const request=crypto.randomUUID?.() ?? (() => {
+      const bytes=crypto.getRandomValues(new Uint8Array(16));
+      bytes[6]=(bytes[6]&15)|64;
+      bytes[8]=(bytes[8]&63)|128;
+      const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+      return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+    })();
     const token={epoch,generation:ctx().generation,lease,nativeRequest:request};
     pending.set(kind,token);sync();
     if(kind==='screen')token.preview=window.OchatSources?.portal(token,prefs,ctx().voice,api);

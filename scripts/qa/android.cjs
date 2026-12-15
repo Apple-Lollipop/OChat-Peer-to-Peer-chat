@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {fixture,server} = require('./visual.cjs');
-const {mobileBridge,mobileChat} = require('./mobile-chat.cjs');
+const {mobileBridge,mobileChat,soundPreviews} = require('./mobile-chat.cjs');
 
 function androidBridge() {
   const tauri = window.__TAURI__;
@@ -231,6 +231,7 @@ async function chat(browser,locale) {
   await page.tap('#navigation-toggle');
   await page.tap('#settings-button');
   await page.waitForSelector('#settings-dialog[open]');
+  await soundPreviews(page);
   assert.equal(await page.locator('#settings-section option[value=audio]').count(),1);
   await page.selectOption('#settings-section','audio');
   for (const id of ['input-device','output-device','refresh-devices','talk-key']) {

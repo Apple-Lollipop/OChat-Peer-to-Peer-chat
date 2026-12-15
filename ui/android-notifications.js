@@ -11,9 +11,8 @@
     const heading = scope.closest('.preference-group').querySelector('h3');
     const privacy = get('hide-notification-identity').closest('label').nextElementSibling;
     const sound = get('message-sound').closest('label');
-    // Keep the existing fields for account compatibility, but hide audio
-    // previews that rely on the desktop mixer.
-    get('sound-volume').closest('.preference-group').hidden = true;
+    // Alert delivery belongs to Android, while voice cues and previews use
+    // the same mixer and volume controls as live conversations.
     test.before(sound, get('ringtone').closest('label'));
 
     function control(id, tag = 'button') {

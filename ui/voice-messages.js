@@ -4,6 +4,10 @@
   let liveWave, previewWave, previewWrap, previewPlay, previewClock, recordingLevels = [], previewDuration = 0;
   let epoch = 0, id = null, target = null, mode = 'idle', timer = null, url = null, polling = false;
   const valid = token => token === epoch && api.context().unlocked;
+  function recordingStatus(seconds) {
+    const action = document.documentElement.lang.startsWith('fr') ? 'Enregistrement' : 'Recording';
+    return `${action} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / 3:00`;
+  }
   function release() {
     clearInterval(timer); timer = null;
     window.OchatMobileVoice?.release(player);
@@ -58,7 +62,7 @@
       const status = await api.invoke('voice_message_status', { id });
       if (!valid(token) || mode !== 'recording') return;
       const seconds = Math.floor(status.seconds);
-      label.textContent = `${uiCopy('Recording','Enregistrement')} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / 3:00`;
+      label.textContent = recordingStatus(seconds);
       recordingLevels.push(Math.min(1, Math.max(0, Number(status.level) || 0)));
       if (recordingLevels.length > window.OchatWaveform.count) recordingLevels.shift();
       liveWave.set([...Array(window.OchatWaveform.count - recordingLevels.length).fill(0), ...recordingLevels]);
@@ -75,7 +79,7 @@
       const recording = await api.invoke('start_voice_message', { room: target.room, channel: target.channel });
       if (!valid(token)) { await api.invoke('cancel_voice_message', { id: recording }); return; }
       id = recording; mode = 'recording'; button.setAttribute('aria-pressed', 'true');
-      label.textContent = uiCopy('Recording','Enregistrement')+' · 0:00 / 3:00'; update();
+      label.textContent = recordingStatus(0); update();
       timer = setInterval(poll, 200);
     } catch (error) { if (valid(token)) { reset(); api.error(error); } }
   }

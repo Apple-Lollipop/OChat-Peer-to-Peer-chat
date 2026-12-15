@@ -346,7 +346,7 @@ function renderFriends() {
   const key=JSON.stringify([friends,[state,...roomSnapshots.values()].flatMap(s=>s?.peers?.map(p=>[p.id,p.name,p.avatar_hash,p.tor_enabled,p.online,p.availability])||[])]);if(key===friendsRenderKey)return;friendsRenderKey=key;
   const incoming=friends.filter(f=>f.status==='incoming'),outgoing=friends.filter(f=>f.status==='outgoing'),accepted=friends.filter(f=>f.status==='accepted');
   if(unlocked)updateActivityBadge(incoming.length);
-  if(!$('copy-contact-id').dataset.busy)$('copy-contact-id').textContent='Copy my full contact ID';
+  if(!$('copy-contact-id').dataset.busy)$('copy-contact-id').textContent=window.OchatMobile?uiCopy('Copy','Copier'):'Copy my full contact ID';
   const label=`Friends${incoming.length?' ('+incoming.length+')':''}`;$('friends-button').textContent=label;$('navigation-friends-button').textContent=label;
   const container=$('friend-list');container.replaceChildren();
   for(const [id,title,entries,empty] of [['received-friend-list','Received requests',incoming,'No received requests.'],['sent-friend-list','Sent requests',outgoing,'No sent requests.'],['accepted-friend-list','Friends',accepted,'Add a friend using their contact ID.']]){
@@ -2143,7 +2143,7 @@ function openNavigation(opener=$('navigation-toggle')) {
 }
 $('navigation-toggle').onclick=()=>{if($('navigation-dialog').open && navigationModal){closePanel('navigation-dialog');return;}if(!window.OchatSpaces)setNavigationSection('rooms');openNavigation();};
 $('copy-contact-id').onclick=()=>action($('copy-contact-id'),async()=>{
-  const generation=sessionGeneration,label=$('copy-contact-id').textContent;$('copy-contact-id').textContent='Copying…';
+  const generation=sessionGeneration,label=$('copy-contact-id').textContent;$('copy-contact-id').textContent=uiCopy('Copying…','Copie…');
   try{let identifier;try{identifier=await invoke('contact_id');}catch(error){if(unlocked && generation===sessionGeneration)throw error;return;}if(!unlocked || generation!==sessionGeneration)return;await invoke('copy_text',{text:identifier});if(unlocked && generation===sessionGeneration)toast('Contact ID copied. Share it with the person you want to add.');}
   finally{if(generation===sessionGeneration)$('copy-contact-id').textContent=label;}
 }).finally(()=>{if(!unlocked)$('copy-contact-id').disabled=true;});

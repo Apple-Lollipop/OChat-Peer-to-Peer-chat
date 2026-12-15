@@ -53,7 +53,7 @@ async function check(browser,locale) {
   assert.doesNotMatch(await page.locator('#settings-panel-notifications').innerText(),/Windows|Desktop notifications/);
   assert.ok(await page.locator('#test-notification').isDisabled());
   assert.ok(await connection.isDisabled());
-  assert.ok(await page.locator('#sound-volume').isHidden());
+  assert.ok(await page.locator('#sound-volume').isVisible());
   assert.ok(await page.locator('#message-sound').isVisible());
   assert.ok(await page.locator('#ringtone').isVisible());
   const calls = () => page.evaluate(()=>window.__notices.calls);

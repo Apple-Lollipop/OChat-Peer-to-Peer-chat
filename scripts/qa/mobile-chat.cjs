@@ -132,12 +132,23 @@ async function groupVoice(page,resize) {
   await page.tap('#deafen-button');
   await pressed(page,'deafen-button',false);
   assert.deepEqual(await calls(page,'set_deafened'),[{room,deafened:true},{room,deafened:false}]);
-  const speaker=await page.getAttribute('#speaker-button','aria-pressed')==='true';
-  for(const on of [!speaker,speaker]){
+  await page.evaluate(()=>window.__event({type:'audio_route',output:'headset',disconnected:false}));
+  await page.waitForSelector('#speaker-button[data-output=headset]');
+  for(const on of [true,false]){
     await page.tap('#speaker-button');
     await pressed(page,'speaker-button',on);
     assert.deepEqual((await calls(page,'set_audio_route')).at(-1),{speaker:on,automatic:false,room});
   }
+  // Changing channels must not briefly turn the loudspeaker back on.
+  const before=(await calls(page,'set_audio_route')).length;
+  await page.tap('#navigation-toggle');
+  await page.locator('#room-channels [data-kind=voice] .channel-select').first().tap();
+  await page.tap('#join-confirm');
+  await page.waitForFunction(()=>activeVoice()?.voice_channel===activeVoice()?.channels.find(c=>c.name==='General').id);
+  await page.waitForSelector('#speaker-button[data-output=receiver]');
+  assert.deepEqual((await calls(page,'set_audio_route')).slice(before),[
+    {room,speaker:null,automatic:false},{room,speaker:false,automatic:false}
+  ]);
   await page.tap('#stop-voice');
   await page.waitForSelector('#voice-bar',{state:'hidden'});
   assert.deepEqual(await calls(page,'stop_voice'),[{room}]);
@@ -364,6 +375,14 @@ async function resizeAndroid(page,width,height) {
   await page.waitForFunction(h=>document.body.offsetHeight===h,height);
 }
 
+async function soundPreviews(page) {
+  await page.selectOption('#settings-section','notifications');
+  const cues=['join','leave','screen'];
+  assert.deepEqual(await calls(page,'preview_call_sound'),[]);
+  for(const cue of cues)await page.tap('[data-preview-cue='+cue+']');
+  assert.deepEqual(await calls(page,'preview_call_sound'),cues.map(cue=>({cue,volume:.35})));
+}
+
 async function mobileChat(page,resize=resizeAndroid) {
   const outbound=[];
   await page.route(/^https?:/,route=>{
@@ -382,4 +401,4 @@ async function mobileChat(page,resize=resizeAndroid) {
   assert.deepEqual(outbound,[]);
 }
 
-module.exports={mobileBridge,mobileChat};
+module.exports={mobileBridge,mobileChat,soundPreviews};
