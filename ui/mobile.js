@@ -6,9 +6,7 @@
   const root = document.documentElement;
   root.classList.add('ochat-mobile');
   window.OchatMobile = Object.freeze({
-    // Text-only messages still support a separate one-to-one audio call.
-    ios, textOnly:ios,
-    hiddenSections:new Set(ios ? ['shortcuts','audio','notifications','storage'] : ['shortcuts'])
+    ios, hiddenSections:new Set(['shortcuts'])
   });
   if (ios) {
     root.classList.add('ochat-ios');
@@ -82,7 +80,10 @@
         if (dialog) {
           // Respect dialogs which veto cancellation, e.g. first recovery key.
           if (dialog.dispatchEvent(new Event('cancel', {cancelable:true}))) dialog.close();
-        } else if (inChat()) get('friends-button').click();
+        } else if (inChat()) {
+          if (innerWidth < 900 && document.body.dataset.conversationKind === 'room') get('navigation-toggle').click();
+          else get('friends-button').click();
+        }
       }
       syncBack();
     });

@@ -144,7 +144,17 @@
   const body=element('div','cast-body',hint,presets,advanced,soundRow,compatRow);
   form.prepend(body);
   form.append(error,footer);
-  const mobile=!!window.OchatAndroid;
+  const ios=!!window.OchatMobile?.ios;
+  const mobile=!!window.OchatAndroid||ios;
+  let facing;
+  if(ios){
+    const row=element('div','cast-field'),label=element('label','','Camera');
+    facing=element('select','');facing.id='camera-facing';label.htmlFor=facing.id;
+    facing.append(new Option('Front','front'),new Option('Rear','rear'));
+    row.append(label,facing);body.prepend(row);
+    $('preview-change').hidden=true;
+    Object.assign(window.OchatFR,{'Front':'Avant','Rear':'Arrière'});
+  }
   const maxFps=()=>mobile && native ? 10 : 15;
   function rateLabel(height,rate,compatible){
     return height+'p · '+(compatible?Math.min(maxFps(),rate):rate)+' FPS';
@@ -202,6 +212,19 @@
       if(screen)hint.textContent=document.documentElement.lang.startsWith('fr')
         ? 'Vérifiez l’aperçu privé avant de partager. Gardez Ochat visible en écran partagé. Maximum 720p à 10 images/s, sans le son système.'
         : 'Check the private preview before sharing. Keep Ochat visible in split screen. Up to 720p at 10 FPS without device audio.';
+      if(ios){
+        const french=document.documentElement.lang.startsWith('fr');
+        facing.parentElement.hidden=screen;
+        if(!screen&&!editing)facing.value='front';
+        compatRow.hidden=soundRow.hidden=true;
+        if(screen){
+          hint.hidden=false;
+          hint.textContent=french
+            ? 'Seul Ochat sera visible, sans le son des applications. Vérifiez l’aperçu avant de partager. Quitter Ochat arrête le partage.'
+            : 'Only Ochat is visible, without app audio. Check the preview before sharing. Leaving Ochat stops sharing.';
+          $('capture-start').textContent=french?'Voir l’aperçu':'Preview';
+        }
+      }
     }
     refresh();
     advanced.open=mobile || !screen || !presets.querySelector('[aria-pressed=true]');

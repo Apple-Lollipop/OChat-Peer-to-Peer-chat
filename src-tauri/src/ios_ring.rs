@@ -1,15 +1,45 @@
 //! Foreground ringing lives exactly as long as the account's event bridge.
 //! A new snapshot of another room must not silence an incoming direct call.
 use super::{ChatNode, Event, Reply, error};
-use std::sync::Weak;
+use ochat_core::{audio::CallCue, notifications::MessageSoundGate};
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicBool, Ordering},
+};
 use uuid::Uuid;
 
 unsafe extern "C" {
     fn ochat_ring_start(id: *const u8, pcm: *const u8, len: usize, volume: f32);
+    fn ochat_play_effect(pcm: *const u8, len: usize, volume: f32);
     fn ochat_ring_stop(id: *const u8);
 }
 
+fn play_effect(pcm: &'static [u8], gain: f32) {
+    // SAFETY: UIKit runs on the main queue. AVAudioPlayer copies static PCM.
+    unsafe { ochat_play_effect(pcm.as_ptr(), pcm.len(), gain) }
+}
+
+pub(super) fn preview(
+    app: &tauri::AppHandle,
+    cue: CallCue,
+    gain: f32,
+    cancel: Arc<AtomicBool>,
+) -> Reply<()> {
+    let pcm: &[u8] = match cue {
+        CallCue::Join => include_bytes!("../../crates/ochat-core/assets/voice-join.pcm"),
+        CallCue::Leave => include_bytes!("../../crates/ochat-core/assets/voice-leave.pcm"),
+        CallCue::Screen => include_bytes!("../../crates/ochat-core/assets/screen-share.pcm"),
+    };
+    app.run_on_main_thread(move || {
+        if !cancel.load(Ordering::Acquire) {
+            play_effect(pcm, gain);
+        }
+    })
+    .map_err(error)
+}
+
 pub(super) struct Ringer {
+    messages: MessageSoundGate,
     app: tauri::AppHandle,
     node: Weak<ChatNode>,
     current: Option<Uuid>,
@@ -21,11 +51,51 @@ impl Ringer {
             app,
             node,
             current: None,
+            messages: MessageSoundGate::default(),
         }
     }
 
     pub(super) fn event(&mut self, event: &Event) {
         match event {
+            Event::Message {
+                id,
+                room,
+                channel,
+                peer,
+                mentions,
+                ..
+            } => {
+                let Some(node) = self.node.upgrade() else {
+                    return;
+                };
+                let settings = node.settings().for_channel(*room, *channel);
+                let direct = node
+                    .snapshots()
+                    .iter()
+                    .any(|s| s.room.is_some_and(|r| r.id == *room && r.capacity == 2));
+                let own = node.id();
+                let enabled = ochat_core::notifications::room_sound(
+                    &settings,
+                    *room,
+                    direct,
+                    mentions.iter().any(|m| m.peer == own),
+                );
+                if self.messages.consider(*id, peer, &own, true, enabled)
+                    && self.current.is_none()
+                    && !node.play_ping()
+                {
+                    let gain = settings.sound_volume * settings.audio.output_volume;
+                    if gain > 0.0 {
+                        let _ = self.app.run_on_main_thread(move || {
+                            play_effect(
+                                include_bytes!("../../crates/ochat-core/assets/ping.pcm"),
+                                gain,
+                            )
+                        });
+                    }
+                }
+                return;
+            }
             Event::RoomState { snapshot } if snapshot.call.is_some() || self.current.is_some() => {}
             Event::CallEnded { .. } | Event::RoomDeleted { .. } | Event::RoomForgotten { .. } => {}
             _ => return,

@@ -4,9 +4,9 @@ use super::{DesktopState, Reply};
 use std::io::ErrorKind;
 use std::path::Path;
 
-#[cfg(target_os = "android")]
-type Selected = std::sync::Arc<super::android_documents::Document>;
-#[cfg(not(target_os = "android"))]
+#[cfg(mobile)]
+type Selected = std::sync::Arc<super::mobile_documents::Document>;
+#[cfg(desktop)]
 type Selected = std::path::PathBuf;
 
 #[derive(Default)]

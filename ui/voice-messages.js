@@ -1,12 +1,12 @@
 /* Explicit native microphone capture. Drafts and previews never leave this device before Send. */
 (() => {
-  if (window.OchatMobile?.textOnly) return;
   let api, button, panel, label, stop, send, cancel, player, meter;
   let liveWave, previewWave, previewWrap, previewPlay, previewClock, recordingLevels = [], previewDuration = 0;
   let epoch = 0, id = null, target = null, mode = 'idle', timer = null, url = null, polling = false;
   const valid = token => token === epoch && api.context().unlocked;
   function release() {
     clearInterval(timer); timer = null;
+    window.OchatMobileVoice?.release(player);
     player.pause(); player.removeAttribute('src'); player.load();
     if (url) URL.revokeObjectURL(url);
     url = null;
@@ -58,7 +58,7 @@
       const status = await api.invoke('voice_message_status', { id });
       if (!valid(token) || mode !== 'recording') return;
       const seconds = Math.floor(status.seconds);
-      label.textContent = `Recording · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / 3:00`;
+      label.textContent = `${uiCopy('Recording','Enregistrement')} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / 3:00`;
       recordingLevels.push(Math.min(1, Math.max(0, Number(status.level) || 0)));
       if (recordingLevels.length > window.OchatWaveform.count) recordingLevels.shift();
       liveWave.set([...Array(window.OchatWaveform.count - recordingLevels.length).fill(0), ...recordingLevels]);
@@ -68,13 +68,14 @@
   }
   async function start() {
     if (button.disabled || mode !== 'idle') return;
+    window.OchatMobileVoice?.stopPlayback();
     const token = ++epoch;
     target = api.context(); mode = 'starting'; label.textContent = 'Opening microphone…'; update();
     try {
       const recording = await api.invoke('start_voice_message', { room: target.room, channel: target.channel });
       if (!valid(token)) { await api.invoke('cancel_voice_message', { id: recording }); return; }
       id = recording; mode = 'recording'; button.setAttribute('aria-pressed', 'true');
-      label.textContent = 'Recording · 0:00 / 3:00'; update();
+      label.textContent = uiCopy('Recording','Enregistrement')+' · 0:00 / 3:00'; update();
       timer = setInterval(poll, 200);
     } catch (error) { if (valid(token)) { reset(); api.error(error); } }
   }
@@ -108,13 +109,14 @@
         previewPlay.setAttribute('aria-label', player.paused ? 'Play voice preview' : 'Pause voice preview');
         previewPlay.querySelector('path').setAttribute('d', player.paused ? 'M9 5v14l11-7z' : 'M7 5h4v14H7zm6 0h4v14h-4z');
       };
-      previewPlay.onclick = () => { if (player.paused) player.play().catch(api.error); else player.pause(); };
+      window.OchatMobileVoice?.attach(player,previewClock);
+      previewPlay.onclick = () => { if (player.paused) (window.OchatMobileVoice?.play(player) ?? player.play()).catch(api.error); else player.pause(); };
       for (const event of ['timeupdate','play','pause','ended','loadedmetadata']) player.addEventListener(event, paintPreview);
       player.addEventListener('error', () => { if (mode === 'ready') api.error('This voice preview could not be played. You can discard and record again.'); });
       button.onclick = start; stop.onclick = finish; cancel.onclick = () => { reset(); button.focus(); }; send.onclick = submit;
       document.addEventListener('keydown', event => { if (event.key === 'Escape' && mode !== 'idle' && mode !== 'sending') { event.preventDefault(); reset(); button.focus(); } });
       window.addEventListener('beforeunload', reset);
-      if (window.OchatAndroid) {
+      if (window.OchatAndroid || window.OchatMobile?.ios) {
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) return;
           player.pause();

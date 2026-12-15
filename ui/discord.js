@@ -193,7 +193,7 @@
     const form=element('form');form.id='channel-editor-form';form.onsubmit=save;
     const heading=element('h2','', 'Create channel');heading.id='channel-editor-title';dialog.setAttribute('aria-labelledby',heading.id);
     const label=element('label','','Name');label.htmlFor='channel-name';const input=element('input');input.id='channel-name';input.required=true;input.maxLength=48;input.autocomplete='off';
-    const typeLabel=element('label','','Type');typeLabel.htmlFor='channel-kind';const type=element('select');type.id='channel-kind';for(const [value,text]of [['text','Text channel'],['voice','Voice channel']]){if(window.OchatMobile?.textOnly && value==='voice')continue;const option=element('option','',text);option.value=value;type.append(option);}
+    const typeLabel=element('label','','Type');typeLabel.htmlFor='channel-kind';const type=element('select');type.id='channel-kind';for(const [value,text]of [['text','Text channel'],['voice','Voice channel']]){const option=element('option','',text);option.value=value;type.append(option);}
     const error=element('p','field-error');error.id='channel-editor-error';error.setAttribute('role','alert');
     const moveUp=button('Move up',()=>{if(editing?.channel&&valid(editing.context))return reorder(editing.channel,-1);});moveUp.id='channel-move-up';
     const moveDown=button('Move down',()=>{if(editing?.channel&&valid(editing.context))return reorder(editing.channel,1);});moveDown.id='channel-move-down';
@@ -264,7 +264,6 @@
     }
     const owner=next.permissions?.channels??(next.room.owner===next.id),keys=new Set();
     for(const kind of ['text','voice']){
-      if(window.OchatMobile?.textOnly && kind==='voice')continue;
       let section=panel.querySelector('[data-kind="'+kind+'"]');
       if(!section){section=element('section','channel-section');section.dataset.kind=kind;const heading=element('div','channel-category',kind==='text'?'Text channels':'Voice channels');const add=button('+',()=>openEditor(null,kind,add),'channel-add');add.setAttribute('aria-label','Create '+kind+' channel');heading.append(add);const list=element('div','channel-entries');section.append(heading,list);panel.append(section);}
       section.querySelector('.channel-add').hidden=!owner;
@@ -291,8 +290,8 @@
         };
         row.edit.hidden=!owner;row.edit.setAttribute('aria-label','Manage '+channel.name);row.edit.onclick=()=>openEditor(channel,kind,row.edit);
         row.edit.disabled=next.connected===false;
-        row.main.disabled=kind==='voice' && next.connected===false;
-        if(row.main.disabled)row.main.title='Reconnect to this room to join voice';else row.main.removeAttribute('title');
+        row.main.disabled=kind==='voice' && (next.connected===false || next.permissions?.calls===false);
+        if(row.main.disabled)row.main.title=next.connected===false?'Reconnect to this room to join voice':'Voice calls are disabled in this group';else row.main.removeAttribute('title');
         row.onkeydown=event=>{if(owner && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();reorder(channel,event.key==='ArrowUp'?-1:1);}};
         if(kind==='voice')syncParticipants(row,channel,next);
         if(row.parentElement!==list)list.append(row);
@@ -301,7 +300,7 @@
       }
     }
     for(const [id,row]of rows)if(!keys.has(id)){row.remove();rows.delete(id);}
-    if(!window.OchatMobile?.textOnly)window.OchatVoiceRoster?.sync(next,rows,voiceView);
+    window.OchatVoiceRoster?.sync(next,rows,voiceView);
     updateTimers();
   }
   function reset(){window.OchatVoiceRoster?.reset();snapshot=null;openVoice=false;displayedRoom=null;delete document.body.dataset.voiceView;rows.clear();unread.clear();panel?.replaceChildren();if(panel)panel.hidden=true;if(voicePane)voicePane.hidden=true;$('voice-channel-participants')?.replaceChildren();dialog?.close();document.body.classList.remove('channels-enabled');}

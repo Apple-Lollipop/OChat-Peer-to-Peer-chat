@@ -14,7 +14,7 @@ function configureManifest(xml) {
   for (const permission of [
     'ACCESS_NETWORK_STATE','ACCESS_LOCAL_NETWORK','POST_NOTIFICATIONS',
     'FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION',
-    'RECORD_AUDIO','CAMERA'
+    'RECORD_AUDIO','MODIFY_AUDIO_SETTINGS','CAMERA'
   ]) {
     if (!xml.includes('"android.permission.' + permission + '"')) {
       xml = xml.replace(internet, '$&\n    <uses-permission android:name="android.permission.' + permission + '" />');

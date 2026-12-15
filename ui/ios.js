@@ -1,26 +1,9 @@
 /* The iPhone client shares account, draft, calling and navigation state
-   with the other clients. iOS manages the audio route for private calls. */
+   with the other clients. iOS manages available audio devices. */
 (() => {
   if (!window.OchatMobile?.ios) return;
   const get = id => document.getElementById(id);
   const root = document.documentElement;
-  const nav = get('navigation-toggle');
-  const mark = document.querySelector('.app-header .app-mark');
-  const bar = document.querySelector('#conversation-panel .topbar');
-  const path = nav.querySelector('path');
-  const sidebar = path.getAttribute('d');
-
-  // Keep the drawer and its focus target. One row leaves room for the keyboard.
-  function header() {
-    const chat = document.body.dataset.homeOpen === 'false';
-    if (chat === (nav.parentElement === bar)) return;
-    if (chat) bar.prepend(nav);
-    else mark.after(nav);
-    path.setAttribute('d',chat ? 'M15 5l-7 7 7 7' : sidebar);
-  }
-  new MutationObserver(header).observe(document.body,{attributes:true,attributeFilter:['data-home-open']});
-  header();
-
   // WebKit can move focus to the containing dialog on mousedown. These menus
   // close on focusout, losing the tap before its click reaches the button.
   for (const id of ['conversation-create-menu','account-status-menu','composer-add-menu']) {
@@ -33,16 +16,8 @@
   // and exclude unsupported actions from focus, search and assistive navigation.
   const unavailable = [
     '.window-controls','#workspace-focus','#workspace-restore','#rail-mode',
-    '#update-settings','#discord-webhook-settings','.privacy-settings',
-    '#account-recovery-choice .field-hint','#auth-import','#recovery-backup','#export-backup',
-    '#change-password-button + .field-hint','#my-emojis-button','#my-emojis-button + .field-hint',
-    '.profile-photo-controls','.profile-photo-controls + .field-hint','#room-illustration-actions',
-    '#room-notifications-button','label:has(#global-snooze)','.pref-row:has(#window-opacity,#chat-image-size)',
-    '#sidebar-voice','#voice-message-button','#room-voice-roster','#voice-roster',
-    '#talk-button','#deafen-button','#camera-button','#screen-button','#voice-diagnostics-button',
-    '#dock-audio-settings','#voice-bar .quick-device-menu','#dock-technical',
-    '#transfers-button','#shared-items-button','[data-inspector-target="shared-items-button"]','#sidebar-files','#attach-button',
-    '#add-emoji','#emoji-library-hint','#personal-tab','.emoji-credit'
+    '#update-settings','.privacy-settings','.pref-row:has(#window-opacity)',
+    '#voice-bar .quick-device-menu','#dock-technical'
   ];
   for (const element of document.querySelectorAll(unavailable.join(','))) {
     element.inert = true;
@@ -76,8 +51,8 @@
   };
   function language() {
     local(warning,
-      'iPhone preview. Create a test account. Keep Ochat open to receive calls and messages. Backups and push notifications are unavailable.',
-      'Version d’essai pour iPhone. Créez un compte de test. Gardez Ochat ouvert pour recevoir les appels et les messages. Sauvegardes et notifications push indisponibles.');
+      'iPhone preview. Create a test account. Keep Ochat open to receive calls and messages. Push notifications are unavailable.',
+      'Version d’essai pour iPhone. Créez un compte de test. Gardez Ochat ouvert pour recevoir les appels et les messages. Les notifications push sont indisponibles.');
     for (const hint of [document.querySelector('#call-description + .field-hint'),get('join-privacy')]) {
       local(hint,'Keep Ochat open during the call.','Gardez Ochat ouvert pendant l’appel.');
     }
@@ -87,10 +62,6 @@
     local(document.querySelector('#recovery-dialog .field-hint'),
       'The key alone cannot restore a deleted account. Never share it.',
       'La clé seule ne permet pas de restaurer un compte supprimé. Ne la partagez jamais.');
-    local(get('my-emojis-button').parentElement.querySelector('h3'),'Account','Compte');
-    local(document.querySelector('.pref-recovery + .field-hint'),
-      'Backups are unavailable in this preview. Deleting Ochat will erase this account.',
-      'Cette version d’essai ne permet pas de sauvegarde. Supprimer Ochat effacera ce compte.');
     local(document.querySelector('.connection-route-settings label span'),'Use Iroh relays only','Utiliser uniquement les relais Iroh');
     local(document.querySelector('.connection-route-settings .field-hint'),
       'Disables direct connections. Relays can see your IP address and routing information. Web requests use your normal connection. Changing this setting locks Ochat.',

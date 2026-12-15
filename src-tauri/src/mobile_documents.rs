@@ -1,16 +1,18 @@
-//! Android's document picker owns all external paths. Only Rust and the
-//! activity exchange content URIs. The WebView never receives a file handle.
+//! Native pickers own external paths on both platforms. Only private copies
+//! are used by the shared validation, account and conversation checks.
 use super::*;
 use serde_json::json;
 use std::path::Path;
 
 const FILE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 
+#[cfg(target_os = "android")]
 struct Documents {
     handle: tauri::plugin::PluginHandle<tauri::Wry>,
     picker: Mutex<()>,
 }
 
+#[cfg(target_os = "android")]
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("ochat-documents")
         .setup(|app, api| {
@@ -24,6 +26,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+#[cfg(target_os = "android")]
 impl Documents {
     // Keep concurrent pickers and send confirmations from overlapping.
     async fn dialog<T: serde::de::DeserializeOwned>(
@@ -66,6 +69,7 @@ impl Document {
         Ok(Self { dir, path })
     }
 
+    #[cfg(target_os = "android")]
     fn token(&self) -> &str {
         self.dir.path().file_name().unwrap().to_str().unwrap()
     }
@@ -100,6 +104,7 @@ async fn pick_document(
         SelectionMode::Backup(revision) => (None, Some(revision.to_string())),
     };
     let mut doc = Document::new(app)?;
+    #[cfg(target_os = "android")]
     let name: Option<String> = app
         .state::<Documents>()
         .dialog(
@@ -110,6 +115,11 @@ async fn pick_document(
             }),
         )
         .await?;
+    #[cfg(target_os = "ios")]
+    let name = {
+        let _ = revision;
+        ios_documents::pick(app, doc.path(), mime == "image/*", limit).await?
+    };
     let Some(name) = name else {
         return Ok(None);
     };
@@ -148,13 +158,14 @@ async fn save_document<T: Send + 'static>(
     backup: bool,
     write: impl FnOnce(&Path) -> Reply<T> + Send + 'static,
 ) -> Reply<Option<T>> {
+    let name = chat_media_commands::document_name(name)?;
+    #[cfg(target_os = "android")]
     let mobile = app.state::<Documents>();
+    #[cfg(target_os = "android")]
     let uri: Option<String> = mobile
-        .dialog(
-            "createDocument",
-            json!({"name": chat_media_commands::document_name(name)?}),
-        )
+        .dialog("createDocument", json!({"name": name}))
         .await?;
+    #[cfg(target_os = "android")]
     let Some(uri) = uri else {
         return Ok(None);
     };
@@ -162,6 +173,12 @@ async fn save_document<T: Send + 'static>(
         return Err("Account changed".into());
     }
     let doc = Document::new(app)?;
+    #[cfg(target_os = "ios")]
+    let doc = {
+        let mut doc = doc;
+        doc.path = doc.dir.path().join(name);
+        doc
+    };
     let (doc, value) =
         tauri::async_runtime::spawn_blocking(move || write(doc.path()).map(|value| (doc, value)))
             .await
@@ -169,6 +186,14 @@ async fn save_document<T: Send + 'static>(
     if !Arc::ptr_eq(account, &vault(state).await?) {
         return Err("Account changed".into());
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = backup;
+        if !ios_documents::save(app, doc.path()).await? {
+            return Ok(None);
+        }
+    }
+    #[cfg(target_os = "android")]
     mobile
         .handle
         .run_mobile_plugin_async::<()>(
@@ -220,6 +245,7 @@ pub async fn choose_backup(
     )
 }
 
+#[cfg(target_os = "android")]
 pub(super) async fn cancel_backup_read(app: &tauri::AppHandle, revision: u64) {
     // This must bypass the modal picker guard, held until the stream ends.
     let _ = app
@@ -265,10 +291,13 @@ pub async fn send_file(
     } else {
         format!("Send to {destination}?\n\n{name}\n{size} bytes")
     };
+    #[cfg(target_os = "android")]
     let approved: bool = app
         .state::<Documents>()
         .dialog("confirmSend", json!({"french": french, "message": message}))
         .await?;
+    #[cfg(target_os = "ios")]
+    let approved = ios_documents::confirm(&app, &message, french).await?;
     if !approved {
         return Ok(false);
     }

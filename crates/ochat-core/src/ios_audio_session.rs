@@ -27,14 +27,13 @@ pub(super) fn activate(cancelled: &AtomicBool) -> Result<CallSession> {
         let session = AVAudioSession::sharedInstance();
         let category = AVAudioSessionCategoryPlayAndRecord.context("Duplex audio unavailable")?;
         let mode = AVAudioSessionModeVoiceChat.context("Voice chat unavailable")?;
-        // Follow connected wired/Bluetooth call headsets. DefaultToSpeaker
-        // applies only when there is no accessory, unlike a port override.
+        // Allow the user to switch back to the receiver. The foreground
+        // controls apply a temporary speaker override only on a built-in route.
         session
             .setCategory_mode_options_error(
                 category,
                 mode,
-                AVAudioSessionCategoryOptions::AllowBluetoothHFP
-                    | AVAudioSessionCategoryOptions::DefaultToSpeaker,
+                AVAudioSessionCategoryOptions::AllowBluetoothHFP,
             )
             .map_err(|_| anyhow!("Could not configure iPhone call audio"))?;
         // Bluetooth headsets may require lower rates. CPAL reads the actual

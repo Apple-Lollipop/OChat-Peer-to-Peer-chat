@@ -123,8 +123,14 @@ function windowAttentive() {return document.visibilityState!=='hidden' && (docum
 function readingRoom() {return unlocked && !historyWindow?.after && document.body.dataset.homeOpen!=='true' && document.body.dataset.voiceView!=='true' && !!selectedRoom && !historyLoading && !hasBlockingDialog() && windowAttentive() && (atBottom() || (pointerAttention() && latestMessageVisible()));}
 function reportView() {if(!tauri)return;invoke('chat_view',{room:unlocked?selectedRoom:null,channel:selectedChannel(),reading:readingRoom()}).catch(()=>{});}
 function scheduleRead() {queueRead(2000);}
-function readOnPointer() {
+function readOnPointer(event) {
   pointerAttentionUntil=Date.now()+3000;
+  // Removing the unread divider between touch-down and click moves the
+  // intended target under the finger. Complete the gesture before marking.
+  if(event?.pointerType==='touch' && event.type==='pointerdown'){
+    clearTimeout(readTimer);readTimer=null;
+    return;
+  }
   if(unread.has(selectedRoom) || attentionRooms.has(selectedRoom) || $('timeline').querySelector('.message.unread'))queueRead(0);
 }
 function queueRead(delay) {
@@ -568,6 +574,7 @@ function activeVoice() {
 }
 function renderDock() {
   const voice=activeVoice();$('voice-bar').hidden=!voice;$('voice-bar').classList.toggle('private-call',voice?.room?.capacity===2);const active=!!voice;
+  window.OchatMobileVoice?.sync(voice);
   $('stop-voice').hidden=!active;
   if(!voice){releaseTalk();$('voice-label').textContent='';$('voice-label').removeAttribute('title');$('voice-roster').replaceChildren();renderTalk();updateVoiceTimer();return;}
   $('voice-state').textContent=voice.call&&voice.call.status!=='active'?'Connecting…':'Voice connected';
@@ -579,7 +586,8 @@ function renderDock() {
   $('stop-voice').textContent=voice.call?'Hang up':'Leave';$('stop-voice').title=voice.call?'Hang up':'Leave voice';$('stop-voice').setAttribute('aria-label',$('stop-voice').title);
   $('mute-button').textContent=voice.muted?'Unmute':'Mute';$('voice-hint').textContent=voice.muted?'Microphone muted · listening only':settings?.audio.push_to_talk?(talkRoom?'Transmitting while held':'Push-to-talk · listening'):'Microphone active';
   $('mute-button').title=$('voice-hint').textContent;$('mute-button').setAttribute('aria-pressed',String(!!voice.muted));
-  if(window.OchatMobile?.ios){
+  if(window.OchatMobile?.ios && voice.call){
+    $('voice-roster').replaceChildren();
     if(voice.muted)$('voice-hint').textContent='Microphone muted';
     updateVoiceTimer();
     return;
@@ -589,6 +597,9 @@ function renderDock() {
 function hasBlockingDialog() {return [...document.querySelectorAll('dialog[open]')].some(dialog=>dialog.id==='emoji-dialog'&&dialog.classList.contains('emoji-popover')?false:dialog.id==='navigation-dialog'?navigationModal:dialog.id==='details-dialog'?detailsModal:true);}
 function closePanel(id,restore=true) {if(id==='navigation-dialog' && unlocked && window.innerWidth>=900)return;const dialog=$(id);if(!dialog?.open)return;if(!restore)panelOpeners.delete(id);dialog.close();}
 function prepareDialog(id) {
+  if(window.OchatMobile?.ios && ['settings-dialog','auth-dialog','recovery-dialog','reauth-dialog','password-dialog','invite-dialog','join-dialog','privacy-dialog'].includes(id)){
+    window.OchatMedia?.protectScreen();
+  }
   if(id!=='risibank-dialog')$('risibank-dialog')?.close();
   if(id!=='navigation-dialog')closePanel('navigation-dialog',false);
   if(id!=='room-actions-dialog')closePanel('room-actions-dialog',false);
@@ -706,7 +717,7 @@ function setAuthMode(mode) {
   $('replace-account').checked=false;
   const recoveryTitles = {'recover':'Recover your account','recover-key':'Choose a new password','reset-account':'Start over'};
   if(recoveryTitles[mode]){$('auth-title').textContent=recoveryTitles[mode];$('auth-description').textContent=mode==='reset-account'?'Delete this account on this device only.':'Choose how to regain access to Ochat.';}
-  $('auth-import').hidden = mode === 'import' || !!window.OchatMobile?.textOnly; $('auth-back').hidden = mode === 'create' || mode === 'unlock'; $('replace-row').hidden = !accountExists;
+  $('auth-import').hidden = mode === 'import'; $('auth-back').hidden = mode === 'create' || mode === 'unlock'; $('replace-row').hidden = !accountExists;
   window.OchatAccountRecovery?.modeChanged(mode);
   if($('auth-dialog').open)focusAuthMode(mode);
 }
@@ -831,7 +842,7 @@ function showRecovery(key, required) {
   $('recovery-confirm').checked=false;
   $('recovery-confirm-row').hidden=!required;
   $('recovery-done').disabled=required;
-  $('recovery-backup').hidden=!required || !!window.OchatMobile?.textOnly;
+  $('recovery-backup').hidden=!required;
   $('recovery-backup').disabled=true;
   show('recovery-dialog');
 }
@@ -840,6 +851,7 @@ async function lockAccount() {
   selectionRevision++;pendingSelection=null;composerScope=null;
   window.OchatFriendRecency?.reset();
   window.OchatVoiceMessages?.reset();
+  window.OchatMobileVoice?.sync(null);
   window.OchatStorage?.reset();
   window.OchatUpdates?.reset();window.OchatI18n?.use('system');
   window.OchatDiscordWebhook?.reset();
@@ -902,12 +914,11 @@ function render(next) {
   const key = JSON.stringify([selectedRoom,isActiveRoom(),state.name,state.avatar_hash,state.voice,state.voice_channel,state.channels,settings?.availability,state.speaking,members,friends]);
   if (key !== membersKey) { membersKey=key;const sorted=[...members].sort((a,b)=>Number(b.online!==false)-Number(a.online!==false)||a.name.localeCompare(b.name));const list=selectedRoom?[...sorted.filter(peer=>peer.online!==false),{id:state.id,name:state.name,self:true,tor_enabled:!!settings?.tor_enabled,avatar_hash:state.avatar_hash,voice:state.voice,voice_channel:state.voice_channel,availability:settings?.availability,speaking:state.speaking,online:isActiveRoom(),route:'self'},...sorted.filter(peer=>peer.online===false)]:[];syncKeyed($('members'),list,p=>p.id,createMember,updateMember);if(!list.length)emptyList($('members'),'No participants.');window.OchatProfiles?.groups(); }
   const privateRoom = room?.capacity === 2;
-  const unavailableCall = window.OchatMobile?.ios && !privateRoom;
   const otherVoice=activeVoice()?.room?.id!==selectedRoom ? activeVoice() : null;
   $('voice-button').textContent = privateRoom ? 'Call' : state.voice ? 'Voice connected' : 'Join voice';
-  $('voice-button').disabled = !!unavailableCall || state.permissions?.calls===false || !isActiveRoom() || state.voice || !!state.call || !!otherVoice || (privateRoom && !state.peers.length) || !!$('voice-button').dataset.busy;
+  $('voice-button').disabled = state.permissions?.calls===false || !isActiveRoom() || state.voice || !!state.call || !!otherVoice || (privateRoom && !state.peers.length) || !!$('voice-button').dataset.busy;
   $('voice-button').title=otherVoice?`Leave voice in ${conversationContext(otherVoice.room.id).title} first`:!isActiveRoom()?'Reconnect to use voice':privateRoom && !state.peers.length?'The other participant must be online':privateRoom?'Start a private call':'Join group voice';
-  $('voice-button').hidden = unavailableCall || (isActiveRoom() && state.voice);
+  $('voice-button').hidden = isActiveRoom() && state.voice;
   window.OchatCalls?.sync();
   const typing = isActiveRoom() ? peers.filter(p => p.typing && p.online!==false && p.id!==state.id).map(p => p.name) : [];
   if(window.OchatInteractions) window.OchatInteractions.typing(typing);
@@ -1346,7 +1357,7 @@ async function loadRoom(id, target = null) {
   historyLoading=true;window.OchatTimeline?.reset();
   previewObserver?.disconnect();const generation = ++historyGeneration; loadedRoom = id; shownMessages.clear(); $('timeline').replaceChildren();
   try{
-  const token=window.OchatMobile?.textOnly ? null : await invoke('begin_message_images');if(!unlocked||generation!==historyGeneration||selectedRoom!==id)return;imageRequestToken=Number.isSafeInteger(token)?token:null;
+  const token=await invoke('begin_message_images');if(!unlocked||generation!==historyGeneration||selectedRoom!==id)return;imageRequestToken=Number.isSafeInteger(token)?token:null;
   if (!id) { $('timeline').append(welcomeTemplate.cloneNode(true)); bindWelcome(); emojiEntries = []; historyLoading=false; reportView(); return; }
   const oldScope=draftKey(id);
   try{const view=await invoke('channel_view',{room:id});if(!unlocked || generation!==historyGeneration || selectedRoom!==id)return;if(Array.isArray(view?.channels)){archivedChannelViews.set(id,view.channels);window.OchatChannels?.setUnread(view.unread || {},view.channels);if(view.selected)archivedTextChannels.set(id,view.selected);else archivedTextChannels.delete(id);if(oldScope!==draftKey(id) && !snapshotFor(id))syncComposerDraft();}}catch{}
@@ -1554,7 +1565,7 @@ async function acceptFile(scope,accept) {
     try { return await invoke('receive_chat_media',scope); }
     catch (error) { if (/cannot be played in chat/.test(String(error))) { delete accept.dataset.inlineMedia; accept.textContent = 'Save file…'; } throw error; }
   }
-  return (!window.OchatAndroid && await invoke('resume_transfer',scope)) || await invoke('receive_file',scope);
+  return (!window.OchatMobile && await invoke('resume_transfer',scope)) || await invoke('receive_file',scope);
 }
 function attachHistoryMedia(){
   // History rendering yields between batches. A media player can only
@@ -1584,25 +1595,19 @@ function addFile(event,live) {
   if(voiceMessage && !declined)card.classList.add('voice-message-card');
   const label=voiceMessage?'Voice message':offer.name;
   card.append(el('strong','file-name',label),el('small','file-size',size(offer.size)));
-  if (window.OchatMobile?.textOnly) {
-    card.append(el('div','file-progress',uiCopy('Attachments are unavailable on iPhone.','Les pièces jointes sont indisponibles sur iPhone.')));
-    body.append(card);
-    appendEntry(row);
-    return true;
-  }
   const pending=live || liveOffers.has(messageKey(room,scope));
   const status=el('div','file-progress',declined?'File declined':received?'Received and verified':event.outgoing?'Offered to participants':pending?'Waiting for your approval':'Saved file offer · download may no longer be available');
   card.append(status,el('div','file-recipients'));
-  function saveAndroidCopy(){
-    if(!window.OchatAndroid || event.outgoing || voiceMessage || card.querySelector('.android-save'))return;
-    const save=el('button','secondary android-save',uiCopy('Save a copy','Enregistrer une copie'));
+  function saveMobileCopy(){
+    if(!window.OchatMobile || event.outgoing || voiceMessage || card.querySelector('.mobile-save'))return;
+    const save=el('button','secondary mobile-save',uiCopy('Save a copy','Enregistrer une copie'));
     save.onclick=()=>action(save,async()=>{
       if(await invoke('save_chat_media',{...scope,name:offer.name}))toast(uiCopy('Copy saved','Copie enregistrée'));
     });
     card.append(save);
   }
-  if(received && !declined)saveAndroidCopy();
-  else if(window.OchatAndroid && !event.outgoing && !declined)card._saveAndroidCopy=saveAndroidCopy;
+  if(received && !declined)saveMobileCopy();
+  else if(window.OchatMobile && !event.outgoing && !declined)card._saveMobileCopy=saveMobileCopy;
   if(!event.outgoing && !declined && !received && isActiveRoom()){
     const actions=el('div','file-actions'),inlineMedia=window.OchatChatMedia?.storesInline(offer);
     const accept=el('button','primary',inlineMedia?(voiceMessage?'Load voice message':'Download'):'Save file…');
@@ -1625,7 +1630,7 @@ function addFile(event,live) {
             notice.append(el('strong','',label),status);
             card.replaceWith(notice);window.OchatChatMedia?.remove(card);
           }
-        }else {status.textContent='Received and verified';saveAndroidCopy();}
+        }else {status.textContent='Received and verified';saveMobileCopy();}
       }finally{for(const control of actions.children)control.disabled=false;}
     });
     accept.onclick=()=>decide(accept,()=>acceptFile(scope,accept));
@@ -1659,7 +1664,6 @@ function filePeerStatus(card,peer,name,status) {
   row.textContent = `${name} · ${status}`;
 }
 function fileDecision(event) {
-  if (window.OchatMobile?.textOnly) return;
   for(const card of $('timeline').querySelectorAll('.file-card[data-outgoing="true"]')){
     if(card.dataset.fileId!==event.id)continue;
     const label=event.accepted?'Accepted':'Declined';
@@ -1667,7 +1671,6 @@ function fileDecision(event) {
   }
 }
 function transfer(event) {
-  if (window.OchatMobile?.textOnly) return;
   const labels={sending:'Sending',receiving:'Receiving',received:'Received and verified',sent:'Received and verified',failed:'Transfer interrupted or verification failed',paused:'Paused · click Resume download to continue'};
   const verifying=event.total>0 && event.bytes===event.total && ['receiving','sending'].includes(event.status);
   const text=verifying?(event.status==='receiving'?'Verifying integrity…':'Waiting for verification…'):labels[event.status] || event.status;
@@ -1685,13 +1688,13 @@ function transfer(event) {
     window.OchatChatRefresh?.progress(card,event,false);
     card.querySelector('.file-progress').textContent=`${event.name || event.peer} · ${status}`;
     if(event.status==='paused'){
-      const restart=card.querySelector('.restart-download');if(restart)restart.hidden=false;
-      const resume=card.querySelector('.file-actions .primary');if(resume)resume.textContent='Resume download';
+      const restart=card.querySelector('.restart-download');if(restart&&!window.OchatMobile)restart.hidden=false;
+      const resume=card.querySelector('.file-actions .primary');if(resume)resume.textContent=window.OchatMobile?uiCopy('Restart download','Relancer le téléchargement'):'Resume download';
     }
     if(event.status==='received'){
       card.dataset.resolved='received';
       card.querySelector('.file-actions')?.remove();
-      card._saveAndroidCopy?.();
+      card._saveMobileCopy?.();
       window.OchatChatMedia?.received(card);
     }
   }
@@ -1762,13 +1765,12 @@ async function refreshDevices(initial=false) {
   }
   translateDeviceOptions();
 }
-let microphoneTestRevision=0,androidMicTest='idle';
+let microphoneTestRevision=0,mobileMicTest='idle';
 function stopSettingsMicrophoneTest(){
-  if (window.OchatMobile?.textOnly) return;
   ++microphoneTestRevision;
-  if(window.OchatAndroid){
-    if(androidMicTest==='idle')return;
-    androidMicTest='idle';
+  if(window.OchatMobile){
+    if(mobileMicTest==='idle')return;
+    mobileMicTest='idle';
     $('microphone-level').value=0;
     $('stop-test').hidden=true;
     $('test-microphone').disabled=false;
@@ -1790,17 +1792,16 @@ async function openSettings(section=window.OchatPersonalization?.hasBioDraft()?'
   window.OchatPersonalization?.settingsOpened();
   show('settings-dialog');
   window.OchatSettings?.select(section);
-  if (window.OchatMobile?.textOnly) return;
-  if (!window.OchatAndroid) await refreshDevices(true);
+  if (!window.OchatMobile) await refreshDevices(true);
   if (!unlocked || generation !== sessionGeneration || !$('settings-dialog').open) return;
   clearInterval(audioPoll); audioPoll = setInterval(async () => {
     if (!unlocked || !$('settings-dialog').open) return;
-    if (window.OchatAndroid && androidMicTest!=='active') return;
+    if (window.OchatMobile && mobileMicTest!=='active') return;
     const revision=microphoneTestRevision;
     try {
       const status = await invoke('audio_status');
       if (!unlocked || generation !== sessionGeneration || revision!==microphoneTestRevision || !$('settings-dialog').open) return;
-      if (window.OchatAndroid && !status.testing) androidMicTest='idle';
+      if (window.OchatMobile && !status.testing) mobileMicTest='idle';
       $('microphone-level').value = status.level;if($('microphone-detection'))$('microphone-detection').textContent=status.speaking?'Speech detected':'Waiting for speech'; $('stop-test').hidden = !status.testing;
       $('test-microphone').disabled = status.testing || state.voice || !!state.call;
       $('test-description').textContent = status.testing ? (status.phase===2?'Original microphone audio…':status.phase===3?'Processed microphone audio…':'Recording five seconds locally…') : 'Records five seconds locally, then plays Original followed by Processed audio. Nothing is sent or saved.';
@@ -2035,7 +2036,12 @@ $('message').addEventListener('keydown',event => {
     if(!event.repeat)$('composer').requestSubmit();
   }
 });
-$('timeline').addEventListener('scroll',scheduleRead);window.addEventListener('focus',scheduleRead);document.addEventListener('focusin',scheduleRead);document.addEventListener('click',scheduleRead);$('conversation-panel').addEventListener('pointerdown',readOnPointer,true);window.addEventListener('blur',()=>{pointerAttentionUntil=0;clearTimeout(readTimer);readTimer=null;reportView();});document.addEventListener('visibilitychange',()=>{reportView();scheduleRead();});
+$('timeline').addEventListener('scroll',scheduleRead);window.addEventListener('focus',scheduleRead);document.addEventListener('focusin',scheduleRead);document.addEventListener('click',scheduleRead);$('conversation-panel').addEventListener('pointerdown',readOnPointer,true);
+$('conversation-panel').addEventListener('click',event=>{
+  if(window.OchatMobile || event.pointerType==='touch')readOnPointer(event);
+},true);
+$('conversation-panel').addEventListener('pointercancel',scheduleRead);
+window.addEventListener('blur',()=>{pointerAttentionUntil=0;clearTimeout(readTimer);readTimer=null;reportView();});document.addEventListener('visibilitychange',()=>{reportView();scheduleRead();});
 $('cancel-reply').onclick=()=>{replyDrafts.delete(draftKey());renderReply();$('message').focus();};
 $('latest-messages').onclick=()=>action($('latest-messages'),()=>loadRoom(selectedRoom));
 $('search-button').onclick=()=>{
@@ -2275,14 +2281,14 @@ $('settings-cancel').onclick = () => { applyTheme(settings.theme); $('settings-d
 $('settings-dialog').addEventListener('close',() => { stopAudioPoll(); if (settings) applyTheme(settings.theme); });
 $('test-microphone').onclick = () => action($('test-microphone'),async()=>{
   const revision=++microphoneTestRevision,generation=sessionGeneration;
-  if(window.OchatAndroid)androidMicTest='starting';
+  if(window.OchatMobile)mobileMicTest='starting';
   try{
     await invoke('test_microphone',{settings:readSettings()});
   }catch(error){
-    if(window.OchatAndroid && revision===microphoneTestRevision)androidMicTest='idle';
+    if(window.OchatMobile && revision===microphoneTestRevision)mobileMicTest='idle';
     throw error;
   }
-  if(window.OchatAndroid && revision===microphoneTestRevision)androidMicTest='active';
+  if(window.OchatMobile && revision===microphoneTestRevision)mobileMicTest='active';
   // A slow device can finish starting after the user left the Audio panel.
   if(unlocked && generation===sessionGeneration && revision!==microphoneTestRevision)await stopSettingsMicrophoneTest();
 });
@@ -2343,13 +2349,14 @@ async function openEmojis(custom,scope='room',compact=$('emoji-dialog').classLis
 function renderEmojiLibrary() {
   $('custom-grid').replaceChildren(); $('add-emoji').disabled = (emojiScope==='room' && !isActiveRoom()) || emojiEntries.length >= 100; $('emoji-library-hint').textContent=emojiScope==='personal'?'Your private library. Only emojis used in sent messages are shared. A personal shortcut takes priority over a room emoji with the same name.':'Shared room library. Everyone can add, rename or remove emojis. Existing messages keep their images.'; $('add-emoji').textContent=emojiScope==='personal'?'Add personal photo emoji…':'Add to room library…';
   if (!emojiEntries.length) $('custom-grid').append(el('p','empty-small',emojiScope==='personal'?'Your personal library is empty.':selectedRoom ? 'No custom emojis in this room yet.' : 'Open a room to use its shared library.'));
-  for (const entry of (window.OchatPersonalization?.recentEntries(emojiEntries) || emojiEntries)) { const row = el('div','emoji-library-row'),choose = el('button','emoji-library-choose'); customImage(entry,choose); choose.append(el('span','',`:${entry.name}:`)); choose.disabled=!isActiveRoom(); choose.onclick = () => {let chosen=chosenDraftEmojis.get(draftKey());if(!chosen){chosen=new Map();chosenDraftEmojis.set(draftKey(),chosen);}chosen.set(entry.name,{name:entry.name,hash:entry.hash});insertEmoji(`:${entry.name}:`);}; row.append(choose); if(window.OchatMobile?.textOnly){$('custom-grid').append(row);continue;} const rename = el('button','text-button','Rename'),remove = el('button','text-button danger','Remove'); rename.disabled = remove.disabled = emojiScope==='room' && !isActiveRoom(); rename.onclick = () => { editingEmoji = entry; $('emoji-name').value = entry.name; $('emoji-edit-title').textContent = emojiScope==='personal'?'Rename personal emoji':'Rename room emoji'; $('emoji-edit-submit').textContent = 'Rename'; show('emoji-edit-dialog'); }; remove.onclick = () => confirm(emojiScope==='personal'?'Remove personal emoji?':'Remove this room emoji?',emojiScope==='personal'?'Existing sent messages keep their image.':`Everyone will see this change. Existing messages keep the image for :${entry.name}:.`,'Remove emoji',async () => { const scope=emojiScope;await invoke(scope==='personal'?'edit_personal_emoji':'edit_emoji',{id:entry.id,name:entry.name,removed:true}); if(scope==='personal' && unlocked){const generation=sessionGeneration;const entries=await invoke('personal_emojis');if(unlocked && generation===sessionGeneration){emojiEntries=entries;renderEmojiLibrary();}} }); row.append(rename,remove); $('custom-grid').append(row); }
+  for (const entry of (window.OchatPersonalization?.recentEntries(emojiEntries) || emojiEntries)) { const row = el('div','emoji-library-row'),choose = el('button','emoji-library-choose'); customImage(entry,choose); choose.append(el('span','',`:${entry.name}:`)); choose.disabled=!isActiveRoom(); choose.onclick = () => {let chosen=chosenDraftEmojis.get(draftKey());if(!chosen){chosen=new Map();chosenDraftEmojis.set(draftKey(),chosen);}chosen.set(entry.name,{name:entry.name,hash:entry.hash});insertEmoji(`:${entry.name}:`);}; row.append(choose); const rename = el('button','text-button','Rename'),remove = el('button','text-button danger','Remove'); rename.disabled = remove.disabled = emojiScope==='room' && !isActiveRoom(); rename.onclick = () => { editingEmoji = entry; $('emoji-name').value = entry.name; $('emoji-edit-title').textContent = emojiScope==='personal'?'Rename personal emoji':'Rename room emoji'; $('emoji-edit-submit').textContent = 'Rename'; show('emoji-edit-dialog'); }; remove.onclick = () => confirm(emojiScope==='personal'?'Remove personal emoji?':'Remove this room emoji?',emojiScope==='personal'?'Existing sent messages keep their image.':`Everyone will see this change. Existing messages keep the image for :${entry.name}:.`,'Remove emoji',async () => { const scope=emojiScope;await invoke(scope==='personal'?'edit_personal_emoji':'edit_emoji',{id:entry.id,name:entry.name,removed:true}); if(scope==='personal' && unlocked){const generation=sessionGeneration;const entries=await invoke('personal_emojis');if(unlocked && generation===sessionGeneration){emojiEntries=entries;renderEmojiLibrary();}} }); row.append(rename,remove); $('custom-grid').append(row); }
 }
 $('emoji-button').onclick = (event) => {if($('emoji-dialog').open&&$('emoji-dialog').classList.contains('emoji-popover')){$('emoji-dialog').close();return;}return action($('emoji-button'),() => openEmojis(false,'room',true,event?.detail===0));}; $('shared-emojis-button').onclick = () => action($('shared-emojis-button'),() => openEmojis(true)); $('unicode-tab').onclick = () => setEmojiTab(false); $('custom-tab').onclick = () => action($('custom-tab'),()=>openEmojis(true,'room')); $('personal-tab').onclick=()=>action($('personal-tab'),()=>openEmojis(true,'personal')); $('my-emojis-button').onclick=()=>action($('my-emojis-button'),()=>openEmojis(true,'personal'));
 $('add-emoji').onclick = () => { editingEmoji = null; $('emoji-name').value = ''; $('emoji-edit-title').textContent = emojiScope==='personal'?'Add personal emoji':'Add room emoji'; $('emoji-edit-submit').textContent = 'Choose photo…'; show('emoji-edit-dialog'); };
 $('emoji-edit-form').onsubmit = event => { event.preventDefault(); formAction(event.currentTarget,async () => { if (emojiScope==='room' && !isActiveRoom()) throw new Error('Reconnect to this room to edit its shared library.'); const scope=emojiScope,generation=sessionGeneration; const name = $('emoji-name').value.trim(); if (editingEmoji) await invoke(scope==='personal'?'edit_personal_emoji':'edit_emoji',{id:editingEmoji.id,name,removed:false}); else if (!await invoke(scope==='personal'?'import_personal_emoji':'import_emoji',{name})) return; if(!unlocked || generation!==sessionGeneration)return; $('emoji-edit-dialog').close(); emojiEntries = scope==='personal'?await invoke('personal_emojis'):await invoke('room_emojis',{room:selectedRoom}); if(unlocked && generation===sessionGeneration)renderEmojiLibrary(); }); };
 
 async function handleEvent(event) {
+  if(event.type==='audio_route'){if(unlocked)window.OchatMobileVoice?.changed(event);return;}
   if(event.type==='screen_viewers_changed'||event.type==='share_toolbar'){
     if(unlocked)window.OchatAudience?.event(event);
     return;
@@ -2357,7 +2364,7 @@ async function handleEvent(event) {
   if (event.type === 'unlock_progress') { if (!unlocked) unlockStage(event.stage); return; }
   window.OchatWorkspace?.onEvent(event);
   window.OchatProductivity?.onEvent(event);
-  if(event.type==='native_screen_frame' || event.type==='native_screen_stopped' || event.type==='visual_available' || event.type==='visual_keyframe' || event.type==='visual_frame' || event.type==='visual_stopped' || event.type==='visual_tick' || event.type==='visual_packet' || event.type==='system_audio_state'){if(unlocked && !deletedRooms.has(event.room))window.OchatFeatures?.mediaEvent(event);return;}
+  if(event.type==='native_camera_frame' || event.type==='native_camera_stopped' || event.type==='native_screen_frame' || event.type==='native_screen_stopped' || event.type==='visual_available' || event.type==='visual_keyframe' || event.type==='visual_frame' || event.type==='visual_stopped' || event.type==='visual_tick' || event.type==='visual_packet' || event.type==='system_audio_state'){if(unlocked && !deletedRooms.has(event.room))window.OchatFeatures?.mediaEvent(event);return;}
   if(event.type==='message_updated'){if(!unlocked || deletedRooms.has(event.room))return;rememberUpdate(event.update);applyMessageUpdate(event.update);refreshActivity().catch(()=>{});if(collectionRoom===event.room && $('collection-dialog').open){collectionEntries=collectionEntries.map(e=>e.event.type==='message'?{...e,event:projectedEvent({...e.event,room:e.room})}:e).filter(e=>!e.event.deleted);renderCollection();}return;}
   if(event.type==='delivery_changed'){if(unlocked && event.room===selectedRoom)refreshDeliveries(event.room).catch(toast);return;}
   if(event.type==='friends_changed'){if(unlocked){await refreshFriends();refreshActivity().catch(()=>{});}return;}
@@ -2436,7 +2443,7 @@ async function handleEvent(event) {
     }
   }
   else if (event.type === 'member_joined' || event.type === 'member_left') { if (showLiveEntry(event)) addJoinNotice(event); }
-  else if (event.type === 'file_offered') { if (!window.OchatMobile?.textOnly && !event.outgoing && !event.resolved) liveOffers.set(messageKey(event.room,toolReference(event)),event); if (showLiveEntry(event) && isActiveRoom()) addFile(event,true); }
+  else if (event.type === 'file_offered') { if (!event.outgoing && !event.resolved) liveOffers.set(messageKey(event.room,toolReference(event)),event); if (showLiveEntry(event) && isActiveRoom()) addFile(event,true); }
   else if (event.type === 'transfer') { if (inSelectedChannel(event)) transfer(event); }
   else if (event.type === 'file_decision') { if (inSelectedChannel(event)) fileDecision(event); }
   else if (event.type === 'emoji_bank') { if (event.room === selectedRoom) { if(emojiScope==='room'){emojiEntries = event.entries; renderEmojiLibrary();} } }
@@ -2921,7 +2928,7 @@ window.OchatFeatures?.init({invoke:(command,args)=>command==='send_dropped_files
 
 window.OchatChannels?.init({invoke,toast,show,confirm,releaseTalk,selectText:selectTextChannel,context:()=>({unlocked,generation:sessionGeneration,room:selectedRoom,tor_enabled:!!settings?.tor_enabled,voice:activeVoice(),state:snapshotFor(selectedRoom)}),refresh:async()=>{const generation=sessionGeneration;const snapshots=await invoke('room_snapshots');if(!unlocked || generation!==sessionGeneration)return;for(const snapshot of snapshots){if(snapshot.room){roomSnapshots.set(snapshot.room.id,snapshot);if(snapshot.room.id===selectedRoom)state=snapshot;}}render();},profile:peer=>showPeer(peer.id,peer.name,selectedRoom),avatar:(node,peer)=>profileAvatar(node,peer.name,peer.avatar_hash,peer.id)});
 
-window.OchatGifPicker?.init({invoke:(command,args)=>['send_risibank_image','send_saved_image'].includes(command)?invokeImage(command,args):invoke(command,args),toast,show,context:()=>({unlocked,generation:sessionGeneration,room:selectedRoom,channel:selectedChannel(),replyTo:replyDrafts.get(draftKey()) || null})});
+window.OchatGifPicker?.init({invoke:(command,args)=>['send_risibank_image','send_saved_image','send_clipboard_image'].includes(command)?invokeImage(command,args):invoke(command,args),toast,show,context:()=>({unlocked,generation:sessionGeneration,room:selectedRoom,channel:selectedChannel(),replyTo:replyDrafts.get(draftKey()) || null})});
 window.OchatPersonalization?.init({contactPresence,invoke:(command,args)=>command==='send_clipboard_image'?invokeImage(command,args):invoke(command,args),toast,show,profileAvatar,insert:insertEmoji,emojis:unicodeEmojis,context:()=>({unlocked,generation:sessionGeneration,state,settings,imageToken:imageRequestToken,room:selectedRoom,channel:selectedChannel(),replyTo:replyDrafts.get(draftKey()) || null}),refresh:async()=>{const generation=sessionGeneration,next=await invoke('snapshot');if(unlocked&&generation===sessionGeneration){state=next;render();}},privateUnread:()=>allRooms().filter(r=>r.capacity===2).reduce((sum,r)=>sum+(unread.get(r.id)||0),0),commonRooms:peer=>allRooms().filter(r=>r.capacity!==2 && (snapshotFor(r.id)?.members || roomMembers.get(r.id) || []).some(m=>m.id===peer)).map(r=>r.name)});
 
 function fillSearchChannels(room=selectedRoom){const select=$('search-channel');select.replaceChildren();const all=el('option','','All channels');all.value='';select.append(all);for(const channel of channelContextFor(room)?.channels || []){if(channel.kind!=='text')continue;const option=el('option','','# '+channel.name);option.value=channel.id;select.append(option);}select.disabled=select.options.length<=1;}
@@ -2974,13 +2981,14 @@ window.OchatProfiles?.init({closed:()=>{inspectedPeer=null;renderPeerCard();},to
 window.OchatCommunity?.init();
 window.OchatEmoji?.init();
 
-if (!window.OchatMobile?.textOnly) window.OchatPhotoCrop?.init({invoke,toast,context:()=>({unlocked,generation:sessionGeneration})});
+window.OchatPhotoCrop?.init({invoke,toast,context:()=>({unlocked,generation:sessionGeneration})});
 
 window.OchatUpdates?.init({invoke,toast,openExternalLink,context:()=>({unlocked,generation:sessionGeneration,settings})});
 
 window.OchatDiscordWebhook?.init({invoke,context:()=>({unlocked,generation:sessionGeneration})});
 window.OchatFriendRecency?.init({invoke,promote:promotePrivateConversation,context:()=>({unlocked,friends})});
 
+window.OchatMobileVoice?.init({invoke,toast});
 window.OchatVoiceMessages?.init({
   invoke, error: error => toast(String(error?.message || error)),
   context: () => ({unlocked, room:selectedRoom, channel:selectedChannel(), connected:!!selectedRoom && isActiveRoom() && (state?.room?.capacity===2 || !!selectedChannel()), voice:[...roomSnapshots.values()].some(s => s.voice || s.call)})

@@ -66,9 +66,7 @@ for number in "${builds[@]}"; do
   if [[ $component == client ]]; then
     test -n "$(read_plist NSLocalNetworkUsageDescription)"
     test -n "$(read_plist NSMicrophoneUsageDescription)"
-    if read_plist NSCameraUsageDescription >/dev/null 2>&1; then
-      echo "Unexpected camera permission"; exit 1
-    fi
+    test -n "$(read_plist NSCameraUsageDescription)"
   fi
   if [[ $target == aarch64 ]]; then
     file="$name-$version-$number-unsigned.ipa"

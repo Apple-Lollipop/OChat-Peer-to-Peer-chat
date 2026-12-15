@@ -63,7 +63,7 @@
     'channel-move-down':'down','channel-delete':'trash','block-profile-peer':'block'
   };
   for (const [id,name] of Object.entries(symbols)) icon($(id),name);
-  for (const [id,name] of [['attach-button','attach'],['formatting-toggle','format']]) {
+  for (const [id,name] of [['attach-button','attach'],['photo-button','media'],['formatting-toggle','format']]) {
     icon(document.querySelector('#composer-add-menu [data-control="'+id+'"]'),name);
   }
   function decorateMessages(list) {

@@ -1,6 +1,10 @@
 #import <Network/Network.h>
 #import <UIKit/UIKit.h>
 
+_Bool ochat_is_active(void) {
+    return UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+}
+
 // One monitor for the lifetime of the app. No polling and no network traffic.
 // The Rust callback resolves the currently unlocked session on each change.
 void ochat_watch_network(void (*changed)(void)) {
@@ -34,7 +38,10 @@ void ochat_watch_network(void (*changed)(void)) {
 }
 @end
 
+extern void ochat_document_view(void *view);
+
 void ochat_install_privacy_cover(void *webview) {
+    ochat_document_view(webview);
     UIView *view = (__bridge UIView *)webview;
     OchatPrivacyCover *cover = [[OchatPrivacyCover alloc] initWithFrame:view.bounds];
     cover.backgroundColor = UIColor.systemBackgroundColor;

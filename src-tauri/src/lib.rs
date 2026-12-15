@@ -24,10 +24,12 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 mod account_recovery_commands;
 #[cfg(target_os = "android")]
-mod android_documents;
-#[cfg(target_os = "android")]
 mod android_notifications;
 mod backup_selection;
+#[cfg(target_os = "ios")]
+mod ios_documents;
+#[cfg(mobile)]
+mod mobile_documents;
 use account_recovery_commands::*;
 mod capture_permissions;
 mod channel_commands;
@@ -43,6 +45,8 @@ mod ios_privacy;
 mod ios_ring;
 #[cfg(all(target_os = "ios", target_abi = "sim"))]
 mod ios_smoke;
+#[cfg(any(target_os = "ios", test))]
+mod ios_visual;
 mod locale;
 use discord_commands::*;
 #[cfg(desktop)]
@@ -67,6 +71,8 @@ mod screen_sources;
 use screen_sources::*;
 #[cfg(target_os = "android")]
 mod android_audio;
+#[cfg(any(mobile, test))]
+mod mobile_audio;
 mod voice_message_commands;
 use voice_message_commands::*;
 mod chat_media_commands;
@@ -143,6 +149,8 @@ struct Effects {
     discord_gate: ochat_core::discord_webhook::Gate,
     discord_cancel: SyncMutex<tokio_util::sync::CancellationToken>,
     linux_screen: SyncMutex<Option<linux_screen::Capture>>,
+    #[cfg(any(target_os = "ios", test))]
+    ios_camera: SyncMutex<Option<linux_screen::Capture>>,
     #[cfg(desktop)]
     screen_sources: screen_sources::Screens,
     capture_permissions: capture_permissions::CapturePermissions,
@@ -161,7 +169,6 @@ struct Effects {
     last_ping: SyncMutex<MessageSoundGate>,
     #[cfg(desktop)]
     ping: SyncMutex<Option<Arc<AtomicBool>>>,
-    #[cfg(desktop)]
     cue_preview: SyncMutex<Option<Arc<AtomicBool>>>,
     test: SyncMutex<Option<TestRun>>,
     recording: SyncMutex<Option<voice_message_commands::Recording>>,
@@ -185,6 +192,10 @@ impl Effects {
         }
     }
     fn stop_all(&self) {
+        #[cfg(any(target_os = "ios", test))]
+        if let Some(capture) = self.ios_camera.lock().unwrap().take() {
+            capture.stop();
+        }
         if let Some(capture) = self.linux_screen.lock().unwrap().take() {
             capture.stop();
         }
@@ -194,6 +205,9 @@ impl Effects {
         self.image_epoch.fetch_add(1, Ordering::SeqCst);
         *self.view.lock().unwrap() = (None, None, false);
         self.stop_test();
+        if let Some(cancel) = self.cue_preview.lock().unwrap().take() {
+            cancel.store(true, Ordering::Release);
+        }
         #[cfg(desktop)]
         self.stop_desktop();
     }
@@ -202,9 +216,6 @@ impl Effects {
         self.screen_sources.clear();
         self.stop_ring();
         if let Some(cancel) = self.ping.lock().unwrap().take() {
-            cancel.store(true, Ordering::Release);
-        }
-        if let Some(cancel) = self.cue_preview.lock().unwrap().take() {
             cancel.store(true, Ordering::Release);
         }
     }
@@ -502,7 +513,6 @@ async fn attach(
     let mut events = node.subscribe();
     #[cfg(target_os = "android")]
     let notification_session = android_notifications::begin(&app).await;
-    #[cfg(any(desktop, target_os = "android"))]
     let effects = state.effects.clone();
     #[cfg(any(desktop, target_os = "android"))]
     let bridge_node = node.clone();
@@ -512,6 +522,8 @@ async fn attach(
     let bridge = tauri::async_runtime::spawn(async move {
         #[cfg(target_os = "android")]
         let mut incoming = None;
+        #[cfg(target_os = "android")]
+        let mut voice_room = None;
         loop {
             match events.recv().await {
                 Ok(event) => {
@@ -526,13 +538,27 @@ async fn attach(
                         }
                         _ => {
                             desktop::record(&bridge_vault, &event);
-                            #[cfg(target_os = "android")]
+                            #[cfg(any(target_os = "android", target_os = "ios"))]
                             if matches!(&event, Event::RoomState { snapshot } if snapshot.voice || snapshot.call.is_some())
                             {
                                 effects.stop_local_audio();
                             }
                             #[cfg(desktop)]
                             effects.event(&event, &bridge_node, &app);
+                            // End Android communication mode even if the UI
+                            // is suspended at the time of a remote hangup.
+                            #[cfg(target_os = "android")]
+                            if let Event::RoomState { snapshot } = &event
+                                && let Some(room) = snapshot.room.as_ref()
+                            {
+                                if snapshot.voice {
+                                    voice_room = Some(room.id);
+                                } else if voice_room == Some(room.id) {
+                                    voice_room = None;
+                                    let _ = android_audio::route(&app, Some(room.id), None, false)
+                                        .await;
+                                }
+                            }
                             #[cfg(target_os = "android")]
                             android_notifications::event(
                                 &app,
@@ -631,6 +657,10 @@ async fn lock_account(_app: tauri::AppHandle, state: State<'_, DesktopState>) ->
     desktop::close_controls(&app, &state);
     let _guard = state.account_guard.lock().await;
     state.effects.stop_all();
+    #[cfg(target_os = "ios")]
+    let _ = mobile_audio::route(&_app, None, None, false).await;
+    #[cfg(target_os = "android")]
+    android_audio::release_all(&_app).await;
     #[cfg(desktop)]
     let _ = app.notification().remove_all_active();
     #[cfg(target_os = "android")]
@@ -755,7 +785,7 @@ async fn clear_backup_selection(
     #[cfg(target_os = "android")]
     {
         let revision = state.pending_backup.lock().await.cancel();
-        android_documents::cancel_backup_read(&_app, revision).await;
+        mobile_documents::cancel_backup_read(&_app, revision).await;
     }
     #[cfg(not(target_os = "android"))]
     state.pending_backup.lock().await.take();
@@ -783,9 +813,9 @@ async fn import_backup(
     let recovery_key = zeroize::Zeroizing::new(recovery_key);
     let password = zeroize::Zeroizing::new(password);
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let selected = path.path();
-        #[cfg(not(target_os = "android"))]
+        #[cfg(desktop)]
         let selected = path.as_path();
         backup_selection::validate(selected)?;
         Vault::import(&dir, selected, &recovery_key, &password, replace)
@@ -1067,7 +1097,9 @@ async fn hold_to_talk(
     let node = node(&state).await?;
     #[cfg(target_os = "android")]
     let focused = pressed && android_audio::focused(&app).await;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    let focused = pressed && ios_privacy::active(&app).await;
+    #[cfg(desktop)]
     let focused = app
         .get_webview_window("main")
         .is_some_and(|w| w.is_focused().unwrap_or(false));
@@ -1117,9 +1149,9 @@ fn chat_view(
 ) {
     *state.effects.view.lock().unwrap() = (room, channel, reading);
 }
-#[cfg(desktop)]
 #[tauri::command]
 async fn preview_call_sound(
+    _app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     cue: audio::CallCue,
     volume: f32,
@@ -1148,6 +1180,9 @@ async fn preview_call_sound(
     if gain == 0.0 {
         return Ok(());
     }
+    #[cfg(target_os = "ios")]
+    return ios_ring::preview(&_app, cue, gain, cancel);
+    #[cfg(not(target_os = "ios"))]
     tauri::async_runtime::spawn_blocking(move || {
         audio::play_output(cue.samples(), device, gain, cancel, false)
     })
@@ -1537,12 +1572,7 @@ async fn save_settings(
     let app = _app;
     settings.validate().map_err(error)?;
     #[cfg(target_os = "ios")]
-    {
-        ios_commands::check_network(&settings)?;
-        if webhook.is_some() {
-            return Err("Webhooks are unavailable on this iPhone build".into());
-        }
-    }
+    ios_commands::check_network(&settings)?;
     let account = node(&state).await?;
     let old = account.settings();
     let pending = if let Some(draft) = webhook {
@@ -1667,7 +1697,9 @@ async fn test_microphone(
     settings.validate().map_err(error)?;
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&app, &state).await?;
-    #[cfg(target_os = "android")]
+    #[cfg(target_os = "ios")]
+    let _guard = ios_audio::authorize(&app, &state).await?;
+    #[cfg(mobile)]
     if state.effects.recording.lock().unwrap().is_some() {
         return Err("Finish your voice message before testing the microphone".into());
     }
@@ -1708,6 +1740,8 @@ fn stop_microphone_test(state: State<'_, DesktopState>) {
 async fn start_voice(_app: tauri::AppHandle, state: State<'_, DesktopState>) -> Reply<()> {
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&_app, &state).await?;
+    #[cfg(target_os = "ios")]
+    let _guard = ios_audio::authorize(&_app, &state).await?;
     state.effects.stop_test();
     node(&state)
         .await?
@@ -1906,7 +1940,7 @@ pub fn run() {
         .setup(ios_privacy::setup)
         .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android_documents::plugin());
+    let builder = builder.plugin(mobile_documents::plugin());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_audio::plugin());
     #[cfg(target_os = "android")]
@@ -2045,6 +2079,8 @@ pub fn run() {
             #[cfg(not(target_os = "ios"))]
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 start_voice_message,
+                #[cfg(target_os = "android")]
+                mobile_audio::set_audio_route,
                 voice_message_status,
                 finish_voice_message,
                 cancel_voice_message,
@@ -2168,9 +2204,9 @@ pub fn run() {
                 #[cfg(desktop)]
                 choose_backup,
                 #[cfg(target_os = "android")]
-                android_documents::export_backup,
+                mobile_documents::export_backup,
                 #[cfg(target_os = "android")]
-                android_documents::choose_backup,
+                mobile_documents::choose_backup,
                 clear_backup_selection,
                 import_backup,
                 snapshot,
@@ -2219,7 +2255,6 @@ pub fn run() {
                 android_notifications::android_notification_status,
                 #[cfg(target_os = "android")]
                 android_notifications::android_connection_service,
-                #[cfg(desktop)]
                 preview_call_sound,
                 delete_room,
                 forget_room,
@@ -2234,9 +2269,9 @@ pub fn run() {
                 #[cfg(desktop)]
                 receive_file,
                 #[cfg(target_os = "android")]
-                android_documents::send_file,
+                mobile_documents::send_file,
                 #[cfg(target_os = "android")]
-                android_documents::receive_file,
+                mobile_documents::receive_file,
                 reject_file,
                 get_settings,
                 set_room_illustration,

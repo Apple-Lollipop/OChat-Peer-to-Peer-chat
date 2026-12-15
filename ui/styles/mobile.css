@@ -6,13 +6,12 @@
 }
 .ochat-mobile body.discord-shell :is(
   .window-controls,.resize-panel,#quick-switcher kbd,#command-palette > .field-hint,
-  #talk-key + .field-hint,#open-mic-hint,#update-settings,#discord-webhook-settings,
+  #talk-key + .field-hint,#open-mic-hint,#update-settings,
   #workspace-focus,#workspace-restore,#rail-mode,
   label:has(#workspace-technical_status,#workspace-focus_mode,#workspace-room_rail),
   #settings-panel-workspace > .field-hint,.pref-row:has(#window-opacity)
 ) {display:none!important}
 .ochat-mobile :is(.file-actions,.transfer-actions){flex-wrap:wrap}
-.ochat-mobile .file-card:has(.chat-media-save) .android-save {display:none}
 .ochat-mobile body.discord-shell .app-header {
   min-height:48px;
   padding-inline:8px;

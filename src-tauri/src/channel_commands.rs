@@ -11,6 +11,8 @@ pub async fn join_voice_channel(
 ) -> Reply<()> {
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&_app, &state).await?;
+    #[cfg(target_os = "ios")]
+    let _guard = ios_audio::authorize(&_app, &state).await?;
     state.effects.stop_test();
     #[cfg(desktop)]
     state.effects.capture_permissions.clear();
@@ -50,10 +52,6 @@ pub async fn create_channel(
     name: String,
     kind: ChannelKind,
 ) -> Reply<Channel> {
-    #[cfg(target_os = "ios")]
-    if kind != ChannelKind::Text {
-        return Err("Only text channels can be created on this iPhone build".into());
-    }
     node(&state)
         .await?
         .create_channel(room, &name, kind)

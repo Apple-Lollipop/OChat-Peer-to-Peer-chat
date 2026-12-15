@@ -1,6 +1,5 @@
 /* Native desktop interactions and ephemeral visual media. No browser storage. */
 (() => {
-  if (window.OchatMobile?.textOnly) return;
   const $=id=>document.getElementById(id);
   let api,epoch=0,recording=null,recordModifier=null,recordModifierValue=null,recordTimer=null,recordEpoch=0,volumeTarget=null,pendingDrop=null,videoCollapsed=false;
   const recordModifiers=new Set();
@@ -159,8 +158,8 @@
   window.OchatFeatures={sync,reset,mediaEvent,profile,drop,fillShortcuts(settings){stopRecording();for(const key of ['microphone','deafen'])labelShortcut(key+'-shortcut',settings[key+'_shortcut']);},readShortcuts(){return {microphone_shortcut:$('microphone-shortcut-input').value.trim() || null,deafen_shortcut:$('deafen-shortcut-input').value.trim() || null};},
     init(callbacks){
       api=callbacks;
-      const native=window.OchatAndroid ? null : window.__TAURI__?.window?.getCurrentWindow?.();
-      if (!window.OchatAndroid) {
+      const native=window.OchatMobile ? null : window.__TAURI__?.window?.getCurrentWindow?.();
+      if (!window.OchatMobile) {
         connectWindowChrome();
         for(const [id,method] of [['window-minimize','minimize'],['window-maximize','toggleMaximize'],['window-close','close']])$(id).onclick=()=>native?.[method]().catch(api.toast);
         const header=document.querySelector('.app-header');header.addEventListener('mousedown',event=>{if(event.button===0 && !event.target.closest('button')){event.detail===2?native?.toggleMaximize().catch(api.toast):native?.startDragging().catch(api.toast);}});

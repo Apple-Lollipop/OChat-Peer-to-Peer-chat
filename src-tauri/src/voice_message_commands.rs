@@ -8,6 +8,13 @@ pub struct Recording {
     bytes: Option<Vec<u8>>,
 }
 
+#[cfg(any(mobile, test))]
+impl Recording {
+    pub(super) fn is_capturing(&self) -> bool {
+        self.session.is_some()
+    }
+}
+
 impl Drop for Recording {
     fn drop(&mut self) {
         use zeroize::Zeroize;
@@ -26,7 +33,9 @@ pub async fn start_voice_message(
 ) -> Reply<Uuid> {
     #[cfg(target_os = "android")]
     let _guard = android_audio::authorize(&_app, &state).await?;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    let _guard = ios_audio::authorize(&_app, &state).await?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _guard = state.account_guard.lock().await;
     let hub = node(&state).await?;
     if hub.media_busy() {

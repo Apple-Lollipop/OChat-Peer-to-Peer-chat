@@ -21,17 +21,7 @@ void ochat_ring_stop(const uint8_t *identifier) {
     if ([owner isEqual:[[NSUUID alloc] initWithUUIDBytes:identifier]]) stopRinging();
 }
 
-void ochat_ring_start(const uint8_t *identifier, const uint8_t *pcm, size_t count, float volume) {
-    stopRinging();
-    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                stopRinging();
-            }];
-    });
-
+static NSData *audioData(const uint8_t *pcm, size_t count) {
     // The existing Ochat ringtone is 16 kHz mono, signed little-endian PCM.
     // AVAudioPlayer reads a WAV container. Keep it entirely in memory.
     uint32_t length = (uint32_t)count, riffSize = length + 36;
@@ -45,11 +35,41 @@ void ochat_ring_start(const uint8_t *identifier, const uint8_t *pcm, size_t coun
     [wave appendBytes:&length length:4];
     [wave appendBytes:pcm length:count];
 
+    return wave;
+}
+
+static AVAudioPlayer *effect;
+
+void ochat_play_effect(const uint8_t *pcm, size_t count, float volume) {
+    if (owner || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    // Do not change the route of a call or a voice recording.
+    if ([session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) return;
+    if (![session setCategory:AVAudioSessionCategoryAmbient mode:AVAudioSessionModeDefault
+                      options:0 error:nil]) return;
+    [effect stop];
+    effect = [[AVAudioPlayer alloc] initWithData:audioData(pcm, count) error:nil];
+    effect.volume = volume;
+    [effect play];
+}
+
+void ochat_ring_start(const uint8_t *identifier, const uint8_t *pcm, size_t count, float volume) {
+    stopRinging();
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                stopRinging();
+            }];
+    });
+
+    [effect stop];
     AVAudioSession *session = AVAudioSession.sharedInstance;
     if (![session setCategory:AVAudioSessionCategoryAmbient mode:AVAudioSessionModeDefault
                       options:0 error:nil]) return;
     owner = [[NSUUID alloc] initWithUUIDBytes:identifier];
-    ring = [[AVAudioPlayer alloc] initWithData:wave error:nil];
+    ring = [[AVAudioPlayer alloc] initWithData:audioData(pcm, count) error:nil];
     ring.volume = volume;
     ring.numberOfLoops = 9; // at most 30 seconds, matching the invite timeout
     if (![ring play]) stopRinging();

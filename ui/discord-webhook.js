@@ -25,7 +25,6 @@
   function changed() { return loaded && (!!url.value.trim() || enabled.checked !== savedEnabled); }
   function refreshDirty() { document.getElementById('settings-dialog').dispatchEvent(new Event('change', { bubbles: true })); }
   function fill() {
-    if (window.OchatMobile) return;
     const request = load(); loading = request;
     return request.finally(() => { if (loading === request) loading = null; });
   }
@@ -108,7 +107,7 @@
     cancelRemoval.focus();
   }
   async function accountOpened() {
-    if (window.OchatMobile || !api.context().unlocked) return;
+    if (!api.context().unlocked) return;
     try { await api.invoke('notify_discord_online', { test: false }); }
     catch (_) { /* An external service must never interrupt account unlock or chat. */ }
   }

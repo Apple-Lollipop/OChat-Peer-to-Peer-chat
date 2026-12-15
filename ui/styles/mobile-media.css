@@ -1,0 +1,147 @@
+/* A modal picker keeps the message controls below it. Only the results
+   scroll, so the search field and confirmation stay within thumb reach. */
+.ochat-mobile body.discord-shell #conversation-panel #composer #gif-button {
+  min-width:44px;
+  width:44px;
+  height:44px;
+  font-size:12px;
+}
+.ochat-mobile #composer #gif-button::before {inset:10px 5px}
+.ochat-mobile body.discord-shell #risibank-dialog:modal {
+  position:fixed;
+  inset:env(safe-area-inset-top) env(safe-area-inset-right)
+        env(safe-area-inset-bottom) env(safe-area-inset-left);
+  margin:auto;
+  width:min(580px,calc(100vw - 16px));
+  height:min(710px,calc(var(--mobile-height,100dvh) - 16px));
+  max-height:calc(var(--mobile-height,100dvh) - 16px);
+  padding:12px;
+  gap:8px;
+  grid-template-columns:minmax(0,1fr);
+  border-radius:20px;
+  overflow:hidden;
+}
+.ochat-mobile #risibank-dialog .panel-heading h2 {font-size:19px}
+.ochat-mobile #risibank-dialog .panel-heading .icon-button,
+.ochat-mobile #risibank-dialog .meme-tile .meme-favorite {
+  min-width:44px;
+  width:44px;
+  height:44px;
+  min-height:44px;
+  font-size:23px;
+  border-radius:12px;
+}
+.ochat-mobile #risibank-dialog .meme-tabs {display:flex;min-height:44px}
+.ochat-mobile #risibank-dialog .meme-tabs button,
+.ochat-mobile #risibank-dialog .dialog-actions button,
+.ochat-mobile #risibank-dialog .meme-preview .dialog-actions button {
+  flex:1;
+  min-height:44px;
+  padding:6px 10px;
+  font-size:15px;
+  border-radius:12px;
+}
+.ochat-mobile #risibank-dialog .meme-tabs button[aria-selected=true] {text-decoration:none}
+.ochat-mobile #risibank-dialog #risibank-search {
+  width:100%;
+  min-height:44px;
+  font-size:16px;
+  border-radius:12px;
+}
+.ochat-mobile #risibank-dialog #risibank-results-status {
+  margin:0;
+  padding:0;
+  min-height:0;
+  line-height:17px;
+  max-height:3.4em;
+  overflow:auto;
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+.ochat-mobile #risibank-dialog #risibank-grid {
+  grid-template-columns:repeat(auto-fill,minmax(min(103px,100%),1fr));
+  min-height:0;
+  gap:7px;
+}
+.ochat-mobile #risibank-dialog .meme-tile {grid-template-rows:minmax(0,1fr) auto;gap:0}
+.ochat-mobile #risibank-dialog .risibank-item img {height:95px;border-radius:8px}
+.ochat-mobile #risibank-dialog .meme-caption {font-size:12px}
+.ochat-mobile #risibank-dialog .meme-kind {bottom:16px}
+.ochat-mobile #risibank-dialog .meme-preview {grid-template-columns:minmax(0,1fr)}
+.ochat-mobile #risibank-dialog .meme-destination {font-size:15px}
+.ochat-mobile #risibank-dialog .meme-preview-note {font-size:14px}
+.ochat-mobile #risibank-dialog .meme-preview .dialog-actions {width:100%}
+
+/* Keyboard and landscape. The title still labels the dialog for VoiceOver. */
+.ochat-mobile body.discord-shell #risibank-dialog[data-compact=true]:modal {
+  grid-template-columns:minmax(0,1fr) 44px;
+  grid-template-rows:auto auto auto minmax(0,1fr) auto;
+  padding:8px;
+  gap:4px;
+}
+.ochat-mobile #risibank-dialog[data-compact=true] .panel-heading {display:contents}
+.ochat-mobile #risibank-dialog[data-compact=true] .panel-heading .icon-button {grid-area:1/2}
+.ochat-mobile #risibank-dialog[data-compact=true] #risibank-title {
+  position:absolute;
+  width:1px;
+  height:1px;
+  clip-path:inset(50%);
+  overflow:hidden;
+}
+.ochat-mobile #risibank-dialog[data-compact=true] > :is(input,p,.risibank-grid,.dialog-actions) {grid-column:1/-1}
+.ochat-mobile #risibank-dialog[data-compact=true] .meme-preview {gap:5px}
+.ochat-mobile #risibank-dialog[data-compact=true] .risibank-item {min-height:92px}
+.ochat-mobile #risibank-dialog[data-compact=true] .risibank-item img {height:70px}
+@media(min-width:570px) {
+  /* Landscape with the keyboard open leaves less than 200 pt of content. */
+  .ochat-mobile body.discord-shell #risibank-dialog[data-compact=true]:modal {
+    grid-template-columns:172px 44px minmax(0,1fr);
+    grid-template-rows:44px 44px minmax(0,1fr) 44px;
+    column-gap:6px;
+  }
+  .ochat-mobile #risibank-dialog[data-compact=true] .meme-tabs {grid-area:1/1}
+  .ochat-mobile #risibank-dialog[data-compact=true] .meme-tabs button {padding:4px}
+  .ochat-mobile #risibank-dialog[data-compact=true] > :is(input,p,.dialog-actions) {grid-column:1/3}
+  .ochat-mobile #risibank-dialog[data-compact=true] #risibank-grid {grid-area:1/3/5/4}
+}
+
+.ochat-mobile .file-card:has(.chat-media-save) .mobile-save {display:none}
+.ochat-mobile body.discord-shell :is(.mobile-save,.file-actions button,.transfer-actions button,
+  #collection-dialog button,#transfers-dialog button,#composer-add-menu button) {min-height:44px}
+.ochat-mobile #timeline .inline-image .image-favorite {
+  opacity:1!important;
+  pointer-events:auto!important;
+  min-height:44px;
+  min-width:44px;
+}
+.ochat-mobile body.discord-shell #profile-photo-dialog.message-photo-view :is(.panel-heading,#photo-tools) button {
+  min-width:44px;
+  min-height:44px;
+}
+.ochat-mobile body.discord-shell #profile-photo-dialog.message-photo-view #photo-tools #photo-fit {margin-left:0}
+
+.ochat-mobile body.discord-shell :is(#screen-preview,#capture-options-dialog) .dialog-actions button,
+.ochat-mobile body.discord-shell #capture-options-form :is(select,summary) {min-height:44px}
+.ochat-ios #camera-facing {width:100%;margin-bottom:10px}
+.ochat-mobile body.discord-shell #visual-stage[data-mode] button {
+  min-width:44px;
+  min-height:44px;
+}
+.ochat-mobile #visual-stage[data-mode] .visual-heading {min-height:44px}
+.ochat-mobile body.discord-shell #visual-stage[data-mode] .visual-card[data-watching=true] figcaption {
+  min-height:48px;
+  padding:2px 6px;
+}
+.ochat-ios body.discord-shell #conversation-panel > #voice-bar #screen-stop-now {
+  grid-column:1/-1;
+  min-height:44px;
+  margin-top:5px;
+}
+.ochat-mobile .ochat-fullscreen {
+  padding:var(--ios-top,0px) var(--ios-right,0px) var(--ios-bottom,0px) var(--ios-left,0px)!important;
+}
+.ochat-mobile .fullscreen-close {
+  top:calc(var(--ios-top,0px) + 10px);
+  right:calc(var(--ios-right,0px) + 10px);
+  min-height:44px;
+}

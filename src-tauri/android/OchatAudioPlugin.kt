@@ -4,9 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
@@ -24,6 +27,15 @@ class OchatMicrophoneArgs {
     lateinit var stopped: Channel
 }
 
+@InvokeArg
+class OchatAudioRouteArgs {
+    lateinit var owner: String
+    lateinit var changed: Channel
+    var speaker: Boolean = false
+    var automatic: Boolean = false
+    var release: Boolean = false
+}
+
 @TauriPlugin(
     permissions = [
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")
@@ -32,6 +44,137 @@ class OchatMicrophoneArgs {
 class OchatAudioPlugin(private val activity: Activity) : Plugin(activity) {
     private var stopped: Channel? = null
     private var visible = true
+    private val audio by lazy { activity.getSystemService(AudioManager::class.java)!! }
+    private var routeOwner: String? = null
+    private var feedback: Channel? = null
+    private var selectedDevice: Int? = null
+    private var selected = false
+    private var managedMode = false
+    private var priorSpeaker = false
+
+    private fun external(device: AudioDeviceInfo): Boolean =
+        device.isSink && when (device.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_HEARING_AID, AudioDeviceInfo.TYPE_BLE_HEADSET -> true
+            else -> false
+        }
+
+    // AudioDeviceCallback includes devices present at registration. Do not
+    // treat the initial inventory as a new user gesture.
+    private var devices = emptySet<Int>()
+    private val changes = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (routeOwner == null) return
+            if (added.any { it.id !in devices && external(it) }) {
+                runCatching { feedback?.sendObject(selectRoute(false, true)) }
+            }
+            devices = devices + added.map { it.id }
+        }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            devices = devices - removed.map { it.id }.toSet()
+            if (routeOwner == null || removed.none { it.id == selectedDevice }) return
+            if (routeOwner == "note") {
+                feedback?.sendObject("disconnected")
+                clearRoute()
+            } else {
+                // Prefer private listening after a headset is unplugged.
+                val output = runCatching { selectRoute(false, true) }.getOrDefault("system")
+                feedback?.sendObject(output)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun selectRoute(speaker: Boolean, automatic: Boolean): String {
+        // Plain media playback already follows wired and A2DP devices. A
+        // default note should not narrow the Bluetooth stream to a call profile.
+        if (routeOwner == "note" && automatic && !selected) {
+            val accessory = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull(::external)
+            selectedDevice = accessory?.id
+            return if (accessory != null) "headset" else "speaker"
+        }
+        if (!managedMode && audio.mode == AudioManager.MODE_NORMAL) {
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            managedMode = true
+        }
+        val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val available = if (modern) audio.availableCommunicationDevices
+            else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        val headset = available.firstOrNull(::external)
+        val preferHeadset = headset != null && (!speaker || automatic)
+        val target = when {
+            preferHeadset -> headset
+            speaker -> available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            else -> available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+        } ?: error("No compatible audio output")
+        if (modern) {
+            check(audio.setCommunicationDevice(target))
+        } else {
+            audio.isSpeakerphoneOn = target.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        }
+        selected = true
+        selectedDevice = target.id
+        return when (target.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "receiver"
+            else -> "headset"
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clearRoute() {
+        if (routeOwner == null) return
+        routeOwner = null
+        feedback = null
+        selectedDevice = null
+        runCatching { audio.unregisterAudioDeviceCallback(changes) }
+        if (selected) runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
+            else audio.isSpeakerphoneOn = priorSpeaker
+        }
+        selected = false
+        if (managedMode) runCatching { audio.mode = AudioManager.MODE_NORMAL }
+        managedMode = false
+    }
+
+    @Command
+    fun releaseAudioRoute(invoke: Invoke) {
+        activity.runOnUiThread {
+            clearRoute()
+            invoke.resolveObject(true)
+        }
+    }
+
+    @Command
+    @Suppress("DEPRECATION")
+    fun setAudioRoute(invoke: Invoke) {
+        val args = invoke.parseArgs(OchatAudioRouteArgs::class.java)
+        activity.runOnUiThread {
+            if (args.release) {
+                if (args.owner == routeOwner) clearRoute()
+                invoke.resolveObject("system")
+                return@runOnUiThread
+            }
+            try {
+                check(visible && !activity.isFinishing && !activity.isDestroyed)
+                if (routeOwner != args.owner) {
+                    clearRoute()
+                    check(audio.mode != AudioManager.MODE_IN_CALL)
+                    routeOwner = args.owner
+                    feedback = args.changed
+                    priorSpeaker = audio.isSpeakerphoneOn
+                    devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.id }.toSet()
+                    audio.registerAudioDeviceCallback(changes, Handler(Looper.getMainLooper()))
+                }
+                invoke.resolveObject(selectRoute(args.speaker, args.automatic))
+            } catch (_: Exception) {
+                if (!selected) clearRoute()
+                invoke.reject("Audio output unavailable")
+            }
+        }
+    }
 
     private fun granted(): Boolean =
         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -72,6 +215,7 @@ class OchatAudioPlugin(private val activity: Activity) : Plugin(activity) {
     // app has actually left the screen, even if its WebView timers are frozen.
     override fun onStop(activity: AppCompatActivity) {
         visible = false
+        clearRoute()
         OchatRinger.stop()
         val listener = stopped
         stopped = null

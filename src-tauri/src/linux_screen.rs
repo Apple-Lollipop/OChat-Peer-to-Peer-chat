@@ -18,9 +18,10 @@ impl Capture {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 pub fn screen_capture_capabilities() -> serde_json::Value {
+    #[cfg(target_os = "ios")]
+    return serde_json::json!({"native":true,"gallery":false,"backend":"replaykit"});
     #[cfg(target_os = "android")]
     return serde_json::json!({"native":true,"gallery":false,"backend":"projection"});
     #[cfg(desktop)]
@@ -140,7 +141,11 @@ pub async fn start_linux_screen(
     {
         android_projection::start(app, account, room, media, lease, capture, prefs).await
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(target_os = "ios")]
+    {
+        ios_visual::start(app, account, room, media, lease, capture, prefs, None).await
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))]
     {
         let _ = (app, account, capture);
         Err("Use the system screen chooser on this platform".into())

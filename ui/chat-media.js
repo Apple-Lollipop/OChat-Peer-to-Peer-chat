@@ -24,6 +24,7 @@
 
   function unload(player){
     player.load++;if(active===player)active=null;
+    window.OchatMobileVoice?.release(player.media);
     if(window.OchatFullscreen?.active()&&player.root.classList.contains('ochat-fullscreen'))window.OchatFullscreen.exit().catch(()=>{});
     clearTimeout(player.idle);player.media.pause();player.media.removeAttribute('src');player.media.load();
     if(player.url){URL.revokeObjectURL(player.url);player.url='';}
@@ -68,7 +69,7 @@
       player.media.src=player.url;player.media.volume=volume;player.media.muted=muted;
       show(player,'ready');paint(player);
       // A long load can outlive the click's activation: stay ready and let the user press play.
-      await player.media.play().catch(()=>{});
+      await play(player).catch(()=>{});
       if(alive())player.root.focus({preventScroll:true});
     }catch(error){if(alive())fail(player,String(error?.message||error));}
   }
@@ -90,7 +91,8 @@
     loudness.value=String(media.muted?0:media.volume);fill(loudness);
   }
   function jump(player,seconds){const {media}=player,limit=Number.isFinite(media.duration)?media.duration:media.currentTime+Math.max(seconds,0);media.currentTime=Math.min(limit,Math.max(0,media.currentTime+seconds));paint(player);}
-  function playOrPause(player){if(player.media.paused)player.media.play().catch(error=>api.toast(error));else player.media.pause();}
+  function play(player){return window.OchatMobileVoice?.play(player.media) ?? player.media.play();}
+  function playOrPause(player){if(player.media.paused)play(player).catch(error=>api.toast(error));else player.media.pause();}
   function setVolume(player,value){volume=Math.min(1,Math.max(0,value));muted=volume===0;player.media.volume=volume;player.media.muted=muted;paint(player);}
   function toggleMute(player){muted=!player.media.muted;if(!muted&&!player.media.volume){volume=.5;player.media.volume=volume;}player.media.muted=muted;paint(player);}
   async function saveCopy(player){
@@ -161,6 +163,7 @@
       options.append(summary,menu);options.onclick=event=>event.stopPropagation();
       options.addEventListener('keydown',event=>{if(event.key==='Escape'){options.open=false;summary.focus();event.stopPropagation();}});
       controls.replaceChildren(toggle,player.wave.root,clockLabel,options);
+      window.OchatMobileVoice?.attach(media,options);
       toggle.classList.add('voice-play'); seek.hidden=true; paint(player);
     }
     window.OchatTimeline?.settle?.();

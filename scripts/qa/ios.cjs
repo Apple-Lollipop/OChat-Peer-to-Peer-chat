@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium,webkit} = require('playwright');
 const {fixture,server} = require('./visual.cjs');
+const {mobileBridge,mobileChat} = require('./mobile-chat.cjs');
 
 // Keep the bridge strict even if application code handles a failed invoke.
 const handlers = fs.readFileSync(path.resolve(__dirname,'../../src-tauri/src/ios_commands.rs'),'utf8')
@@ -63,7 +64,8 @@ async function open(browser,locale,account=false) {
   const errors = [];
   page.on('pageerror',err=>errors.push(err.message));
   const init = account ? '' : '('+fixture.toString()+')("system");';
-  await page.addInitScript({content:init+'('+bridge.toString()+')('+JSON.stringify(commands)+');'});
+  const support=account?'':'('+mobileBridge.toString()+')();';
+  await page.addInitScript({content:init+'('+bridge.toString()+')('+JSON.stringify(commands)+');'+support});
   await page.goto('http://127.0.0.1:'+server.address().port);
   if (!account) {
     await page.waitForFunction(()=>window.__qaError || document.body.dataset.qaReady);
@@ -95,7 +97,7 @@ async function account(browser) {
   await resize(page,393,852);
   await page.waitForSelector('#create-account-form');
   assert.match(await page.innerText('#ios-preview'),/compte de test/);
-  assert.ok(await page.isHidden('#auth-import'));
+  assert.ok(await page.isVisible('#auth-import'));
   await page.fill('#account-name','Test');
   await page.fill('#create-password','synthetic-password');
   await page.fill('#create-password-confirm','synthetic-password');
@@ -103,7 +105,7 @@ async function account(browser) {
   await page.tap('#create-account-form [type=submit]');
   await resize(page,393,852);
   await page.waitForSelector('#recovery-dialog[open]');
-  assert.ok(await page.isHidden('#recovery-backup'));
+  assert.ok(await page.isVisible('#recovery-backup'));
   assert.ok(await page.evaluate(()=>!document.getElementById('recovery-value')
     .dispatchEvent(new Event('copy',{cancelable:true,bubbles:true}))));
   await page.tap('#copy-recovery');
@@ -132,7 +134,7 @@ async function account(browser) {
 async function chat(browser,locale) {
   const {page,done} = await open(browser,locale);
   const input = page.locator('#message');
-  for (const id of ['window-minimize','window-close','voice-button','voice-message-button','gif-button','attach-button']) {
+  for (const id of ['window-minimize','window-close','attach-button']) {
     assert.ok(await page.isHidden('#'+id),id);
   }
   await resize(page,393,852);
@@ -147,7 +149,7 @@ async function chat(browser,locale) {
   assert.deepEqual(await page.evaluate(()=>window.__qaCalls.filter(c=>c.command==='join_room')
     .map(c=>c.args.invitation)),['ochat:simulated-group']);
   await page.tap('#composer-add');
-  assert.equal(await page.locator('#composer-add-menu [data-control=attach-button]').count(),0);
+  assert.ok(await page.isVisible('#composer-add-menu [data-control=attach-button]'));
   await page.tap('#composer-add-menu [data-control=formatting-toggle]');
   await page.waitForSelector('#rich-text-toolbar.formatting-expanded');
   await input.fill('Bonjour 👋');
@@ -187,8 +189,8 @@ async function chat(browser,locale) {
   });
   assert.ok(visibleAfterPan);
   await page.tap('#navigation-toggle');
-  assert.ok(await page.isHidden('#transfers-button'));
-  assert.equal(await page.locator('#room-channels [data-kind=voice],#channel-kind option[value=voice]').count(),0);
+  assert.equal(await page.locator('#room-channels [data-kind=voice] .channel-select').count(),2);
+  assert.equal(await page.locator('#channel-kind option[value=voice]').count(),1);
   const channels = page.locator('#room-channels [data-kind=text] .channel-select');
   assert.equal(await channels.count(),2);
   await channels.nth(1).tap();
@@ -203,17 +205,10 @@ async function chat(browser,locale) {
   assert.equal(await input.inputValue(),'Bonjour 👋\n');
   await page.tap('#send-button');
   await page.waitForFunction(()=>!$('message').value);
-  // Offers, replies and images from full clients must remain readable without
-  // calling file or image commands in the iPhone client.
-  await page.evaluate(()=>{
-    const base={room:selectedRoom,channel:selectedChannel(),peer:'b'.repeat(64),name:'Maya',timestamp:Date.now()};
-    window.__event({...base,type:'message',id:'synthetic-image',text:'ochat-image:'+'c'.repeat(64),emojis:[],mentions:[]});
-    window.__event({...base,type:'file_offered',offer:{id:'synthetic-file',name:'sample.txt',size:10}});
-  });
-  await page.waitForSelector('#timeline .file-card');
-  assert.equal(await page.locator('#timeline .file-card button').count(),0);
-  assert.match(await page.innerText('#timeline'),/Image (?:unavailable|indisponible)/);
   await page.goBack();
+  await page.waitForSelector('#navigation-dialog #room-channels');
+  await page.tap('#friends-button');
+  await page.tap('#spaces-directory');
   await page.waitForSelector('#navigation-friends');
   await page.tap('#copy-contact-id');
   await page.waitForFunction(()=>window.__qaCalls.some(c=>c.command==='copy_text' && c.args.text==='ochat:simulated-contact'));
@@ -240,9 +235,11 @@ async function chat(browser,locale) {
   await page.tap('#settings-button');
   await page.waitForSelector('#settings-dialog[open]');
   const sections=await page.locator('#settings-section option').evaluateAll(options=>options.map(o=>o.value));
-  assert.deepEqual(sections,['profile','appearance','privacy','workspace','account']);
+  for(const name of ['profile','appearance','audio','notifications','privacy','storage','workspace','account']) {
+    assert.ok(sections.includes(name),name);
+  }
   await page.selectOption('#settings-section','account');
-  assert.ok(await page.isHidden('#export-backup'));
+  assert.ok(await page.isVisible('#export-backup'));
   await page.selectOption('#settings-section','privacy');
   assert.ok(await page.isHidden('#tor-enabled'));
   assert.ok(await page.isVisible('#relay-only'));
@@ -340,11 +337,12 @@ async function directCalls(browser,locale) {
   await emit('answered','active');
   await page.waitForSelector('#voice-bar #stop-voice');
   assert.ok(await page.isHidden('#call-dialog'));
-  for(const id of ['camera-button','screen-button','voice-message-button','dock-audio-settings']) {
-    assert.ok(await page.isHidden('#'+id),id);
+  for(const id of ['camera-button','screen-button','speaker-button','deafen-button','dock-audio-settings']) {
+    await reachable(id);
   }
   await reachable('stop-voice');
   await reachable('mute-button');
+  assert.ok(await page.isDisabled('#voice-message-button'));
   await act('#mute-button','set_muted',{room,muted:true});
   await emit('answered','active',true);
   await resize(page,852,393);
@@ -392,8 +390,11 @@ async function directCalls(browser,locale) {
         for (const locale of ['fr-FR','en-US']) {
           await chat(browser,locale);
           await directCalls(browser,locale);
+          const {page,done}=await open(browser,locale);
+          await mobileChat(page,resize);
+          await done();
         }
-        console.log('iOS browser simulation passed in',name,browser.version(),'— synthetic account, private chat, direct calls, groups, rotation, privacy, FR/EN.');
+        console.log('iOS browser simulation passed in',name,browser.version(),'— account, chats, direct and group calls, voice notes, GIFs, photos, files, rotation, privacy, FR/EN.');
       } finally { await browser.close(); }
     }
   } finally { server.close(); }

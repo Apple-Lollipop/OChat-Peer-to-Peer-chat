@@ -35,7 +35,7 @@ test('regenerating the Android manifest preserves the template and protects the 
   for (const plugin of ['Network','Audio','Documents','Notifications','Projection']) {
     assert.ok(fs.existsSync(path.join(kotlin,'Ochat'+plugin+'Plugin.kt')),plugin);
   }
-  for (const permission of ['CAMERA','RECORD_AUDIO','POST_NOTIFICATIONS','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION']) {
+  for (const permission of ['CAMERA','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS','POST_NOTIFICATIONS','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION']) {
     assert.equal(result.split('android.permission.'+permission+'"').length,2);
   }
   assert.doesNotMatch(result,/READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_/);

@@ -1,7 +1,7 @@
 /* Use the native window in desktop webviews; DOM fullscreen requires transient activation. */
 (() => {
   let session=null, busy=false, exitRequested=false;
-  const nativeWindow=()=>window.__TAURI__?.window?.getCurrentWindow?.();
+  const nativeWindow=()=>window.OchatMobile?null:window.__TAURI__?.window?.getCurrentWindow?.();
   function cleanup(current){
     if(session!==current)return;
     current.target.classList.remove('ochat-fullscreen');
@@ -42,6 +42,16 @@
         };
         if(current.native.onResized && document.documentElement.dataset.privateViewer!=='true')current.unlisten=await current.native.onResized(resized);
         else { window.addEventListener('resize',resized);current.unlisten=()=>window.removeEventListener('resize',resized); }
+      }else if(window.OchatMobile){
+        // WKWebView on iPhone may not support element fullscreen. Use the
+        // existing fixed stage and keep the system bars within safe margins.
+        target.classList.add('ochat-fullscreen');
+        if(closeButton){
+          const close=document.createElement('button');
+          close.type='button';close.className='fullscreen-close';
+          close.textContent='Exit fullscreen';close.onclick=()=>exit().catch(report);
+          document.body.append(close);current.close=close;close.focus({preventScroll:true});
+        }
       }else{
         if(!target.requestFullscreen)throw Error('Fullscreen is unavailable. Use Pop out to resize the video.');
         // Invoke immediately in the original click, before any awaited operation.

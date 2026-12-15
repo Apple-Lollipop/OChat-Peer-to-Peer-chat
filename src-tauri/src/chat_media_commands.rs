@@ -13,7 +13,7 @@ use tauri_plugin_dialog::DialogExt;
 const UNAVAILABLE: &str = "This file is no longer available";
 
 /// SAF display names and remote offer names are untrusted metadata.
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(test, mobile))]
 pub(super) fn document_name(name: &str) -> Reply<&str> {
     let name = name.trim();
     if matches!(name, "" | "." | "..")
@@ -295,7 +295,7 @@ pub async fn save_chat_media(
     Ok(true)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn save_chat_media(
     app: tauri::AppHandle,
@@ -307,7 +307,7 @@ pub async fn save_chat_media(
 ) -> Reply<bool> {
     let account = vault(&state).await?;
     let source = source(&state, room, &peer, id).await?.ok_or(UNAVAILABLE)?;
-    let saved = android_documents::save(&app, &state, &account, &name, move |path| {
+    let saved = mobile_documents::save(&app, &state, &account, &name, move |path| {
         write_copy(&source, id, path)
     })
     .await?;

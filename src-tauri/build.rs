@@ -25,12 +25,27 @@ fn main() {
                 .flag("-fobjc-arc")
                 .flag("-fblocks")
                 .file("native/ios_privacy.m")
+                .file("native/ios_documents.m")
+                .file("native/ios_screen.m")
                 .file("native/ios_audio.m")
+                .file("native/ios_camera.m")
                 .file("native/ios_ring.m")
                 .compile("ochat_ios");
             println!("cargo:rustc-link-lib=framework=AVFAudio");
+            for name in [
+                "AVFoundation",
+                "CoreMedia",
+                "CoreVideo",
+                "CoreImage",
+                "CoreGraphics",
+                "ImageIO",
+            ] {
+                println!("cargo:rustc-link-lib=framework={name}");
+            }
             println!("cargo:rustc-link-lib=framework=Network");
             println!("cargo:rustc-link-lib=framework=UIKit");
+            println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
+            println!("cargo:rustc-link-lib=framework=ReplayKit");
             println!("cargo:rustc-link-lib=framework=Foundation");
         }
         Ok("macos") => {

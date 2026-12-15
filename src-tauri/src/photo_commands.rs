@@ -1,13 +1,13 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 async fn pick_image(
     app: &tauri::AppHandle,
     state: &DesktopState,
     account: &Arc<ChatNode>,
 ) -> Reply<Option<Vec<u8>>> {
-    let Some(document) = android_documents::pick(app, "image/*", 10 * 1024 * 1024).await? else {
+    let Some(document) = mobile_documents::pick(app, "image/*", 10 * 1024 * 1024).await? else {
         return Ok(None);
     };
     let bytes = tokio::fs::read(document.path()).await.map_err(error)?;
@@ -17,7 +17,7 @@ async fn pick_image(
     Ok(Some(bytes))
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn choose_photo_source(
     app: tauri::AppHandle,
@@ -37,7 +37,7 @@ pub async fn choose_photo_source(
     .map_err(error)?
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn set_room_illustration(
     state: State<'_, DesktopState>,
@@ -55,7 +55,7 @@ pub async fn set_room_illustration(
     Ok(true)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn import_personal_emoji(
     app: tauri::AppHandle,
@@ -75,7 +75,7 @@ pub async fn import_personal_emoji(
     Ok(true)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 pub async fn import_emoji(
     app: tauri::AppHandle,

@@ -223,22 +223,21 @@
     for(const [label,aliases,run,needsRoom,needsVoice,desktopOnly,needsMedia] of [
       ['Open settings','paramètres|réglages|préférences|settings',click('settings-button')],
       ['Search history','rechercher|chercher|recherche|search',click('search-button')],
-      ['Shared files & links','fichiers|images|liens|files',click('shared-items-button'),true,false,false,true],
+      ['Shared files & links','fichiers|images|liens|files',click('shared-items-button'),true],
       ['Pinned messages','épingles|épinglés|pins',click('pinned-messages-button'),true],
       ['Friends','amis|contacts|friends',click('friends-button')],
       [local('Call or join voice','Appeler ou rejoindre le vocal'),'appel|appeler|vocal|call|voice',click('voice-button'),true,false,false,true],
-      ['Transfers','transferts|téléchargements|downloads',openTransfers,false,false,false,true],
+      ['Transfers','transferts|téléchargements|downloads',openTransfers],
       ['Archived conversations','archives|archivées',openArchives],
       ['Toggle focus mode','focus|concentration',()=>save({focus_mode:!prefs().focus_mode}),false,false,true],
       ['Jump to date','date|calendrier|calendar',openCalendar,true],
       ['Toggle microphone mute','micro|microphone|mute',click('mute-button'),false,true],
       ['Toggle deafen','écoute|son|deafen',click('deafen-button'),false,true],
-      ['Audio settings','audio|périphériques|devices|micro',openAudio,false,false,true],
+      ['Audio settings','audio|périphériques|devices|micro',openAudio],
       [local('Help and shortcuts','Aide et raccourcis'),'aide|raccourcis|help|shortcuts',()=>openSettings('shortcuts'),false,false,true],
       ['Lock account','verrouiller|lock',lockAccount]
     ]){
       if(window.OchatMobile && desktopOnly)continue;
-      if(window.OchatMobile?.textOnly && (needsMedia || needsVoice))continue;
       if(needsVoice&&!activeVoice()?.voice)continue;
       const disabled=needsRoom&&(!selectedRoom||(aliases.startsWith('appel|')&&$('voice-button').disabled));
       actions.push({label:window.OchatI18n?.t(label)??label,aliases:aliases.split('|'),
@@ -534,12 +533,12 @@
       const peer=record.outgoing?state.id:record.peer;
       await jumpMessage(record.room,{peer,id:record.id,channel:record.channel,attachment:true});
     }));
-    if(interrupted && !record.outgoing)controls.append(button(window.OchatAndroid?local('Restart','Recommencer'):'Resume',async()=>{
-      if(window.OchatAndroid)return invoke('receive_file',scope);
+    if(interrupted && !record.outgoing)controls.append(button(window.OchatMobile?local('Restart','Recommencer'):'Resume',async()=>{
+      if(window.OchatMobile)return invoke('receive_file',scope);
       if(!await invoke('resume_transfer',scope))toast('Open the original offer and choose a destination to restart.');
     }));
     if(active)controls.append(button('Cancel',()=>invoke('cancel_transfer',scope)));
-    if(record.status==='received')controls.append(window.OchatAndroid
+    if(record.status==='received')controls.append(window.OchatMobile
       ?button(local('Save a copy','Enregistrer une copie'),()=>invoke('save_chat_media',{...scope,name:record.file_name}))
       :button('Show in folder',()=>invoke('reveal_download',scope)));
     return controls;

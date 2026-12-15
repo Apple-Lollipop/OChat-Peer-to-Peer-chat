@@ -1,6 +1,8 @@
 /* The sender alone can inspect subscriptions. A viewer who opens a second
    window or adjusts volume is still one participant. */
 (() => {
+  // The floating audience toolbar and viewer list are desktop commands.
+  if (window.OchatMobile) return;
   const $=id=>document.getElementById(id);
   const local=()=>window.OchatMedia?.getLocalScreen();
   const fr=()=>document.documentElement.lang.startsWith('fr');

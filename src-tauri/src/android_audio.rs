@@ -6,7 +6,37 @@ use tauri::{ipc::Channel, plugin::PluginHandle};
 struct Microphone {
     handle: PluginHandle<tauri::Wry>,
     stopped: Channel,
+    changed: Channel,
     prompt: Mutex<()>,
+}
+
+pub(super) async fn route(
+    app: &tauri::AppHandle,
+    room: Option<Uuid>,
+    speaker: Option<bool>,
+    automatic: bool,
+) -> Reply<String> {
+    let owner = room.map_or_else(|| "note".into(), |id| id.to_string());
+    let mic = app.state::<Microphone>();
+    mic.handle
+        .run_mobile_plugin_async(
+            "setAudioRoute",
+            serde_json::json!({
+                "owner":owner, "release":speaker.is_none(),
+                "speaker":speaker.unwrap_or_default(), "automatic":automatic,
+                "changed": &mic.changed
+            }),
+        )
+        .await
+        .map_err(error)
+}
+
+pub(super) async fn release_all(app: &tauri::AppHandle) {
+    let _: Result<bool, _> = app
+        .state::<Microphone>()
+        .handle
+        .run_mobile_plugin_async("releaseAudioRoute", serde_json::json!({}))
+        .await;
 }
 
 pub(super) fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -36,9 +66,25 @@ pub(super) fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 });
                 Ok(())
             });
+            let owner = app.clone();
+            let changed = Channel::new(move |payload| {
+                if let Ok(output) = payload.deserialize::<String>() {
+                    let _ = owner.emit_to(
+                        "main",
+                        "ochat",
+                        serde_json::json!({
+                            "type":"audio_route",
+                            "disconnected":output == "disconnected",
+                            "output":output,
+                        }),
+                    );
+                }
+                Ok(())
+            });
             app.manage(Microphone {
                 handle,
                 stopped,
+                changed,
                 prompt: Mutex::new(()),
             });
             Ok(())

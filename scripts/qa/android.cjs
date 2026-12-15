@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {fixture,server} = require('./visual.cjs');
+const {mobileBridge,mobileChat} = require('./mobile-chat.cjs');
 
 function androidBridge() {
   const tauri = window.__TAURI__;
@@ -79,7 +80,8 @@ async function open(browser,locale,login=false) {
   page.on('pageerror',error=>errors.push(error.message));
   page.setDefaultTimeout(5000);
   const setup=login ? accountBridge : fixture;
-  await page.addInitScript({content:'('+setup.toString()+')("light");('+androidBridge.toString()+')();'});
+  const support=login?'':'('+mobileBridge.toString()+')();';
+  await page.addInitScript({content:'('+setup.toString()+')("light");('+androidBridge.toString()+')();'+support});
   await page.goto(appUrl());
   if(!login){
     await page.waitForFunction(()=>window.__qaError || document.body.dataset.qaReady);
@@ -199,6 +201,9 @@ async function chat(browser,locale) {
   await page.goBack();
   assert.ok(await page.isHidden('#navigation-dialog'));
   await page.goBack();
+  await page.waitForSelector('#navigation-dialog #room-channels');
+  await page.tap('#friends-button');
+  await page.tap('#spaces-directory');
   await page.waitForSelector('#navigation-friends');
   await page.tap('#copy-contact-id');
   await page.waitForFunction(()=>window.__qaCalls.some(c=>c.command==='copy_text' && c.args.text==='ochat:simulated-contact'));
@@ -272,7 +277,7 @@ async function chat(browser,locale) {
   await page.goBack();
   const desktop=await page.evaluate(()=>window.__qaCalls.map(c=>c.command).filter(c=>[
     'open_visual_viewer','send_dropped_files','set_taskbar_unread',
-    'check_for_updates','notify_discord_online','audio_devices'
+    'check_for_updates','audio_devices'
   ].includes(c)));
   assert.deepEqual(desktop,[]);
   await done();
@@ -288,7 +293,10 @@ async function chat(browser,locale) {
     for(const locale of ['fr-FR','en-US']){
       await outdatedWebView(browser,locale);
       await chat(browser,locale);
+      const {page,done}=await open(browser,locale);
+      await mobileChat(page);
+      await done();
     }
-    console.log('Android browser simulation passed — synthetic account, contacts, messaging, Back, resizing, camera and screen options, French and English.');
+    console.log('Android browser simulation passed — account, messaging, Back, resizing, group calls, voice notes, GIFs, photos, files, camera and screen options, FR/EN.');
   }finally{await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

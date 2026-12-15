@@ -4,7 +4,7 @@
   const pending=new Map();
   const imageReference=event=>!event?.deleted&&/^ochat-image:([a-f0-9]{64})$/.exec(event?.text||'');
   function thumbnail(container,event){
-    const match=imageReference(event);if(!api||!match||window.OchatMobile?.textOnly)return false;
+    const match=imageReference(event);if(!api||!match)return false;
     const context=api.context(),token=epoch;if(!context.unlocked)return false;
     const image=document.createElement('img');image.className='reply-image-preview';image.alt='Image from '+(event.name||'this message');image.decoding='async';container.append(image);
     const key=[context.generation,event.room||context.room,event.channel||'',event.peer,match[1],context.imageToken??'legacy'].join(':');let request=pending.get(key);if(!request){request=api.invoke('message_image',{...(context.imageToken!=null?{requestToken:context.imageToken}:{}),room:event.room||context.room,channel:event.channel??null,peer:event.peer,hash:match[1]}).finally(()=>{if(pending.get(key)===request)pending.delete(key);});pending.set(key,request);}

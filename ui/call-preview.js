@@ -74,6 +74,7 @@
     }
     const call=snapshot.call,changed=presented?.id!==call.id||!callDialog.open;
     if(changed){
+      window.OchatMobileVoice?.stopPlayback();
       clearCallNotice?.();clearCallNotice=null;
       $('call-error').textContent='';
       $('incoming-muted').checked=false;
@@ -206,7 +207,6 @@
   });
   async function join(room,channel,name,privateCall=false) {
     if(choice || !unlocked || room!==selectedRoom)return false;
-    if(window.OchatMobile?.ios && !privateCall)return false;
     clearCallNotice?.();clearCallNotice=null;
     const voice = activeVoice();
     const generation = sessionGeneration;

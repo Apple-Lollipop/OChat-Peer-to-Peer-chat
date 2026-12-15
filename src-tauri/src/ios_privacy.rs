@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use tauri::Manager;
 
 unsafe extern "C" {
+    fn ochat_is_active() -> bool;
     fn ochat_watch_network(changed: extern "C" fn());
     fn ochat_install_privacy_cover(webview: *mut std::ffi::c_void);
     fn ochat_copy_secret(bytes: *const u8, len: usize);
@@ -35,6 +36,20 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         unsafe { ochat_watch_network(network_changed) };
     }
     Ok(())
+}
+
+pub(super) async fn active(app: &tauri::AppHandle) -> bool {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if app
+        .run_on_main_thread(move || {
+            // SAFETY: UIKit is queried synchronously on the main queue.
+            let _ = tx.send(unsafe { ochat_is_active() });
+        })
+        .is_err()
+    {
+        return false;
+    }
+    rx.await.unwrap_or(false)
 }
 
 pub(super) fn copy_secret(app: &tauri::AppHandle, text: String) -> Reply<()> {

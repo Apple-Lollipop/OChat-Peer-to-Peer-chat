@@ -183,7 +183,6 @@
 }
 .ochat-ios body.discord-shell #composer-add-menu button,
 .ochat-ios body.discord-shell #navigation-dialog :is(#conversation-create-menu,#account-status-menu) button {min-height:44px}
-.ochat-ios body.discord-shell #auth-dialog[data-mode=create] .auth-links {display:none}
 .ochat-ios body.discord-shell #ios-preview {
   margin:0 0 16px;
   background:color-mix(in srgb,var(--oc-accent) 9%,transparent);

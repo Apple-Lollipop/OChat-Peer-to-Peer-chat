@@ -307,6 +307,7 @@
   const items = [
     ['Send a file','attach-button'],['Formatting','formatting-toggle']
   ];
+  if (window.OchatMobile) items.unshift(['Send a photo','photo-button']);
   function closeAdd(restore=true) {
     if (menu.hidden) return;
     menu.hidden = true;
@@ -314,7 +315,6 @@
     if (restore) plus.focus({preventScroll:true});
   }
   for (const [label,id] of items) {
-    if (window.OchatMobile?.textOnly && id === 'attach-button') continue;
     const trigger = get(id);
     if (!trigger) continue;
     trigger.hidden = true;

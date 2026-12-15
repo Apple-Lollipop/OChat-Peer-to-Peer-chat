@@ -1,13 +1,43 @@
-//! Foreground private calls. Never prompt for an incoming ring or open the
-//! microphone here. Only the core's accepted-call audio worker starts IO.
+//! Permission and lifecycle for explicit foreground audio. An incoming
+//! ring alone must never request permission or open the microphone.
 use super::{DesktopState, Reply, error, locale, node};
 use std::{ffi::c_void, sync::OnceLock, sync::atomic::Ordering, time::Duration};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::{Mutex, MutexGuard, oneshot};
 
 unsafe extern "C" {
     fn ochat_request_microphone(context: *mut c_void, reply: extern "C" fn(*mut c_void, i32));
-    fn ochat_observe_call_interruptions(stop: extern "C" fn());
+    fn ochat_observe_call_interruptions(stop: extern "C" fn(), changed: extern "C" fn(i32, i32));
+    fn ochat_set_audio_route(call: i32, speaker: i32, automatic: i32) -> i32;
+}
+
+pub(super) async fn route(
+    app: &tauri::AppHandle,
+    call: bool,
+    speaker: Option<bool>,
+    automatic: bool,
+) -> Reply<String> {
+    let (send, receive) = oneshot::channel();
+    app.run_on_main_thread(move || {
+        // SAFETY: UIKit access and changes of output ownership are serialized
+        // on the main queue. Only scalar values cross the bridge.
+        let output = unsafe {
+            ochat_set_audio_route(
+                i32::from(call),
+                speaker.map_or(-1, i32::from),
+                i32::from(automatic),
+            )
+        };
+        let _ = send.send(output);
+    })
+    .map_err(error)?;
+    match receive.await.map_err(error)? {
+        0 => Ok("system".into()),
+        1 => Ok("speaker".into()),
+        2 => Ok("receiver".into()),
+        3 => Ok("headset".into()),
+        _ => Err("Audio routing failed".into()),
+    }
 }
 
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -16,8 +46,23 @@ static PROMPT: Mutex<()> = Mutex::const_new(());
 pub(super) fn setup(app: &mut tauri::App) {
     if APP.set(app.handle().clone()).is_ok() {
         // SAFETY: this callback remains valid for the lifetime of the app.
-        unsafe { ochat_observe_call_interruptions(interrupted) };
+        unsafe { ochat_observe_call_interruptions(interrupted, route_changed) };
     }
+}
+
+extern "C" fn route_changed(port: i32, disconnected: i32) {
+    let Some(app) = APP.get() else { return };
+    let output = match port {
+        1 => "speaker",
+        2 => "receiver",
+        3 => "headset",
+        _ => "system",
+    };
+    let _ = app.emit_to(
+        "main",
+        "ochat",
+        serde_json::json!({"type":"audio_route", "output":output, "disconnected":disconnected != 0}),
+    );
 }
 
 extern "C" fn interrupted() {
@@ -29,10 +74,13 @@ extern "C" fn interrupted() {
         let _guard = state.account_guard.lock().await;
         if let Ok(hub) = node(&state).await {
             for snapshot in hub.snapshots() {
-                if let (Some(room), Some(call)) = (snapshot.room, snapshot.call)
-                    && call.status != "incoming"
-                {
-                    let _ = hub.end_call_in(Some(room.id)).await;
+                let Some(room) = snapshot.room else { continue };
+                if let Some(call) = snapshot.call {
+                    if call.status != "incoming" {
+                        let _ = hub.end_call_in(Some(room.id)).await;
+                    }
+                } else if snapshot.voice {
+                    let _ = hub.stop_voice_in(Some(room.id)).await;
                 }
             }
         }
