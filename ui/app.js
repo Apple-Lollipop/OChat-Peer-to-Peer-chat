@@ -1652,6 +1652,7 @@ function filePeerStatus(card,peer,name,status) {
   row.textContent = `${name} · ${status}`;
 }
 function fileDecision(event) {
+  if (window.OchatMobile?.textOnly) return;
   for(const card of $('timeline').querySelectorAll('.file-card[data-outgoing="true"]')){
     if(card.dataset.fileId!==event.id)continue;
     const label=event.accepted?'Accepted':'Declined';
@@ -1659,6 +1660,7 @@ function fileDecision(event) {
   }
 }
 function transfer(event) {
+  if (window.OchatMobile?.textOnly) return;
   const labels={sending:'Sending',receiving:'Receiving',received:'Received and verified',sent:'Received and verified',failed:'Transfer interrupted or verification failed',paused:'Paused · click Resume download to continue'};
   const verifying=event.total>0 && event.bytes===event.total && ['receiving','sending'].includes(event.status);
   const text=verifying?(event.status==='receiving'?'Verifying integrity…':'Waiting for verification…'):labels[event.status] || event.status;

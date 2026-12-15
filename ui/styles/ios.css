@@ -17,6 +17,7 @@
   font-family:system-ui,sans-serif;
 }
 .ochat-ios.ios-shield body,.ochat-ios.ios-shield body * {visibility:hidden!important}
+.ochat-ios body.discord-shell:has(#auth-dialog[open]) > :is(main,.app-header) {visibility:hidden}
 .ochat-ios body.discord-shell [data-ios-unavailable],
 .ochat-ios body.discord-shell[data-home-open=false]>.app-header {display:none!important}
 .ochat-ios body.discord-shell :is(input:not([type=checkbox],[type=range],[type=color]),textarea,select) {
@@ -55,8 +56,7 @@
   width:44px;
   height:44px;
 }
-.ochat-ios body.discord-shell #composer-add-menu button {min-height:44px}
-.ochat-ios body.discord-shell #auth-dialog .auth-links:has(button:only-child),
+.ochat-ios body.discord-shell :is(#composer-add-menu,#conversation-create-menu,#account-status-menu) button {min-height:44px}
 .ochat-ios body.discord-shell #auth-dialog[data-mode=create] .auth-links {display:none}
 .ochat-ios body.discord-shell #ios-preview {
   margin:0 0 16px;
@@ -77,6 +77,11 @@
 .ochat-ios body.discord-shell :is(#settings-panel-account,#settings-panel-profile) button:not([hidden]) {min-height:44px}
 .ochat-ios body.discord-shell #settings-panel-account .preference-group:first-of-type {border-top:none;padding-top:0}
 .ochat-ios body.discord-shell #navigation-dialog .sidebar-shortcuts {grid-template-columns:minmax(0,1fr)}
+.ochat-ios body.discord-shell :is(#room-actions-dialog,#conversation-options,#message-tools-dialog):modal[open] {
+  bottom:auto;
+  right:auto;
+  height:fit-content;
+}
 .ochat-ios body.discord-shell dialog:modal[open]:not(#navigation-dialog,#settings-dialog) {
   inset:calc(var(--ios-offset) + var(--ios-top)) var(--ios-right)
         calc(100dvh - var(--mobile-height,100dvh) - var(--ios-offset) + var(--ios-bottom)) var(--ios-left);

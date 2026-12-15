@@ -77,10 +77,19 @@ The source comes from [netwatch 0.19.3](https://crates.io/crates/netwatch/0.19.3
 The archive SHA-256 is `39da9cad5f23aa43401f09497d3b280e51b5feba115d9ffbf38ca35d6ff95e96`.
 The license files come from [the corresponding upstream commit](https://github.com/n0-computer/net-tools/tree/0030e57fc70981895bb86212ff0f059cc41c8a4e).
 Compare `src`, `tests`, `build.rs`, the Cargo manifests and README with the
-archive. Only `src/interfaces/linux.rs` differs. The change replaces the
+archive. The Android change in `src/interfaces/linux.rs` replaces the
 Android fallback and compiles the old command output parser only in tests.
 The desktop route implementations are unchanged.
 
 Before removing the patch, test the signed ARM64 APK on an Android 17 x86_64
 emulator with ARM translation. Create an account in airplane mode, restart,
 unlock, then restore connectivity and check that a peer can connect.
+
+## Netwatch on iOS
+
+The normalized `Cargo.toml` selects netdev 0.48.1 on iOS only. Version 0.46.3
+uses the macOS-only `libc::in6_ifreq` type when compiled for iOS. The new
+version limits that code to macOS. Interface enumeration works without the
+optional gateway and Wi-Fi features. Other targets keep their existing versions.
+The archived `Cargo.toml.orig` remains unchanged. Check both Apple ARM64
+targets and exercise reconnects before retiring this manifest change.

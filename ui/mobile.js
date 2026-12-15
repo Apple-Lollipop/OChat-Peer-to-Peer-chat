@@ -19,7 +19,8 @@
     const message = get('message');
     message.enterKeyHint = 'enter';
     // Keep focus on the editor while tapping Send.
-    get('send-button').addEventListener(ios ? 'pointerdown' : 'mousedown', event => event.preventDefault());
+    // Cancel mousedown only. Canceling pointerdown suppresses taps in WebKit.
+    get('send-button').addEventListener('mousedown', event => event.preventDefault());
 
     // Some WebViews resize only the visual viewport for the keyboard. Leave
     // pinch zoom independent and preserve the reader's place in older history.

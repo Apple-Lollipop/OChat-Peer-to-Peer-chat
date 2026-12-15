@@ -16,8 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         target: [aarch64, aarch64-sim]
-    name: ${{ inputs.component }} / ${{ matrix.target }}
-    runs-on: xcode-27
+    name: ${{ matrix.target }}
+    # Keep simulator coverage on iOS 27 while allowing the device build to
+    # run independently of the Xcode 27 pool. Both are standard arm64 hosts.
+    runs-on: ${{ matrix.target == 'aarch64' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -74,3 +76,8 @@ jobs:
       - name: Run inside iOS Simulator
         if: matrix.target == 'aarch64-sim'
         run: bash scripts/ios/simulator.sh "$COMPONENT"
+      - name: Check touch navigation in WebKit
+        if: inputs.component == 'client' && matrix.target == 'aarch64-sim'
+        run: |
+          npx --no-install playwright install webkit
+          npm run test:ios

@@ -21,6 +21,14 @@
   new MutationObserver(header).observe(document.body,{attributes:true,attributeFilter:['data-home-open']});
   header();
 
+  // WebKit can move focus to the containing dialog on mousedown. These menus
+  // close on focusout, losing the tap before its click reaches the button.
+  for (const id of ['conversation-create-menu','account-status-menu','composer-add-menu']) {
+    get(id).addEventListener('mousedown',event=>{
+      if (event.target.closest('button')) event.preventDefault();
+    });
+  }
+
   // Forms are shared with desktop. Leave their values intact for serialization
   // and exclude unsupported actions from focus, search and assistive navigation.
   const unavailable = [
@@ -31,7 +39,7 @@
     '.profile-photo-controls','.profile-photo-controls + .field-hint','#room-illustration-actions',
     '#room-notifications-button','label:has(#global-snooze)','.pref-row:has(#window-opacity,#chat-image-size)',
     '#sidebar-voice','#voice-button','#voice-message-button','#voice-bar','#room-voice-roster',
-    '#transfers-button','#shared-items-button','#sidebar-files','#attach-button',
+    '#transfers-button','#shared-items-button','[data-inspector-target="shared-items-button"]','#sidebar-files','#attach-button',
     '#add-emoji','#emoji-library-hint','#personal-tab','.emoji-credit'
   ];
   for (const element of document.querySelectorAll(unavailable.join(','))) {
@@ -60,6 +68,7 @@
   warning.id = 'ios-preview';
   get('create-account-form').prepend(warning);
   const local = (node,en,fr) => {
+    if (!node) return;
     node.translate = false;
     node.textContent = uiCopy(en,fr);
   };

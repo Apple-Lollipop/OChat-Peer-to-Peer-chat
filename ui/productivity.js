@@ -220,14 +220,14 @@
   function choices(){const actions=[];for(const room of allRooms()){const archived=!!conversationLayout.preferences?.[room.id]?.archived;actions.push({label:conversationContext(room.id).title,detail:archived?'Archived conversation':room.capacity===2?'Private conversation':'Room',score:recentRooms.includes(room.id)?20-recentRooms.indexOf(room.id):0,run:async()=>{if(!await selectRoom(room.id))return;closePanel('navigation-dialog');}});const snapshot=snapshotFor(room.id);for(const channel of snapshot?.channels||[])if(!window.OchatMobile || channel.kind==='text')actions.push({label:'#'+channel.name,detail:conversationContext(room.id).title+' · '+(window.OchatI18n?.t(channel.kind==='voice'?'Voice channel':'Text channel')??channel.kind+' channel'),run:async()=>{if(!await selectRoom(room.id))return;if(channel.kind==='text')await selectTextChannel(channel.id);else await window.OchatCalls.join(room.id,channel.id,channel.name);}});}
     for(const friend of friends.filter(f=>f.status==='accepted'&&!allRooms().some(r=>r.id===f.direct_room)))actions.push({label:friend.name,detail:'Contact',run:()=>messageFriend(friend)});
     const click=id=>()=>$(id).click();
-    for(const [label,aliases,run,needsRoom,needsVoice,desktopOnly] of [
+    for(const [label,aliases,run,needsRoom,needsVoice,desktopOnly,needsMedia] of [
       ['Open settings','paramètres|réglages|préférences|settings',click('settings-button')],
       ['Search history','rechercher|chercher|recherche|search',click('search-button')],
-      ['Shared files & links','fichiers|images|liens|files',click('shared-items-button'),true],
+      ['Shared files & links','fichiers|images|liens|files',click('shared-items-button'),true,false,false,true],
       ['Pinned messages','épingles|épinglés|pins',click('pinned-messages-button'),true],
       ['Friends','amis|contacts|friends',click('friends-button')],
-      [local('Call or join voice','Appeler ou rejoindre le vocal'),'appel|appeler|vocal|call|voice',click('voice-button'),true],
-      ['Transfers','transferts|téléchargements|downloads',openTransfers],
+      [local('Call or join voice','Appeler ou rejoindre le vocal'),'appel|appeler|vocal|call|voice',click('voice-button'),true,false,false,true],
+      ['Transfers','transferts|téléchargements|downloads',openTransfers,false,false,false,true],
       ['Archived conversations','archives|archivées',openArchives],
       ['Toggle focus mode','focus|concentration',()=>save({focus_mode:!prefs().focus_mode}),false,false,true],
       ['Jump to date','date|calendrier|calendar',openCalendar,true],
@@ -238,7 +238,7 @@
       ['Lock account','verrouiller|lock',lockAccount]
     ]){
       if(window.OchatMobile && desktopOnly)continue;
-      if(window.OchatMobile?.textOnly && (run===openTransfers || aliases.startsWith('appel|') || aliases.startsWith('fichiers|')))continue;
+      if(window.OchatMobile?.textOnly && (needsMedia || needsVoice))continue;
       if(needsVoice&&!activeVoice()?.voice)continue;
       const disabled=needsRoom&&(!selectedRoom||(aliases.startsWith('appel|')&&$('voice-button').disabled));
       actions.push({label:window.OchatI18n?.t(label)??label,aliases:aliases.split('|'),

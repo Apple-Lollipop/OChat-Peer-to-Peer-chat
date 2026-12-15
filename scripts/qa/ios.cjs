@@ -1,0 +1,228 @@
+/* Synthetic iPhone browser checks. No real vault, peers, clipboard or iOS device. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium,webkit} = require('playwright');
+const {fixture,server} = require('./visual.cjs');
+
+// Keep the bridge strict even if application code handles a failed invoke.
+const handlers = fs.readFileSync(path.resolve(__dirname,'../../src-tauri/src/ios_commands.rs'),'utf8')
+  .split('tauri::generate_handler![')[1].split('];')[0];
+const commands = handlers.split(',').map(name=>name.trim().split('::').at(-1))
+  .filter(name=>name && name!=='ios_smoke');
+assert.ok(commands.includes('account_status') && commands.includes('send_text'));
+
+function bridge(allowed) {
+  window.__OCHAT_IOS__ = true;
+  Object.defineProperty(navigator,'platform',{value:'iPhone'});
+  const blocked = window.__blocked = [];
+  const calls = window.__commands = [];
+  const original = window.__TAURI__?.core.invoke;
+  let created = false;
+  const settings = {theme:'system',workspace:{language:'system'},audio:{}};
+  const reply = {snapshot:{id:'a'.repeat(64),name:'Test',room:null,channels:[],peers:[],members:[]},
+    settings,rooms:[]};
+  window.__TAURI__ = {
+    window:{getCurrentWindow(){blocked.push('desktop window');throw Error('Desktop window');}},
+    event:{listen:async(name,handle)=>{if(name==='ochat')window.__event=payload=>handle({payload});return ()=>{};}},
+    core:{invoke:async(command,args={})=>{
+      calls.push(command);
+      if (!allowed.includes(command)) {
+        blocked.push(command);
+        throw Error('Unavailable iOS command ' + command);
+      }
+      if (command==='contact_id') return 'ochat:simulated-contact';
+      if (command==='open_direct') return (await original('list_friends')).find(f=>f.peer===args.peer).direct_room;
+      if (command==='privacy_dashboard') return {sessions:[],blocked:[]};
+      if (original) return original(command,args);
+      // Only record command names in account scenarios.
+      if (command==='account_status') return created;
+      if (command==='create_account') {
+        created = true;
+        return {...reply,recovery_key:'ochat-recovery1:synthetic'};
+      }
+      if (command==='unlock_account') {
+        if(args.password!=='synthetic-password')throw Error('Incorrect password');
+        return reply;
+      }
+      if (command==='get_settings') return settings;
+      if (command==='get_conversation_layout') return {order:[],pinned:[]};
+      if (command==='room_snapshots'||command==='list_friends') return [];
+      if (command==='unread_counts') return {};
+      return null;
+    }}
+  };
+}
+
+async function open(browser,locale,account=false) {
+  const page = await browser.newPage({locale,viewport:{width:393,height:852},isMobile:true,
+    hasTouch:true,reducedMotion:'reduce',colorScheme:locale==='fr-FR'?'light':'dark',
+    userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'});
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror',err=>errors.push(err.message));
+  const init = account ? '' : '('+fixture.toString()+')("system");';
+  await page.addInitScript({content:init+'('+bridge.toString()+')('+JSON.stringify(commands)+');'});
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  if (!account) {
+    await page.waitForFunction(()=>window.__qaError || document.body.dataset.qaReady);
+    assert.equal(await page.evaluate(()=>window.__qaError),undefined);
+  }
+  assert.ok(await page.locator('html.ochat-mobile.ochat-ios.apple-emoji').count());
+  assert.equal(await page.evaluate(()=>!!window.OchatAndroid),false);
+  const done = async()=>{
+    assert.deepEqual(await page.evaluate(()=>window.__blocked),[]);
+    assert.deepEqual(errors,[]);
+    await page.close();
+  };
+  return {page,done};
+}
+
+async function resize(page,width,height) {
+  await page.setViewportSize({width,height});
+  const insets = width>=700 ? [0,59,21,59] : [59,0,34,0];
+  await page.evaluate(values=>{
+    const root = document.documentElement;
+    ['top','right','bottom','left'].forEach((side,i)=>root.style.setProperty('--ios-'+side,values[i]+'px'));
+  },insets);
+  await page.waitForFunction(h=>document.body.offsetHeight===h,height);
+  return insets;
+}
+
+async function account(browser) {
+  const {page,done} = await open(browser,'fr-FR',true);
+  await resize(page,393,852);
+  await page.waitForSelector('#create-account-form');
+  assert.match(await page.innerText('#ios-preview'),/compte de test/);
+  assert.ok(await page.isHidden('#auth-import'));
+  await page.fill('#account-name','Test');
+  await page.fill('#create-password','synthetic-password');
+  await page.fill('#create-password-confirm','synthetic-password');
+  await resize(page,393,455);
+  await page.tap('#create-account-form [type=submit]');
+  await resize(page,393,852);
+  await page.waitForSelector('#recovery-dialog[open]');
+  assert.ok(await page.isHidden('#recovery-backup'));
+  assert.ok(await page.evaluate(()=>!document.getElementById('recovery-value')
+    .dispatchEvent(new Event('copy',{cancelable:true,bubbles:true}))));
+  await page.tap('#copy-recovery');
+  await page.waitForFunction(()=>window.__commands.includes('copy_text'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  assert.ok(await page.isHidden('#recovery-value'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  await page.goBack();
+  assert.ok(await page.isVisible('#recovery-dialog'));
+  await page.check('#recovery-confirm');
+  await page.tap('#recovery-done');
+  assert.equal(await page.inputValue('#recovery-value'),'');
+  await page.tap('#navigation-toggle');
+  await page.tap('#lock-button');
+  await page.fill('#unlock-password','wrong-password');
+  await page.tap('#unlock-form [type=submit]');
+  await page.waitForSelector('#unlock-form .form-error:not(:empty)');
+  assert.equal(await page.inputValue('#unlock-password'),'');
+  await page.fill('#unlock-password','synthetic-password');
+  await page.tap('#unlock-form [type=submit]');
+  await page.waitForSelector('#navigation-friends');
+  assert.ok(await page.isHidden('#auth-dialog'));
+  await done();
+}
+
+async function chat(browser,locale) {
+  const {page,done} = await open(browser,locale);
+  const input = page.locator('#message');
+  for (const id of ['window-minimize','window-close','voice-button','voice-message-button','gif-button','attach-button']) {
+    assert.ok(await page.isHidden('#'+id),id);
+  }
+  await input.fill('Bonjour 👋');
+  await input.press('End');
+  await input.press('Enter');
+  for (const [width,height] of [[393,852],[393,659],[393,421],[852,393],[852,245],[393,852]]) {
+    const insets = await resize(page,width,height);
+    assert.equal(await input.inputValue(),'Bonjour 👋\n');
+    const inside = await page.evaluate(([top,right,bottom,left])=>{
+      const rect = id=>document.getElementById(id).getBoundingClientRect();
+      const send = rect('send-button'), back = rect('navigation-toggle');
+      return document.documentElement.scrollWidth<=innerWidth && send.width>=44 && send.height>=44 &&
+        back.top>=top && back.left>=left && back.height>=44 && rect('timeline').height>0 &&
+        send.right<=innerWidth-right && send.bottom<=innerHeight-bottom &&
+        !!document.elementFromPoint(send.x+send.width/2,send.y+send.height/2)?.closest('#send-button');
+    },insets);
+    assert.ok(inside,String(width)+'×'+height);
+  }
+  await page.tap('#navigation-toggle');
+  assert.ok(await page.isHidden('#transfers-button'));
+  assert.equal(await page.locator('#room-channels [data-kind=voice],#channel-kind option[value=voice]').count(),0);
+  const channels = page.locator('#room-channels [data-kind=text] .channel-select');
+  assert.equal(await channels.count(),2);
+  await channels.nth(1).tap();
+  await page.waitForFunction(()=>!historyLoading && pendingSelection===null && $('room-title').textContent.includes('projects'));
+  assert.equal(await input.inputValue(),'');
+  await input.fill('Projet');
+  await page.tap('#send-button');
+  await page.waitForFunction(()=>!$('message').value);
+  await page.tap('#navigation-toggle');
+  await channels.first().tap();
+  await page.waitForFunction(()=>!historyLoading && pendingSelection===null && $('room-title').textContent.includes('general'));
+  assert.equal(await input.inputValue(),'Bonjour 👋\n');
+  await page.tap('#send-button');
+  await page.waitForFunction(()=>!$('message').value);
+  // Offers, replies and images from full clients must remain readable without
+  // calling file or image commands in the text-only client.
+  await page.evaluate(()=>{
+    const base={room:selectedRoom,channel:selectedChannel(),peer:'b'.repeat(64),name:'Maya',timestamp:Date.now()};
+    window.__event({...base,type:'message',id:'synthetic-image',text:'ochat-image:'+'c'.repeat(64),emojis:[],mentions:[]});
+    window.__event({...base,type:'file_offered',offer:{id:'synthetic-file',name:'sample.txt',size:10}});
+  });
+  await page.waitForSelector('#timeline .file-card');
+  assert.equal(await page.locator('#timeline .file-card button').count(),0);
+  assert.match(await page.innerText('#timeline'),/Image (?:unavailable|indisponible)/);
+  await page.goBack();
+  await page.waitForSelector('#navigation-friends');
+  await page.tap('#copy-contact-id');
+  await page.waitForFunction(()=>window.__qaCalls.some(c=>c.command==='copy_text' && c.args.text==='ochat:simulated-contact'));
+  await page.tap('#accepted-friend-list .friend-message');
+  await page.waitForFunction(()=>document.body.dataset.conversationKind==='direct' && !historyLoading && pendingSelection===null);
+  assert.equal(await input.inputValue(),'');
+  await input.fill('Private');
+  await page.tap('#send-button');
+  await page.waitForFunction(()=>!$('message').value);
+  const sent=await page.evaluate(()=>window.__qaCalls.filter(c=>c.command==='send_text').map(c=>c.args));
+  assert.deepEqual(sent.map(args=>args.text),['Projet','Bonjour 👋\n','Private']);
+  assert.ok(sent[0].channel && sent[1].channel);
+  assert.notEqual(sent[0].channel,sent[1].channel);
+  assert.equal(sent[0].room,sent[1].room);
+  assert.equal(sent[2].channel,null);
+  assert.notEqual(sent[1].room,sent[2].room);
+  await page.tap('#navigation-toggle');
+  await page.tap('#settings-button');
+  await page.waitForSelector('#settings-dialog[open]');
+  const sections=await page.locator('#settings-section option').evaluateAll(options=>options.map(o=>o.value));
+  assert.deepEqual(sections,['profile','appearance','privacy','workspace','account']);
+  await page.selectOption('#settings-section','account');
+  assert.ok(await page.isHidden('#export-backup'));
+  await page.selectOption('#settings-section','privacy');
+  assert.ok(await page.isHidden('#tor-enabled'));
+  assert.ok(await page.isVisible('#relay-only'));
+  await page.check('#relay-only');
+  await page.tap('#settings-save');
+  await page.waitForFunction(()=>window.__qaCalls.some(c=>c.command==='save_settings' && c.args.settings.relay_only && !c.args.settings.tor_enabled && !c.args.webhook));
+  await done();
+}
+
+(async()=>{
+  const engine=process.env.OCHAT_IOS_QA_ENGINE || (process.platform==='win32'?'both':'webkit');
+  assert.ok(['both','webkit','chromium'].includes(engine),'Set OCHAT_IOS_QA_ENGINE to both, webkit or chromium.');
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    for (const name of engine==='both'?['webkit','chromium']:[engine]) {
+      const browser = name==='webkit' ? await webkit.launch() :
+        await chromium.launch({channel:process.env.OCHAT_QA_BROWSER || (process.platform==='win32'?'msedge':undefined)});
+      try {
+        await account(browser);
+        for (const locale of ['fr-FR','en-US']) await chat(browser,locale);
+        console.log('iOS browser simulation passed in',name,browser.version(),'— synthetic account, private chat, groups, rotation, privacy, FR/EN.');
+      } finally { await browser.close(); }
+    }
+  } finally { server.close(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -6,6 +6,7 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "tauri": "tauri",
+    "test:ios": "node scripts/qa/ios.cjs",
     "android:init": "node scripts/android/build.cjs init",
     "android:apk": "node scripts/android/build.cjs apk",
     "android:release": "node scripts/android/build.cjs release",
