@@ -116,11 +116,11 @@
     const hits=[];
     for(const panel of document.querySelectorAll('[data-settings-panel]')){
       const section=panel.dataset.settingsPanel;
-      if(window.OchatAndroid?.desktopSections.has(section))continue;
+      if(window.OchatMobile?.hiddenSections.has(section))continue;
       const sectionLabel=$('settings-tab-'+section)?.textContent||section;
       if(normalize(sectionLabel).includes(q))hits.push({label:sectionLabel,section,sectionLabel,score:normalize(sectionLabel)===q?4:1});
       for(const control of panel.querySelectorAll('input,select,button,textarea,summary')){
-        if(control.type==='hidden'||control.closest('[hidden]:not([data-settings-panel]),.bio-emoji-picker'))continue;
+        if(control.type==='hidden'||control.closest('[hidden]:not([data-settings-panel]),[inert],.bio-emoji-picker'))continue;
         const copy=control.labels?.[0]?.cloneNode(true);
         copy?.querySelectorAll('select,textarea,output,small').forEach(child=>child.remove());
         const label=(copy?.textContent||control.getAttribute('aria-label')||control.textContent||control.id.replaceAll('-',' ')).trim();
@@ -217,7 +217,7 @@
     for(const c of q){pos=label.indexOf(c,pos);if(pos<0)return -1;pos++;}
     return 1;
   }
-  function choices(){const actions=[];for(const room of allRooms()){const archived=!!conversationLayout.preferences?.[room.id]?.archived;actions.push({label:conversationContext(room.id).title,detail:archived?'Archived conversation':room.capacity===2?'Private conversation':'Room',score:recentRooms.includes(room.id)?20-recentRooms.indexOf(room.id):0,run:async()=>{if(!await selectRoom(room.id))return;closePanel('navigation-dialog');}});const snapshot=snapshotFor(room.id);for(const channel of snapshot?.channels||[])if(!window.OchatAndroid || channel.kind==='text')actions.push({label:'#'+channel.name,detail:conversationContext(room.id).title+' · '+(window.OchatI18n?.t(channel.kind==='voice'?'Voice channel':'Text channel')??channel.kind+' channel'),run:async()=>{if(!await selectRoom(room.id))return;if(channel.kind==='text')await selectTextChannel(channel.id);else await window.OchatCalls.join(room.id,channel.id,channel.name);}});}
+  function choices(){const actions=[];for(const room of allRooms()){const archived=!!conversationLayout.preferences?.[room.id]?.archived;actions.push({label:conversationContext(room.id).title,detail:archived?'Archived conversation':room.capacity===2?'Private conversation':'Room',score:recentRooms.includes(room.id)?20-recentRooms.indexOf(room.id):0,run:async()=>{if(!await selectRoom(room.id))return;closePanel('navigation-dialog');}});const snapshot=snapshotFor(room.id);for(const channel of snapshot?.channels||[])if(!window.OchatMobile || channel.kind==='text')actions.push({label:'#'+channel.name,detail:conversationContext(room.id).title+' · '+(window.OchatI18n?.t(channel.kind==='voice'?'Voice channel':'Text channel')??channel.kind+' channel'),run:async()=>{if(!await selectRoom(room.id))return;if(channel.kind==='text')await selectTextChannel(channel.id);else await window.OchatCalls.join(room.id,channel.id,channel.name);}});}
     for(const friend of friends.filter(f=>f.status==='accepted'&&!allRooms().some(r=>r.id===f.direct_room)))actions.push({label:friend.name,detail:'Contact',run:()=>messageFriend(friend)});
     const click=id=>()=>$(id).click();
     for(const [label,aliases,run,needsRoom,needsVoice,desktopOnly] of [
@@ -237,7 +237,8 @@
       [local('Help and shortcuts','Aide et raccourcis'),'aide|raccourcis|help|shortcuts',()=>openSettings('shortcuts'),false,false,true],
       ['Lock account','verrouiller|lock',lockAccount]
     ]){
-      if(window.OchatAndroid && desktopOnly)continue;
+      if(window.OchatMobile && desktopOnly)continue;
+      if(window.OchatMobile?.textOnly && (run===openTransfers || aliases.startsWith('appel|') || aliases.startsWith('fichiers|')))continue;
       if(needsVoice&&!activeVoice()?.voice)continue;
       const disabled=needsRoom&&(!selectedRoom||(aliases.startsWith('appel|')&&$('voice-button').disabled));
       actions.push({label:window.OchatI18n?.t(label)??label,aliases:aliases.split('|'),

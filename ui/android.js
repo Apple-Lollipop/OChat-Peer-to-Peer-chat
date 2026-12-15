@@ -12,17 +12,12 @@
     return;
   }
   root.classList.add('ochat-android');
-  window.OchatAndroid = { desktopSections: new Set(['shortcuts']) };
+  window.OchatAndroid = {};
   const viewport = document.querySelector('meta[name=viewport]');
   viewport.content += ',interactive-widget=resizes-content';
 
   document.addEventListener('DOMContentLoaded', () => {
     const get = id => document.getElementById(id);
-    const message = get('message');
-    message.enterKeyHint = 'enter';
-    // Keep focus on the editor while tapping Send.
-    get('send-button').addEventListener('mousedown', event => event.preventDefault());
-
     // Audio routing follows Android. Keep the desktop fields in the form for
     // shared settings serialization but omit them from settings search.
     for (const id of ['input-device','output-device','talk-key','refresh-devices']) {
@@ -46,24 +41,6 @@
     window.addEventListener('ochat-language', audioCopy);
     voiceMode.addEventListener('change', audioCopy);
     get('settings-dialog').addEventListener('toggle', audioCopy);
-
-    // Some WebViews resize only the visual viewport for the keyboard. Leave
-    // pinch zoom independent and preserve the reader's place in older history.
-    const visual = window.visualViewport;
-    function resize() {
-      if (!visual || visual.scale !== 1) return;
-      const height = Math.round(Math.min(innerHeight, visual.height));
-      const timeline = get('timeline');
-      const latest = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 24;
-      root.style.setProperty('--android-height', height + 'px');
-      if (latest) timeline.scrollTop = timeline.scrollHeight;
-      const input = document.activeElement;
-      if (input && input.matches('input,textarea') && input !== message) {
-        input.scrollIntoView({block:'nearest'});
-      }
-    }
-    if (visual) visual.addEventListener('resize', resize);
-    resize();
 
     // A LAN connection is optional. Only the button may trigger an Android prompt.
     const join = get('join-dialog'), preferences = get('settings-dialog');
@@ -117,44 +94,5 @@
     networkObserver.observe(privacy, {attributes:true, attributeFilter:['hidden']});
     for (const input of [tor, relay]) input.addEventListener('change', refreshNetwork);
     window.addEventListener('ochat-language', refreshNetwork);
-
-    // Use a single history entry whenever Back has an in-app destination.
-    // Keep room IDs, drafts and login data out of WebView history entirely.
-    let stack = [...document.querySelectorAll('dialog[open]')], returning = false;
-    const auth = get('auth-dialog');
-    const panels = () => stack.filter(dialog => dialog.open && dialog.isConnected &&
-      dialog !== auth && (dialog.id !== 'navigation-dialog' || dialog.matches(':modal')));
-    const inChat = () => document.body.dataset.homeOpen === 'false';
-    function syncBack() {
-      if (returning) return;
-      const needed = auth.open ? !get('auth-back').hidden : panels().length > 0 || inChat();
-      const pushed = history.state && history.state.ochatBack;
-      if (needed && !pushed) history.pushState({ochatBack:true}, '');
-      else if (!needed && pushed) {
-        returning = true;
-        history.back();
-      }
-    }
-    new MutationObserver(changes => {
-      for (const {target} of changes) {
-        if (!(target instanceof HTMLDialogElement)) continue;
-        stack = stack.filter(dialog => dialog !== target && dialog.isConnected);
-        if (target.open) stack.push(target);
-      }
-      syncBack();
-    }).observe(document.body, {subtree:true, attributes:true, attributeFilter:['open','data-home-open','data-mode']});
-    window.addEventListener('popstate', () => {
-      if (returning) returning = false;
-      else if (auth.open) get('auth-back').click();
-      else {
-        const dialog = panels().at(-1);
-        if (dialog) {
-          // Respect dialogs which veto cancellation, e.g. first recovery key.
-          if (dialog.dispatchEvent(new Event('cancel', {cancelable:true}))) dialog.close();
-        } else if (inChat()) get('friends-button').click();
-      }
-      syncBack();
-    });
-    syncBack();
   });
 })();

@@ -1,6 +1,9 @@
 //! Central native boundary, before command arguments are deserialized.
 //! All application commands pass through this guard, including future additions.
 pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
+    if cfg!(target_os = "ios") {
+        return ios_main(label, url);
+    }
     if cfg!(target_os = "android") {
         return android_main(label, url);
     }
@@ -13,6 +16,18 @@ pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
             }
             _ => false,
         }
+}
+
+// WKWebView serves the bundled chat at tauri://localhost. Never expose a
+// profile to a dev server or to the desktop viewer and toolbar assets.
+fn ios_main(label: &str, url: &tauri::Url) -> bool {
+    label == "main"
+        && url.scheme() == "tauri"
+        && url.host_str() == Some("localhost")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(url.path(), "" | "/" | "/index.html")
 }
 
 // The Android APK embeds its assets. Desktop auxiliary windows and HTTP
@@ -30,6 +45,56 @@ fn android_main(label: &str, url: &tauri::Url) -> bool {
 mod tests {
     use super::*;
     const ANDROID_ONLY: &str = "#[cfg(target_os = \"android\")]";
+
+    #[test]
+    fn ios_accepts_only_the_bundled_main_page() {
+        for origin in [
+            "tauri://localhost",
+            "tauri://localhost/",
+            "tauri://localhost/index.html",
+        ] {
+            let local = origin.parse().unwrap();
+            assert!(ios_main("main", &local));
+            assert!(!ios_main("visual-viewer", &local));
+            assert!(!ios_main("share-toolbar", &local));
+        }
+        for origin in [
+            "http://localhost:1430/",
+            "https://tauri.localhost/",
+            "tauri://localhost:444/",
+            "tauri://user@localhost/",
+            "tauri://localhost.example.org/",
+            "tauri://localhost/viewer.html",
+            "tauri://localhost/share-toolbar.html",
+            "file:///index.html",
+            "https://example.org/",
+        ] {
+            assert!(!ios_main("main", &origin.parse().unwrap()), "{origin}");
+        }
+    }
+
+    #[test]
+    fn ios_capability_is_local_and_limited_to_receiving_events() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
+        let acl: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/ios-main.json")).unwrap();
+        assert_eq!(config["app"]["windows"].as_array().unwrap().len(), 1);
+        assert_eq!(config["app"]["windows"][0]["label"], "main");
+        assert_eq!(
+            config["app"]["security"]["capabilities"],
+            serde_json::json!(["ios-main"])
+        );
+        assert_eq!(acl["identifier"], "ios-main");
+        assert_eq!(acl["platforms"], serde_json::json!(["iOS"]));
+        assert_eq!(acl["windows"], serde_json::json!(["main"]));
+        assert!(acl.get("remote").is_none());
+        assert_eq!(
+            acl["permissions"],
+            serde_json::json!(["core:event:allow-listen", "core:event:allow-unlisten"])
+        );
+    }
+
     #[test]
     fn android_accepts_only_the_packaged_main_origin() {
         let local = "https://tauri.localhost/index.html".parse().unwrap();

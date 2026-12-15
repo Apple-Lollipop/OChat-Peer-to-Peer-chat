@@ -314,6 +314,7 @@
     if (restore) plus.focus({preventScroll:true});
   }
   for (const [label,id] of items) {
+    if (window.OchatMobile?.textOnly && id === 'attach-button') continue;
     const trigger = get(id);
     if (!trigger) continue;
     trigger.hidden = true;

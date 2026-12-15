@@ -20,6 +20,14 @@ fn main() {
                 println!("cargo:rustc-link-lib={lib}");
             }
         }
+        Ok("ios") => {
+            cc::Build::new()
+                .flag("-fobjc-arc")
+                .file("native/ios_privacy.m")
+                .compile("ochat_privacy");
+            println!("cargo:rustc-link-lib=framework=UIKit");
+            println!("cargo:rustc-link-lib=framework=Foundation");
+        }
         Ok("macos") => {
             let mut capture = cc::Build::new();
             capture

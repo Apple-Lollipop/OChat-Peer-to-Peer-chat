@@ -1,5 +1,6 @@
 /* Native desktop interactions and ephemeral visual media. No browser storage. */
 (() => {
+  if (window.OchatMobile?.textOnly) return;
   const $=id=>document.getElementById(id);
   let api,epoch=0,recording=null,recordModifier=null,recordModifierValue=null,recordTimer=null,recordEpoch=0,volumeTarget=null,pendingDrop=null,videoCollapsed=false;
   const recordModifiers=new Set();

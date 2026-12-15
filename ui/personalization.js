@@ -77,6 +77,7 @@
   for(const id of ['room-illustration','profile-photo-preview']){
    const avatar=$(id);if(!avatar)continue;
    const profile=id==='profile-photo-preview';
+   if(profile && window.OchatMobile?.textOnly)continue;
    avatar.setAttribute('role','button');avatar.tabIndex=0;
    const refreshAvatarLabel=()=>{
     const text=profile?(avatar.querySelector('img')?.src?'View your profile photo':'Choose profile photo…'):'View room illustration';
@@ -92,7 +93,7 @@
    avatar.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();avatar.click();}});
   }
   const observer=window.IntersectionObserver;if(observer)imageObserver=new observer(entries=>{for(const entry of entries)if(entry.isIntersecting){imageObserver.unobserve(entry.target);entry.target._load?.();}},{rootMargin:'200px'});
-  if (window.OchatAndroid) return;
+  if (window.OchatMobile) return;
   document.addEventListener('paste',paste);
   document.addEventListener('keydown',event=>{
     if(event.target!==$('message') || event.repeat || !(event.ctrlKey||event.metaKey) || event.altKey || event.key.toLowerCase()!=='v')return;
@@ -156,6 +157,10 @@
  function setLibrary(value){library=value||{recent:[],favorites:[],saved_images:[]};window.OchatCatalog?.library(library);paintSavedImages();}
  function image(container,event){
   const match=/^ochat-image:([a-f0-9]{64})$/.exec(event.text||'');if(!match)return false;
+  if(window.OchatMobile?.textOnly){
+   container.append(node('span','field-hint',uiCopy('Image unavailable on iPhone.','Image indisponible sur iPhone.')));
+   return true;
+  }
   const c=api.context(),generation=c.generation,token=epoch,key=(event.room||c.room)+':'+(event.channel||'direct')+':'+match[1];const frame=node('div','inline-image'),media=node('div','message-image-media'),placeholder=node('div','message-image-placeholder'),label=node('span','','Loading image…'),spinner=node('span','message-image-spinner'),retry=button('Retry image',()=>{imageCacheBytes-=imageCache.get(key)?.length||0;imageCache.delete(key);load();});placeholder.setAttribute('role','status');placeholder.append(spinner,label,retry);retry.hidden=true;media.append(placeholder);frame.append(media);container.append(frame);let loading=false;
   function preview(value){if(!valid(generation,token)||!frame.isConnected||media.classList.contains('ready')||!value||typeof value.data!=='string'||value.data.length>16384||!/^data:image\/png;base64,/.test(value.data)||!Number.isInteger(value.width)||!Number.isInteger(value.height)||value.width<1||value.height<1||value.width>16384||value.height>16384||value.width*value.height>16000000)return;
    let thumb=media.querySelector('.message-image-blur');if(!thumb){thumb=node('img','message-image-blur');thumb.alt='';thumb.setAttribute('aria-hidden','true');media.prepend(thumb);}thumb.onload=()=>{if(valid(generation,token)&&!media.classList.contains('ready')){media.classList.add('has-preview');media.style.aspectRatio=value.width+' / '+value.height;window.OchatTimeline?.settle();}};thumb.src=value.data;

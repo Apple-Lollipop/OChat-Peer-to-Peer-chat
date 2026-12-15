@@ -1,0 +1,98 @@
+/* Only the packaged iOS webview sets ochat-ios. The same custom properties
+   also let Playwright model the sensor housing and the home indicator. */
+.ochat-ios {
+  --ios-top:env(safe-area-inset-top,0px);
+  --ios-right:env(safe-area-inset-right,0px);
+  --ios-bottom:env(safe-area-inset-bottom,0px);
+  --ios-left:env(safe-area-inset-left,0px);
+  --ios-height:calc(var(--mobile-height,100dvh) - var(--ios-top) - var(--ios-bottom));
+  --ios-width:calc(100vw - var(--ios-left) - var(--ios-right));
+  --ios-offset:0px;
+  -webkit-text-size-adjust:100%;
+}
+.ochat-ios body.discord-shell {
+  position:fixed;
+  inset:var(--ios-offset) 0 auto;
+  padding:var(--ios-top) var(--ios-right) var(--ios-bottom) var(--ios-left);
+  font-family:system-ui,sans-serif;
+}
+.ochat-ios.ios-shield body,.ochat-ios.ios-shield body * {visibility:hidden!important}
+.ochat-ios body.discord-shell [data-ios-unavailable],
+.ochat-ios body.discord-shell[data-home-open=false]>.app-header {display:none!important}
+.ochat-ios body.discord-shell :is(input:not([type=checkbox],[type=range],[type=color]),textarea,select) {
+  font-size:16px!important;
+}
+.ochat-ios body.discord-shell #composer #message {font-size:max(16px,var(--chat-font-size,15px))!important}
+.ochat-ios body.discord-shell #navigation-toggle {
+  display:grid;
+  flex:none;
+  width:44px;
+  height:44px;
+  padding:10px;
+  color:var(--oc-accent);
+}
+.ochat-ios body.discord-shell #navigation-toggle svg {
+  width:24px;
+  height:24px;
+  stroke:currentColor;
+  stroke-width:2;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  fill:none;
+}
+.ochat-ios body.discord-shell #conversation-panel .topbar {padding-inline:0 6px;gap:2px}
+.ochat-ios body.discord-shell #conversation-panel .header-actions {gap:0}
+.ochat-ios body.discord-shell #navigation-dialog :is(.channel-select,.channel-manage,.channel-add,#account-menu-toggle),
+.ochat-ios body.discord-shell :is(#copy-contact-id,#copy-contact-id-legacy,#friend-filters button,.friend-message,.friend-more summary) {
+  min-height:44px;
+}
+.ochat-ios body.discord-shell #navigation-dialog :is(.channel-manage,.channel-add,#settings-button,#lock-button),
+.ochat-ios body.discord-shell :is(.friend-message,.friend-more summary) {
+  min-width:44px;
+}
+.ochat-ios body.discord-shell #conversation-panel #composer :is(.icon-button,#send-button) {
+  min-width:44px;
+  width:44px;
+  height:44px;
+}
+.ochat-ios body.discord-shell #composer-add-menu button {min-height:44px}
+.ochat-ios body.discord-shell #auth-dialog .auth-links:has(button:only-child),
+.ochat-ios body.discord-shell #auth-dialog[data-mode=create] .auth-links {display:none}
+.ochat-ios body.discord-shell #ios-preview {
+  margin:0 0 16px;
+  background:color-mix(in srgb,var(--oc-accent) 9%,transparent);
+  color:var(--oc-text);
+  border-radius:12px;
+  padding:12px 14px;
+  line-height:1.45;
+  font-size:14px;
+}
+.ochat-ios body.discord-shell #recovery-value {
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+  overflow-wrap:anywhere;
+}
+.ochat-ios body.discord-shell #settings-panel-account .pref-recovery {grid-template-columns:1fr}
+.ochat-ios body.discord-shell :is(#settings-panel-account,#settings-panel-profile) button:not([hidden]) {min-height:44px}
+.ochat-ios body.discord-shell #settings-panel-account .preference-group:first-of-type {border-top:none;padding-top:0}
+.ochat-ios body.discord-shell #navigation-dialog .sidebar-shortcuts {grid-template-columns:minmax(0,1fr)}
+.ochat-ios body.discord-shell dialog:modal[open]:not(#navigation-dialog,#settings-dialog) {
+  inset:calc(var(--ios-offset) + var(--ios-top)) var(--ios-right)
+        calc(100dvh - var(--mobile-height,100dvh) - var(--ios-offset) + var(--ios-bottom)) var(--ios-left);
+  max-height:calc(var(--ios-height) - 16px);
+  max-width:calc(var(--ios-width) - 16px);
+}
+@media(max-width:899px) {
+  .ochat-ios body.discord-shell #navigation-dialog[open],
+  .ochat-ios body.discord-shell #settings-dialog.native-preferences[open] {
+    inset:calc(var(--ios-offset) + var(--ios-top)) auto auto var(--ios-left);
+    height:var(--ios-height);
+    max-height:var(--ios-height);
+    max-width:var(--ios-width);
+    margin:0;
+  }
+}
+@media(min-width:900px) {
+  .ochat-ios body.discord-shell #navigation-toggle {display:none}
+}

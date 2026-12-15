@@ -1,5 +1,6 @@
 /* Public media search; images are sent over encrypted P2P, never as draft links. */
 (() => {
+  if (window.OchatMobile?.textOnly) return;
  let api,dialog,button,query,grid,status,origin,page=1,sequence=0,timer,mode='latest',favorites=[],savedImages=[];
  const $=id=>document.getElementById(id),cache=new Map();let cacheBytes=0;
  const node=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;return n;};

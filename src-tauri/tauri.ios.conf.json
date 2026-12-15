@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.ochat.ios",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Ochat",
+        "dragDropEnabled": false,
+        "allowLinkPreview": false
+      }
+    ],
+    "security": {
+      "capabilities": ["ios-main"],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc:; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "shortDescription": "Encrypted peer-to-peer messaging",
+    "iOS": {
+      "minimumSystemVersion": "17.0",
+      "frameworks": [
+        "CoreFoundation",
+        "SystemConfiguration",
+        "AudioToolbox",
+        "CoreAudio",
+        "AVFAudio",
+        "SafariServices"
+      ]
+    }
+  }
+}

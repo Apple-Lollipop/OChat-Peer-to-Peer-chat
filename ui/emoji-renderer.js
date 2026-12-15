@@ -2,7 +2,7 @@
  * Additional Unicode 18 artwork is original to Ochat. All assets stay local.
  * Drafts and clipboard content remain Unicode text. */
 (() => {
-  if (/^Mac/.test(navigator.platform)) {
+  if (window.OchatMobile?.ios || /^Mac/.test(navigator.platform)) {
     document.documentElement.classList.add('apple-emoji');
     window.OchatEmoji={init(){},render(){},destroy(){}};
     return;

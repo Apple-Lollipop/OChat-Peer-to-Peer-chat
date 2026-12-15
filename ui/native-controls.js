@@ -78,7 +78,7 @@
    const tab=tabFor(id),panel=panelFor(id);
    if(!tab||!panel)continue;
    tab.id='settings-tab-'+id;panel.id='settings-panel-'+id;
-   if(window.OchatAndroid?.desktopSections.has(id)){tab.hidden=true;continue;}
+   if(window.OchatMobile?.hiddenSections.has(id)){tab.hidden=true;continue;}
    tab.setAttribute('aria-controls',panel.id);panel.setAttribute('aria-labelledby',tab.id);
    tab.onclick=()=>select(id);
    tab.setAttribute('aria-current',String(id===selected));

@@ -35,6 +35,10 @@ mod command_access;
 mod community_commands;
 mod desktop;
 mod discord_commands;
+#[cfg(target_os = "ios")]
+mod ios_privacy;
+#[cfg(any(test, all(target_os = "ios", target_abi = "sim")))]
+mod ios_smoke;
 mod locale;
 use discord_commands::*;
 #[cfg(desktop)]
@@ -470,6 +474,13 @@ async fn attach(
     }
     #[cfg(target_os = "android")]
     state.pending_backup.lock().await.take();
+    #[cfg(target_os = "ios")]
+    ios_commands::check_network(
+        &vault
+            .get::<Settings>("profile/settings")
+            .map_err(error)?
+            .unwrap_or_default(),
+    )?;
     let node = ChatNode::start_with_vault(vault.clone())
         .await
         .map_err(|e| format!("{e:#}"))?;
@@ -1243,6 +1254,10 @@ async fn copy_legacy_invitation(
 }
 #[tauri::command]
 fn copy_text(app: tauri::AppHandle, text: String) -> Reply<()> {
+    #[cfg(target_os = "ios")]
+    if text.contains("ochat-recovery1:") {
+        return ios_privacy::copy_secret(&app, text);
+    }
     app.clipboard().write_text(&text).map_err(error)?;
     if text.starts_with("ochat-recovery1:") {
         tauri::async_runtime::spawn(async move {
@@ -1511,6 +1526,13 @@ async fn save_settings(
     #[cfg(desktop)]
     let app = _app;
     settings.validate().map_err(error)?;
+    #[cfg(target_os = "ios")]
+    {
+        ios_commands::check_network(&settings)?;
+        if webhook.is_some() {
+            return Err("Webhooks are unavailable on this iPhone build".into());
+        }
+    }
     let account = node(&state).await?;
     let old = account.settings();
     let pending = if let Some(draft) = webhook {
@@ -1838,11 +1860,26 @@ async fn remove_profile_photo(state: State<'_, DesktopState>) -> Reply<()> {
         .map_err(error)
 }
 
+// Compile the phone command table in host tests as well.
+#[cfg(any(target_os = "ios", test))]
+mod ios_commands;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
     capture_permissions::configure_dev_origin(context.config().build.dev_url.as_ref());
     let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    let builder = ios_smoke::configure(builder);
+    #[cfg(target_os = "ios")]
+    let builder = builder
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("ochat-ios")
+                .js_init_script("Object.defineProperty(window, '__OCHAT_IOS__', {value:true});")
+                .build(),
+        )
+        .setup(ios_privacy::setup)
+        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_documents::plugin());
     #[cfg(target_os = "android")]
@@ -1880,6 +1917,7 @@ pub fn run() {
             })
             .build(),
     );
+    #[cfg(not(target_os = "ios"))]
     let builder = builder.on_permission_request(|webview, kind| {
         use tauri::webview::{PermissionKind, PermissionResponse};
         let source = match kind {
@@ -1955,7 +1993,7 @@ pub fn run() {
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("trusted-navigation")
                 .on_navigation(|webview, url| {
-                    #[cfg(target_os = "android")]
+                    #[cfg(mobile)]
                     return command_access::allowed(webview.label(), url, "navigation");
                     #[cfg(desktop)]
                     {
@@ -1977,6 +2015,9 @@ pub fn run() {
                     .reject("This command is unavailable in this window");
                 return true;
             }
+            #[cfg(target_os = "ios")]
+            let handler = ios_commands::handle;
+            #[cfg(not(target_os = "ios"))]
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 start_voice_message,
                 voice_message_status,

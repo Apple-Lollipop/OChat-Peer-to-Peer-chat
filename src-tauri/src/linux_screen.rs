@@ -18,6 +18,7 @@ impl Capture {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 pub fn screen_capture_capabilities() -> serde_json::Value {
     #[cfg(target_os = "android")]

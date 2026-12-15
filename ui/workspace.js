@@ -444,7 +444,7 @@
       }finally{context.sending=false;}
     });
   };
-  $('thread-message').onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!event.repeat)$('thread-composer').requestSubmit();}};
+  $('thread-message').onkeydown=event=>{if(!window.OchatMobile && event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!event.repeat)$('thread-composer').requestSubmit();}};
   threadDialog.addEventListener('close',()=>{if(threadDialog.open)return;saveThreadDraft();$('thread-context').title='';$('thread-context').textContent='';thread=null;threadGeneration++;$('thread-message').value='';$('thread-messages').replaceChildren();});
 
   const tr=text=>window.OchatI18n?.t(text) || text;

@@ -1,5 +1,6 @@
 /* Explicit native microphone capture. Drafts and previews never leave this device before Send. */
 (() => {
+  if (window.OchatMobile?.textOnly) return;
   let api, button, panel, label, stop, send, cancel, player, meter;
   let liveWave, previewWave, previewWrap, previewPlay, previewClock, recordingLevels = [], previewDuration = 0;
   let epoch = 0, id = null, target = null, mode = 'idle', timer = null, url = null, polling = false;
