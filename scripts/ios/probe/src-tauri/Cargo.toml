@@ -1,0 +1,25 @@
+[package]
+name = "ochat-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Local iPhone installation and persistence check for Ochat"
+
+# Keep the installation test independent from the Ochat client and its dependencies.
+[workspace]
+
+[lib]
+name = "ochat_probe_lib"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+tauri-build = "~2.7.4"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "~2.12.5"
+tempfile = "3"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSString"] }

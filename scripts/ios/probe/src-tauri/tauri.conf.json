@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OchatProbe",
+  "version": "0.1.0",
+  "identifier": "app.ochat.probe",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "OchatProbe",
+        "width": 393,
+        "height": 780,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "icon": [
+      "../../../../src-tauri/icons/icon.ico",
+      "../../../../src-tauri/icons/128x128.png"
+    ]
+  }
+}

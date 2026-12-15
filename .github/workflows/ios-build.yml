@@ -1,0 +1,76 @@
+name: Build an iOS preview
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64, aarch64-sim]
+    name: ${{ inputs.component }} / ${{ matrix.target }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      LZMA_API_STATIC: '1'
+      CI: 'true'
+      COMPONENT: ${{ inputs.component }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ inputs.component == 'probe' && 'scripts/ios/probe/src-tauri' || '.' }}
+          shared-key: ios-${{ inputs.component == 'probe' && 'probe-' || '' }}${{ matrix.target == 'aarch64' && 'device' || 'simulator' }}
+          cache-on-failure: true
+      - name: Check Xcode and install the locked CLI
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun simctl list runtimes
+          pod --version
+          cmake --version
+          df -h .
+          npm ci
+          npm run tauri -- ios build --help
+      - name: Generate the project and build
+        run: bash scripts/ios/build.sh "$COMPONENT" "$TARGET"
+      - name: Save only the checked device IPA files and checksums
+        if: matrix.target == 'aarch64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Ochat-iOS-${{ inputs.component }}-unsigned
+          path: |
+            releases/iOS/*.ipa
+            releases/iOS/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Run inside iOS Simulator
+        if: matrix.target == 'aarch64-sim'
+        run: bash scripts/ios/simulator.sh "$COMPONENT"

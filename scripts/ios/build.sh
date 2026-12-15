@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Build on an ephemeral macOS runner. Never import an Apple identity here.
+set -euo pipefail
+component=${1:?expected probe or client}
+target=${2:?expected aarch64 or aarch64-sim}
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$root"
+cli="$root/node_modules/.bin/tauri"
+staging="$root/releases/iOS"
+case "$target" in
+  aarch64) platform=IOS ;;
+  aarch64-sim) platform=IOSSIMULATOR ;;
+  *) exit 2 ;;
+esac
+case "$component" in
+  probe)
+    cd scripts/ios/probe
+    node prepare.cjs
+    bundle=app.ochat.probe
+    name=OchatProbe
+    builds=(1 2)
+    ;;
+  client)
+    node scripts/release/check-version.cjs
+    bundle=app.ochat.ios
+    name=Ochat
+    builds=("${GITHUB_RUN_NUMBER:-1}")
+    ;;
+  *) exit 2 ;;
+esac
+version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+mkdir -p "$staging"
+"$cli" ios init --ci
+read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
+
+for number in "${builds[@]}"; do
+  "$cli" ios build --ci --target "$target" --build-number "$number" --no-sign -- --locked
+  # The simulator and the phone use the same CPU architecture but different SDKs.
+  if [[ $target == aarch64 ]]; then
+    ipa=$(find src-tauri/gen/apple -type f -name '*.ipa' -print)
+    test -f "$ipa" || { echo "Expected exactly one IPA, found '$ipa'"; exit 1; }
+    scratch="$(mktemp -d)"
+    ditto -x -k "$ipa" "$scratch"
+    apps=("$scratch"/Payload/*.app)
+    [[ ${#apps[@]} == 1 ]]
+    app=${apps[0]}
+  else
+    app=$(find src-tauri/gen/apple -type d -name '*.app' -path '*/build/*' ! -path '*.xcarchive/*' ! -path '*/Intermediates*/*' -print | head -n 1)
+    test -d "$app" || { find src-tauri/gen/apple -name '*.app'; exit 1; }
+  fi
+  plist="$app/Info.plist"
+  plutil -lint "$plist"
+  echo "Checking $(read_plist CFBundleIdentifier) $(read_plist CFBundleShortVersionString) build $(read_plist CFBundleVersion)"
+  [[ $(read_plist CFBundleIdentifier) == "$bundle" ]]
+  [[ $(read_plist CFBundleShortVersionString) == "$version" ]]
+  [[ $(read_plist CFBundleVersion) == *."$number" ]]
+  [[ ! -e "$app/embedded.mobileprovision" ]]
+  executable="$app/$(read_plist CFBundleExecutable)"
+  lipo "$executable" -verify_arch arm64
+  xcrun vtool -show-build "$executable" | tee "$staging/$name-$number-platform.txt"
+  grep -Eq "platform[[:space:]]+$platform[[:space:]]*$" "$staging/$name-$number-platform.txt"
+  if [[ $component == client ]]; then
+    test -n "$(read_plist NSLocalNetworkUsageDescription)"
+    for key in NSMicrophoneUsageDescription NSCameraUsageDescription; do
+      if read_plist "$key" >/dev/null 2>&1; then echo "Unexpected permission: $key"; exit 1; fi
+    done
+  fi
+  if [[ $target == aarch64 ]]; then
+    file="$name-$version-$number-unsigned.ipa"
+    cp "$ipa" "$staging/$file"
+    (cd "$staging" && shasum -a 256 "$file" >> SHA256SUMS.txt)
+  else
+    # Simulator installations use a local ad-hoc signature, never an Apple ID.
+    destination="$staging/$name-$number.app"
+    ditto "$app" "$destination"
+    codesign --force --deep --sign - "$destination"
+    codesign --verify --deep --strict "$destination"
+  fi
+done
+if [[ $target == aarch64 ]]; then
+  (cd "$staging" && shasum -a 256 -c SHA256SUMS.txt)
+fi

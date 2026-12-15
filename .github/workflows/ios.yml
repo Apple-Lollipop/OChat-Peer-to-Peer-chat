@@ -30,6 +30,18 @@ env:
   CI: 'true'
 
 jobs:
+  probe:
+    if: inputs.build == 'all' || inputs.build == 'probe' || contains(github.event.head_commit.message, '[ios-probe]') || contains(github.event.head_commit.message, '[ios-all]')
+    uses: ./.github/workflows/ios-build.yml
+    with:
+      component: probe
+
+  client:
+    if: inputs.build == 'all' || inputs.build == 'client' || contains(github.event.head_commit.message, '[ios-client]') || contains(github.event.head_commit.message, '[ios-all]')
+    uses: ./.github/workflows/ios-build.yml
+    with:
+      component: client
+
   core:
     if: inputs.build == 'core' || contains(github.event.head_commit.message, '[ios-core]')
     name: Rust core for iPhone

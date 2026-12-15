@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>OchatProbe</title>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="probe.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="icon.png" width="38" height="38" alt="">
+      <strong>Ochat</strong>
+      <span id="version"></span>
+    </header>
+    <main>
+      <h1>Compteur local</h1>
+      <output id="counter" aria-label="Valeur du compteur">–</output>
+      <p role="status" id="status">Lecture en cours…</p>
+      <button id="increment" disabled>
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5V19M5 12H19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        Ajouter 1
+      </button>
+      <p class="hint">Ajoute quelques points. Ferme l’app, puis rouvre-la pour vérifier que le nombre reste le même.</p>
+    </main>
+    <footer>
+      <span>Ouvertures de l’app</span>
+      <strong id="launches">–</strong>
+    </footer>
+  </body>
+</html>

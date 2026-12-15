@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Use a new disposable simulator, never an existing account or paired device.
+set -euo pipefail
+component=${1:?expected probe or client}
+cd "$(dirname "$0")/../.."
+case "$component" in
+  probe) bundle=app.ochat.probe ;;
+  client) bundle=app.ochat.ios ;;
+  *) exit 2 ;;
+esac
+runtime=$(xcrun simctl list runtimes -j | node -e '
+  const list=JSON.parse(require("fs").readFileSync(0)).runtimes
+    .filter(r=>r.isAvailable && r.identifier.includes(".iOS-"))
+    .sort((a,b)=>b.version.localeCompare(a.version,"en",{numeric:true}));
+  if(!list.length) throw Error("No iOS runtime installed");
+  console.log(list[0].identifier);
+')
+echo "Testing $bundle with $runtime"
+sim=$(xcrun simctl create "Ochat disposable $component" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime")
+[[ "$sim" =~ ^[0-9A-Fa-f-]{36}$ ]]
+cleanup() {
+  xcrun simctl shutdown "$sim" || true
+  xcrun simctl delete "$sim" || true
+}
+trap cleanup EXIT
+xcrun simctl bootstatus "$sim" -b
+install() {
+  xcrun simctl install "$sim" "$1"
+  data=$(xcrun simctl get_app_container "$sim" "$bundle" data)
+  [[ -d "$data" ]]
+}
+launch() {
+  SIMCTL_CHILD_OCHAT_SIMULATOR_QA=1 xcrun simctl launch "$sim" "$bundle"
+}
+if [[ "$component" == probe ]]; then
+  for number in 1 2; do
+    install "releases/iOS/OchatProbe-$number.app"
+    launch
+    for _ in {1..60}; do
+      file="$(find "$data" -type f -name probe.json -print -quit)"
+      if [[ -f "$file" ]] && node -e '
+        const {counter,launches}=JSON.parse(require("fs").readFileSync(process.argv[1]));
+        process.exit(launches===Number(process.argv[2]) && counter===(launches===1?0:37)?0:1);
+      ' "$file" "$number"; then break; fi
+      sleep 1
+    done
+    xcrun simctl terminate "$sim" "$bundle"
+    node - "$file" "$number" <<'NODE'
+const fs = require("node:fs"), assert = require("node:assert/strict");
+const [file, version] = process.argv.slice(2);
+const counts = JSON.parse(fs.readFileSync(file));
+assert.deepEqual(counts, { launches: Number(version), counter: version === "1" ? 0 : 37 });
+// Seed a non-zero manual counter while the app is stopped. The WebView must
+// read and preserve this value on launching the new build.
+if (version === "1") fs.writeFileSync(file, JSON.stringify({...counts, counter:37}));
+NODE
+    echo "Probe build $number launched and persisted the expected counters."
+  done
+else
+  install "releases/iOS/Ochat-${GITHUB_RUN_NUMBER:-1}.app"
+  for stage in created restored; do
+    launch
+    for _ in {1..120}; do
+      if [[ -f "$data/tmp/ochat-smoke" ]] && grep -qx "$stage" "$data/tmp/ochat-smoke"; then break; fi
+      sleep 1
+    done
+    if ! grep -qx "$stage" "$data/tmp/ochat-smoke"; then
+      echo "Failed to verify $stage"
+      if [[ -f "$data/tmp/ochat-smoke" ]]; then head -c 100 "$data/tmp/ochat-smoke"; fi
+      exit 1
+    fi
+    echo "Ochat simulator verified: $stage"
+    xcrun simctl terminate "$sim" "$bundle"
+  done
+fi
