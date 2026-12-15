@@ -89,7 +89,11 @@ unlock, then restore connectivity and check that a peer can connect.
 
 The normalized `Cargo.toml` selects netdev 0.48.1 on iOS only. Version 0.46.3
 uses the macOS-only `libc::in6_ifreq` type when compiled for iOS. The new
-version limits that code to macOS. Interface enumeration works without the
-optional gateway and Wi-Fi features. Other targets keep their existing versions.
-The archived `Cargo.toml.orig` remains unchanged. Check both Apple ARM64
-targets and exercise reconnects before retiring this manifest change.
+version limits that code to macOS. Interface enumeration stays enabled, with
+no gateway or Wi-Fi features. iOS lacks the macOS routing socket ABI, so
+`build.rs` excludes iOS from the BSD backend. The iOS backend in `interfaces.rs`
+reports no router or default route. The passive netmon actor receives changes
+through Ochat's Network.framework monitor and Iroh's `network_change()`.
+Other targets keep their versions. The archived `Cargo.toml.orig` remains
+unchanged. Check both Apple ARM64 targets and exercise reconnects before
+retiring this patch.

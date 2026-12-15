@@ -10,7 +10,7 @@ case "$component" in
 esac
 runtime=$(xcrun simctl list runtimes -j | node -e '
   const list=JSON.parse(require("fs").readFileSync(0)).runtimes
-    .filter(r=>r.isAvailable && r.identifier.includes(".iOS-"))
+    .filter(r=>r.isAvailable && /\.iOS-\d+-\d+(-\d+)?$/.test(r.identifier))
     .sort((a,b)=>b.version.localeCompare(a.version,"en",{numeric:true}));
   if(!list.length) throw Error("No iOS runtime installed");
   console.log(list[0].identifier);

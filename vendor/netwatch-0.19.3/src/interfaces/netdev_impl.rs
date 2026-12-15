@@ -170,6 +170,7 @@ fn is_usable_v6(ip: &IpAddr) -> bool {
 }
 
 /// The local IP address of this machine, as reported by `netdev`.
+#[cfg(not(target_os = "ios"))]
 pub(super) fn local_ip() -> Option<IpAddr> {
     netdev::net::ip::get_local_ipaddr()
 }

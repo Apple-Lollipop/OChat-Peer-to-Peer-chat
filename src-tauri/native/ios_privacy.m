@@ -1,4 +1,18 @@
+#import <Network/Network.h>
 #import <UIKit/UIKit.h>
+
+// One monitor for the lifetime of the app. No polling and no network traffic.
+// The Rust callback resolves the currently unlocked session on each change.
+void ochat_watch_network(void (*changed)(void)) {
+    static nw_path_monitor_t monitor;
+    monitor = nw_path_monitor_create();
+    if (!monitor) return;
+    nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
+    nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
+        changed();
+    });
+    nw_path_monitor_start(monitor);
+}
 
 // Keep an opaque native view above WKWebView during the app switcher snapshot.
 // React synchronously even when JavaScript execution is already suspended.

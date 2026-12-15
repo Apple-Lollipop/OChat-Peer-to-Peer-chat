@@ -32,6 +32,7 @@ function bridge(allowed) {
         throw Error('Unavailable iOS command ' + command);
       }
       if (command==='contact_id') return 'ochat:simulated-contact';
+      if (command==='send_friend_request') return {peer:'d'.repeat(64),status:'outgoing',delivered:true};
       if (command==='open_direct') return (await original('list_friends')).find(f=>f.peer===args.peer).direct_room;
       if (command==='privacy_dashboard') return {sessions:[],blocked:[]};
       if (original) return original(command,args);
@@ -134,6 +135,21 @@ async function chat(browser,locale) {
   for (const id of ['window-minimize','window-close','voice-button','voice-message-button','gif-button','attach-button']) {
     assert.ok(await page.isHidden('#'+id),id);
   }
+  await resize(page,393,852);
+  await page.tap('#navigation-toggle');
+  await page.tap('#conversation-create-toggle');
+  await page.tap('#join-button');
+  await page.fill('#invitation-input','ochat-recovery1:synthetic');
+  assert.equal(await page.inputValue('#invitation-input'),'');
+  await page.fill('#invitation-input','ochat:simulated-group');
+  await page.tap('#join-form [type=submit]');
+  await page.waitForFunction(()=>!historyLoading && pendingSelection===null && !$('join-dialog').open);
+  assert.deepEqual(await page.evaluate(()=>window.__qaCalls.filter(c=>c.command==='join_room')
+    .map(c=>c.args.invitation)),['ochat:simulated-group']);
+  await page.tap('#composer-add');
+  assert.equal(await page.locator('#composer-add-menu [data-control=attach-button]').count(),0);
+  await page.tap('#composer-add-menu [data-control=formatting-toggle]');
+  await page.waitForSelector('#rich-text-toolbar.formatting-expanded');
   await input.fill('Bonjour 👋');
   await input.press('End');
   await input.press('Enter');
@@ -150,6 +166,26 @@ async function chat(browser,locale) {
     },insets);
     assert.ok(inside,String(width)+'×'+height);
   }
+  // Model a keyboard that pans only the visual viewport, leaving innerHeight
+  // unchanged. A simulated resize alone would miss this WebKit behavior.
+  const visibleAfterPan = await page.evaluate(()=>{
+    const viewport = window.visualViewport;
+    try {
+      Object.defineProperties(viewport,{
+        height:{configurable:true,value:425},
+        offsetTop:{configurable:true,value:78}
+      });
+      viewport.dispatchEvent(new Event('resize'));
+      const top=$('navigation-toggle').getBoundingClientRect().top;
+      const bottom=$('send-button').getBoundingClientRect().bottom;
+      return top>=78+59 && bottom<=78+425-34 && bottom>top+44;
+    } finally {
+      delete viewport.height;
+      delete viewport.offsetTop;
+      viewport.dispatchEvent(new Event('resize'));
+    }
+  });
+  assert.ok(visibleAfterPan);
   await page.tap('#navigation-toggle');
   assert.ok(await page.isHidden('#transfers-button'));
   assert.equal(await page.locator('#room-channels [data-kind=voice],#channel-kind option[value=voice]').count(),0);
@@ -194,6 +230,12 @@ async function chat(browser,locale) {
   assert.equal(sent[0].room,sent[1].room);
   assert.equal(sent[2].channel,null);
   assert.notEqual(sent[1].room,sent[2].room);
+  await page.goBack();
+  await page.waitForSelector('#navigation-friends');
+  await page.tap('#add-friend-toggle');
+  await page.fill('#friend-contact-id','ochat-contact2:synthetic');
+  await page.tap('#send-friend-request');
+  await page.waitForFunction(()=>window.__commands.includes('send_friend_request') && !$('friend-contact-id').value);
   await page.tap('#navigation-toggle');
   await page.tap('#settings-button');
   await page.waitForSelector('#settings-dialog[open]');

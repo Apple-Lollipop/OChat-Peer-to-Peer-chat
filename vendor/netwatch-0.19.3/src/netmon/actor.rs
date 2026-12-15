@@ -11,7 +11,9 @@ use super::android as os;
 use super::bsd as os;
 #[cfg(target_os = "linux")]
 use super::linux as os;
-#[cfg(posix_minimal)]
+// Ochat on iOS forwards Network.framework changes through network_change().
+// Keep the actor alive without requiring a raw AF_ROUTE socket in the sandbox.
+#[cfg(any(posix_minimal, target_os = "ios"))]
 use super::posix_minimal as os;
 #[cfg(wasm_browser)]
 use super::wasm_browser as os;

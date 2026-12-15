@@ -1,10 +1,26 @@
 //! UIKit calls are confined to the main thread.
-use super::Reply;
+use super::{DesktopState, Reply, node};
+use std::sync::OnceLock;
 use tauri::Manager;
 
 unsafe extern "C" {
+    fn ochat_watch_network(changed: extern "C" fn());
     fn ochat_install_privacy_cover(webview: *mut std::ffi::c_void);
     fn ochat_copy_secret(bytes: *const u8, len: usize);
+}
+
+// Keep only the application handle across lock/unlock. Iroh checks the
+// interface snapshot and handles transport rebinding on a real change.
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+extern "C" fn network_changed() {
+    if let Some(app) = APP.get() {
+        tauri::async_runtime::spawn(async move {
+            if let Ok(account) = node(&app.state::<DesktopState>()).await {
+                account.network_change().await;
+            }
+        });
+    }
 }
 
 pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -13,6 +29,10 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         // SAFETY: Tauri supplies a live WKWebView here on the UI thread.
         unsafe { ochat_install_privacy_cover(webview.inner()) };
     })?;
+    if APP.set(app.handle().clone()).is_ok() {
+        // SAFETY: this function pointer is valid for the process lifetime.
+        unsafe { ochat_watch_network(network_changed) };
+    }
     Ok(())
 }
 

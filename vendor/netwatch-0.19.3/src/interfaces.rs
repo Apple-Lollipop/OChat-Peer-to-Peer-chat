@@ -36,6 +36,20 @@ mod windows;
 
 #[cfg(bsd)]
 use self::bsd as platform;
+// iOS supports interface enumeration but does not expose the macOS routing
+// socket ABI. Do not guess a gateway or issue port-mapping requests.
+#[cfg(target_os = "ios")]
+mod platform {
+    pub(super) use super::netdev_impl::get_state;
+
+    pub(super) async fn default_route() -> Option<super::DefaultRouteDetails> {
+        None
+    }
+
+    pub(super) fn home_router() -> Option<super::HomeRouter> {
+        None
+    }
+}
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use self::linux as platform;
 #[cfg(posix_minimal)]
@@ -358,7 +372,7 @@ impl State {
 /// few virtual interfaces (AWDL, low-latency Wi-Fi, IPsec) whose churn would
 /// otherwise generate spurious change events.
 pub(crate) fn is_interesting_interface(name: &str) -> bool {
-    #[cfg(bsd)]
+    #[cfg(any(bsd, target_os = "ios"))]
     {
         let base_name = name.trim_end_matches("0123456789");
         if base_name == "llw" || base_name == "awdl" || base_name == "ipsec" {

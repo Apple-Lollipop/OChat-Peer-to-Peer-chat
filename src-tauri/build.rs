@@ -23,8 +23,10 @@ fn main() {
         Ok("ios") => {
             cc::Build::new()
                 .flag("-fobjc-arc")
+                .flag("-fblocks")
                 .file("native/ios_privacy.m")
                 .compile("ochat_privacy");
+            println!("cargo:rustc-link-lib=framework=Network");
             println!("cargo:rustc-link-lib=framework=UIKit");
             println!("cargo:rustc-link-lib=framework=Foundation");
         }

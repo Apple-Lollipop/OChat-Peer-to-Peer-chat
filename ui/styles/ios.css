@@ -47,7 +47,13 @@
 .ochat-ios body.discord-shell :is(#copy-contact-id,#copy-contact-id-legacy,#friend-filters button,.friend-message,.friend-more summary) {
   min-height:44px;
 }
-.ochat-ios body.discord-shell #navigation-dialog :is(.channel-manage,.channel-add,#settings-button,#lock-button),
+.ochat-ios body.discord-shell #navigation-dialog #account-controls :is(#settings-button,#lock-button),
+.ochat-ios body.discord-shell #navigation-dialog .sidebar-bottom :is(#privacy-button,#archived-conversations-button) {
+  min-width:44px;
+  min-height:44px;
+}
+.ochat-ios body.discord-shell #room-channels .channel-category:has(.channel-add:not([hidden])) {height:44px}
+.ochat-ios body.discord-shell #navigation-dialog :is(.channel-manage,.channel-add),
 .ochat-ios body.discord-shell :is(.friend-message,.friend-more summary) {
   min-width:44px;
 }
@@ -56,7 +62,8 @@
   width:44px;
   height:44px;
 }
-.ochat-ios body.discord-shell :is(#composer-add-menu,#conversation-create-menu,#account-status-menu) button {min-height:44px}
+.ochat-ios body.discord-shell #composer-add-menu button,
+.ochat-ios body.discord-shell #navigation-dialog :is(#conversation-create-menu,#account-status-menu) button {min-height:44px}
 .ochat-ios body.discord-shell #auth-dialog[data-mode=create] .auth-links {display:none}
 .ochat-ios body.discord-shell #ios-preview {
   margin:0 0 16px;

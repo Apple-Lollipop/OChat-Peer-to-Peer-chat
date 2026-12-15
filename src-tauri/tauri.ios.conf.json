@@ -21,6 +21,7 @@
       "minimumSystemVersion": "17.0",
       "frameworks": [
         "CoreFoundation",
+        "Network",
         "SystemConfiguration",
         "AudioToolbox",
         "CoreAudio",

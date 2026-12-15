@@ -37,7 +37,7 @@ mod desktop;
 mod discord_commands;
 #[cfg(target_os = "ios")]
 mod ios_privacy;
-#[cfg(any(test, all(target_os = "ios", target_abi = "sim")))]
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
 mod ios_smoke;
 mod locale;
 use discord_commands::*;

@@ -12,7 +12,7 @@ mod android;
 mod bsd;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(posix_minimal)]
+#[cfg(any(posix_minimal, target_os = "ios"))]
 mod posix_minimal;
 #[cfg(wasm_browser)]
 mod wasm_browser;
