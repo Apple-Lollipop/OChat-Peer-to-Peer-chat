@@ -1,0 +1,56 @@
+name: iOS preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Components to check
+        type: choice
+        options: [all, core, probe, client]
+        default: all
+  # GitHub only offers manual dispatch after a workflow reaches the default
+  # branch. Keep preview builds opt-in on this one development branch.
+  push:
+    branches: [codex/ios-preview]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '3'
+  CARGO_PROFILE_RELEASE_LTO: 'false'
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  LZMA_API_STATIC: '1'
+  CI: 'true'
+
+jobs:
+  core:
+    if: inputs.build == 'core' || contains(github.event.head_commit.message, '[ios-core]')
+    name: Rust core for iPhone
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: ios-device
+      - name: Check native dependencies and build the core
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun simctl list runtimes
+          cmake --version
+          df -h .
+          cargo build --locked --release --target aarch64-apple-ios -p ochat-core
