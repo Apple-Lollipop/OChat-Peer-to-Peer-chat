@@ -15,7 +15,7 @@ runtime=$(xcrun simctl list runtimes -j | node -e '
   if(!list.length) throw Error("No iOS runtime installed");
   console.log(list[0].identifier);
 ')
-echo "Testing $bundle with $runtime"
+echo "::notice::Testing $bundle with $runtime"
 sim=$(xcrun simctl create "Ochat disposable $component" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro "$runtime")
 [[ "$sim" =~ ^[0-9A-Fa-f-]{36}$ ]]
 cleanup() {
@@ -23,16 +23,17 @@ cleanup() {
   xcrun simctl delete "$sim" || true
 }
 trap cleanup EXIT
-echo "Starting iPhone 15 Pro"
+echo "::notice::Starting iPhone 15 Pro"
 xcrun simctl bootstatus "$sim" -b
 install() {
-  echo "Installing $1"
+  echo "::notice::Installing $1"
   xcrun simctl install "$sim" "$1"
+  echo "::notice::Installed $bundle"
   data=$(xcrun simctl get_app_container "$sim" "$bundle" data)
   [[ -d "$data" ]]
 }
 launch() {
-  echo "Launching $bundle"
+  echo "::notice::Launching $bundle"
   SIMCTL_CHILD_OCHAT_SIMULATOR_QA=1 xcrun simctl launch "$sim" "$bundle"
 }
 if [[ "$component" == probe ]]; then
@@ -58,7 +59,7 @@ assert.deepEqual(counts, { launches: Number(version), counter: version === "1" ?
 // read and preserve this value on launching the new build.
 if (version === "1") fs.writeFileSync(file, JSON.stringify({...counts, counter:37}));
 NODE
-    echo "Probe build $number launched and persisted the expected counters."
+    echo "::notice::Probe build $number launched and persisted the expected counters."
   done
 else
   install "releases/iOS/Ochat-${GITHUB_RUN_NUMBER:-1}.app"
@@ -73,7 +74,7 @@ else
       if [[ -f "$data/tmp/ochat-smoke" ]]; then head -c 100 "$data/tmp/ochat-smoke"; fi
       exit 1
     fi
-    echo "Ochat simulator verified: $stage"
+    echo "::notice::Ochat simulator verified: $stage"
     xcrun simctl terminate "$sim" "$bundle"
   done
 fi

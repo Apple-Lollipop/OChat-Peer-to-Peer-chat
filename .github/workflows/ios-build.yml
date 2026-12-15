@@ -18,9 +18,9 @@ jobs:
         # A simulator-only change does not require another IPA.
         target: ${{ fromJSON(contains(github.event.head_commit.message, '[sim-only]') && '["aarch64-sim"]' || '["aarch64","aarch64-sim"]') }}
     name: ${{ matrix.target }}
-    # Keep simulator coverage on iOS 27 while allowing the device build to
-    # run independently of the Xcode 27 pool. Both are standard arm64 hosts.
-    runs-on: ${{ matrix.target == 'aarch64' && 'macos-26' || 'xcode-27' }}
+    # Test the latest simulator by default. To reproduce a device SDK issue
+    # the simulator can also run on the same standard host as the IPA build.
+    runs-on: ${{ (matrix.target == 'aarch64' || contains(github.event.head_commit.message, '[ios-26]')) && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 90
     defaults:
       run:
