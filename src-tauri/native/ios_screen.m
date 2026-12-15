@@ -80,7 +80,7 @@ static OchatScreen *activeScreen;
         const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
         if (now - self.lastFrame < period * 0.96) return;
         self.lastFrame = now;
-        NSNumber *orientation = (__bridge NSNumber *)CMGetAttachment(sample, RPVideoSampleOrientationKey, NULL);
+        NSNumber *orientation = (__bridge NSNumber *)CMGetAttachment(sample, (__bridge CFStringRef)RPVideoSampleOrientationKey, NULL);
         int value = orientation.intValue;
         if (self.visible) ochat_video_sample(self.ticket, sample, value >= 1 && value <= 8 ? value : 1, height, quality);
     } completionHandler:^(NSError *error) {
