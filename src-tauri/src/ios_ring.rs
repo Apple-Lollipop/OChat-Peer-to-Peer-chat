@@ -69,10 +69,11 @@ impl Ringer {
                     return;
                 };
                 let settings = node.settings().for_channel(*room, *channel);
-                let direct = node
-                    .snapshots()
-                    .iter()
-                    .any(|s| s.room.is_some_and(|r| r.id == *room && r.capacity == 2));
+                let direct = node.snapshots().iter().any(|s| {
+                    s.room
+                        .as_ref()
+                        .is_some_and(|r| r.id == *room && r.capacity == 2)
+                });
                 let own = node.id();
                 let enabled = ochat_core::notifications::room_sound(
                     &settings,
