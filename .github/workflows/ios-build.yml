@@ -46,10 +46,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      # Swift build scripts cache absolute paths to the active Xcode toolchain.
+      - name: Identify the Apple toolchain for the Rust cache
+        id: toolchain
+        run: echo "build=$(xcodebuild -version | awk '/^Build version / {print $3}')" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ${{ inputs.component == 'probe' && 'scripts/ios/probe/src-tauri' || '.' }}
-          shared-key: ios-${{ inputs.component == 'probe' && 'probe-' || '' }}${{ matrix.target == 'aarch64' && 'device' || 'simulator' }}
+          shared-key: ios-${{ steps.toolchain.outputs.build }}-${{ inputs.component == 'probe' && 'probe-' || '' }}${{ matrix.target == 'aarch64' && 'device' || 'simulator' }}
           cache-on-failure: true
       - name: Check Xcode and install the locked CLI
         run: |
