@@ -23,13 +23,16 @@ cleanup() {
   xcrun simctl delete "$sim" || true
 }
 trap cleanup EXIT
+echo "Starting iPhone 15 Pro"
 xcrun simctl bootstatus "$sim" -b
 install() {
+  echo "Installing $1"
   xcrun simctl install "$sim" "$1"
   data=$(xcrun simctl get_app_container "$sim" "$bundle" data)
   [[ -d "$data" ]]
 }
 launch() {
+  echo "Launching $bundle"
   SIMCTL_CHILD_OCHAT_SIMULATOR_QA=1 xcrun simctl launch "$sim" "$bundle"
 }
 if [[ "$component" == probe ]]; then
@@ -44,6 +47,7 @@ if [[ "$component" == probe ]]; then
       ' "$file" "$number"; then break; fi
       sleep 1
     done
+    if [[ ! -f "$file" ]]; then echo "Missing probe counter after launch"; exit 1; fi
     xcrun simctl terminate "$sim" "$bundle"
     node - "$file" "$number" <<'NODE'
 const fs = require("node:fs"), assert = require("node:assert/strict");

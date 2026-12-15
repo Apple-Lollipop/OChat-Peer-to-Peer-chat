@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64, aarch64-sim]
+        # A simulator-only change does not require another IPA.
+        target: ${{ fromJSON(contains(github.event.head_commit.message, '[sim-only]') && '["aarch64-sim"]' || '["aarch64","aarch64-sim"]') }}
     name: ${{ matrix.target }}
     # Keep simulator coverage on iOS 27 while allowing the device build to
     # run independently of the Xcode 27 pool. Both are standard arm64 hosts.
@@ -75,6 +76,7 @@ jobs:
           retention-days: 3
       - name: Run inside iOS Simulator
         if: matrix.target == 'aarch64-sim'
+        timeout-minutes: 15
         run: bash scripts/ios/simulator.sh "$COMPONENT"
       - name: Check touch navigation in WebKit
         if: inputs.component == 'client' && matrix.target == 'aarch64-sim'
