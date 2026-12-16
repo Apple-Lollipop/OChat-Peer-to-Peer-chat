@@ -1,10 +1,20 @@
 # Ochat sur téléphone
 
-Cette préversion partage l’interface de conversation entre iPhone et Android. Pour tester avec un PC, ouvrir **deux comptes Ochat distincts** et garder les deux applications à l’écran. Voir [l’installation iPhone](IOS.md) et [l’installation Android](ANDROID.md).
+Cette préversion partage l’interface de conversation entre iPhone et Android. Pour tester avec un PC, ouvrir **deux comptes Ochat distincts** et démarrer l’essai avec les deux applications à l’écran. Voir [l’installation iPhone](IOS.md) et [l’installation Android](ANDROID.md).
 
 ## Se déplacer entre groupes et amis
 
 Dans une conversation, toucher le chevron en haut à gauche ou balayer depuis le bord gauche. Le panneau s’ouvre sur le groupe ou les contacts. Utiliser **Groupes** et **Amis** pour changer de liste. Balayer le panneau vers la gauche ou toucher la croix pour le refermer. Le brouillon reste dans sa conversation. Les animations suivent le réglage de réduction des mouvements du téléphone.
+
+Dès l’acceptation d’une demande d’ami, les deux comptes retrouvent le contact dans **Messages privés**, même si la conversation est vide. Toucher son nom pour ouvrir la discussion. Si un échange existe, Ochat réutilise la conversation.
+
+## Rester joignable
+
+Dans **Réglages → Notifications**, autoriser les alertes, vérifier leur contenu et envoyer un test. Les notifications locales dépendent de la présence du pair sur le réseau. Les préférences du salon, les heures calmes et le statut occupé s’appliquent.
+
+- **Android** — Pour les messages, les appels entrants et les nouvelles demandes d’ami quand une autre app est affichée, choisir **Rester connecté en arrière-plan**. La notification permanente confirme le service. Le réglage est mémorisé sur cet appareil et prend effet à l’ouverture du compte. Android peut restreindre le réseau en veille. Verrouiller le compte ou fermer complètement Ochat arrête le service.
+- **iPhone** — Une alerte locale peut s’afficher pendant que le processus reçoit encore les événements, par exemple lors d’un appel en cours. [iOS peut suspendre le processus](https://developer.apple.com/documentation/xcode/configuring-background-execution-modes). Dans ce cas, rouvrir Ochat pour retrouver les pairs. L’application n’utilise aucun serveur de réveil ni de stockage de messages.
+- **Au retour** — Ochat interroge le moteur natif sur les appels, les contacts, l’activité et les non-lus. Un appel déjà terminé ne peut plus être décroché.
 
 ## Rejoindre un appel
 
@@ -15,7 +25,7 @@ Dans une conversation, toucher le chevron en haut à gauche ou balayer depuis le
 - **Haut-parleur** — L’icône colorée indique la diffusion sur le haut-parleur du téléphone. La désactiver pour revenir à l’écouteur ou à l’accessoire disponible. La sortie dépend du matériel. Sans écouteur intégré, par exemple sur certaines tablettes, brancher un casque pour une écoute discrète.
 - **Téléphone rouge** — Quitter le salon vocal ou raccrocher.
 
-En cas de refus du micro, rétablir l’autorisation d’Ochat dans les réglages système puis réessayer. Sur iPhone, le passage en arrière-plan ou une interruption de la session audio arrête l’appel. Le téléphone doit rester déverrouillé avec Ochat ouvert pour recevoir l’invitation.
+En cas de refus du micro, rétablir l’autorisation d’Ochat dans les réglages système puis réessayer. Commencer l’appel avec Ochat à l’écran. L’audio peut continuer en changeant d’application ou en verrouillant l’écran. Sur Android, la notification d’appel permet de raccrocher. Une interruption système, la perte du réseau ou l’arrêt du processus peuvent mettre fin à un appel. Le microphone en mode « appuyer pour parler » est relâché à la perte de focus.
 
 ## Enregistrer ou écouter une note vocale
 
@@ -34,10 +44,18 @@ Sur une note reçue, le bouton de sortie est à côté de la durée. Pour écout
 
 ## Vidéo et partage
 
-Pendant un appel, utiliser le bouton caméra ou écran. Vérifier la source et les personnes présentes avant de partager. Sur iPhone, le partage d’écran utilise ReplayKit et se limite à Ochat, sans son système. Sur Android il passe par la demande de capture du système. Arrêter le partage avant d’ouvrir un contenu privé.
+Pendant un appel, utiliser le bouton écran. Vérifier la source et les personnes présentes avant de partager. Masquer les notifications privées avant tout partage du téléphone entier. Arrêter le partage avant d’ouvrir un contenu sensible. Pendant la capture, les nouvelles alertes d’Ochat masquent le nom et le texte du message. L’ouverture des réglages d’Ochat ou de sa clé de récupération arrête la diffusion sur les deux plateformes. Cette protection ne masque pas les alertes d’autres applications.
+
+- **iPhone sous iOS 27 ou ultérieur** — Choisir **Contenu partagé → Tout l’écran → Choisir avec iOS**, valider le sélecteur système puis **Partager tout l’écran** dans l’aperçu privé. Changer d’app seulement après cette confirmation. Le choix par défaut **Ochat uniquement** est limité à la fenêtre Ochat et s’arrête en quittant l’app. Ce dernier mode reste disponible si la signature personnelle refuse le plein écran. Il est le seul proposé avant iOS 27.
+- **Android** — Choisir l’écran entier dans la demande système pour montrer plusieurs applications. Sélectionner une seule application limite la diffusion à cette source. La [projection Android](https://developer.android.com/media/grow/media-projection#status-bar-chip-and-auto-stop) peut s’arrêter au verrouillage de l’écran.
+- **Réception** — Remettre Ochat à l’écran pour revoir le flux. Le partage n’inclut pas le son système. La caméra suit des règles différentes et peut s’arrêter à la sortie de l’app.
 
 ## Ce qui reste à vérifier sur appareil
 
 Les tests automatisés contrôlent les commandes, les échanges entre pairs, les autorisations refusées et l’interface. Ils ne mesurent pas la sortie sonore du téléphone. Avec un autre compte et des écouteurs sur le PC, essayer successivement un appel privé, un salon de groupe puis un changement de salon en écoute privée. Envoyer une courte note dans chaque sens, vérifier le son sur les deux sorties et débrancher le casque pendant la lecture. Essayer aussi la caméra, le partage, les sélecteurs de fichiers et la restauration dans un environnement de test.
 
-Les fonctions propres au PC, comme les fenêtres flottantes, les raccourcis globaux et le choix d’un périphérique par son pilote, n’ont pas d’équivalent direct dans cette interface. Sur iPhone, les notifications push, les appels en veille et Tor restent indisponibles.
+Les fonctions propres au PC, comme les fenêtres flottantes, les raccourcis globaux et le choix d’un périphérique par son pilote, n’ont pas d’équivalent direct dans cette interface. Sur iPhone, aucun service push ne réveille un compte suspendu.
+
+## Connexion Tor
+
+Dans **Réglages → Confidentialité**, activer **Utiliser Tor**, enregistrer puis déverrouiller le compte Ochat. Attendre **Tor est actif** avant d’essayer un message. Cette option est désactivée par défaut. En cas d’indisponibilité de Tor, les connexions protégées restent bloquées. Les participants reconnaissent toujours le compte et les appels peuvent avoir plus de latence. Les liens ouverts dans une autre application sortent du périmètre d’Ochat. Voir [le test sur iPhone](IOS.md#activer-tor-dans-ochat).

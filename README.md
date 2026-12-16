@@ -6,9 +6,9 @@ Encrypted peer-to-peer conversations, voice calls and shared spaces for desktop.
 
 **[Android ARM64 preview](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/releases/tag/android-v0.0.10)** for phones and tablets is still in development. Testing has been limited to emulators. Background notifications, calls and camera features may have bugs. Back up your account before trying it and use a separate account for simultaneous desktop and Android tests. See [Android test results and limitations](docs/ANDROID.md).
 
-**[Experimental iPhone client](docs/IOS.md)** requires personal signing and weekly renewal with a free Apple account. Use a separate test account and keep Ochat open. Private messages and one-to-one voice calls have been tested on an iPhone.
+**[Experimental iPhone client](docs/IOS.md)** requires personal signing and weekly renewal with a free Apple account. Use a separate test account. Open Ochat to reconnect if iOS suspends it. Private messages and one-to-one voice calls have been tested on an iPhone. The preview also includes [optional Tor routing](docs/IOS.md#activer-tor-dans-ochat) for Ochat connections. External browsers keep their own network settings.
 
-**[Mobile controls in this branch](docs/MOBILE.md)** cover group voice, speakerphone, voice messages, RisiBank, files and video on Android and iOS. Audio routing, recording and video still need checks on physical phones.
+**[Mobile controls in this branch](docs/MOBILE.md)** cover background calls, local notifications, speakerphone, voice messages, RisiBank, files and video on Android and iOS. Full-display sharing on iPhone requires iOS 27 or later. Audio routing, recording and video still need checks on physical phones.
 
 | Platform | Choose a file from the release assets |
 |---|---|

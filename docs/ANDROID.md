@@ -6,6 +6,59 @@ Ce plan décrit les résultats à vérifier. La compilation, l’exécution dans
 
 > **Android — version expérimentale.** Le portage est encore en cours. Les tests ont été réalisés sur émulateur uniquement. Des bugs peuvent subsister, notamment pour les notifications en veille, les appels et la caméra. Sauvegardez votre compte avant de l’utiliser.
 
+## Appels, partage et notifications en arrière-plan
+
+### Rester joignable
+
+1. Déverrouiller Ochat et ouvrir **Réglages → Notifications**. Toucher **Autoriser les notifications** et accepter la demande Android. En cas de refus antérieur, utiliser **Ouvrir les réglages de notification Android**. Vérifier les catégories des appels et des messages.
+2. Activer **Signaler les messages, les appels et les demandes d’ami** et choisir les conversations à signaler. Pour éviter d’exposer du contenu, désactiver les aperçus et masquer l’identité de l’expéditeur. Android peut conserver un historique des notifications.
+3. Toucher **Rester connecté en arrière-plan**. Le bouton agit immédiatement et Android affiche une notification de connexion. Toucher **Enregistrer** pour conserver aussi les préférences des alertes.
+4. Revenir à l’accueil du téléphone en laissant le compte Ochat déverrouillé. Tester une demande d’ami, un message privé et un appel depuis un autre compte. Toucher la notification d’appel pour revenir dans Ochat puis décrocher. L’invitation seule ne démarre pas le micro.
+
+Pour tester les connexions directes sur le même Wi-Fi sous Android 17, aller dans **Réglages → Confidentialité → Autoriser le réseau local** si le bouton apparaît. Le test entre deux pairs sans relais sur un émulateur neuf a nécessité cette autorisation. La connexion directe est désactivée en mode Tor et en mode relais uniquement.
+
+Le [service de connexion](../src-tauri/android/OchatNotificationsPlugin.kt) mémorise ce choix sur l’appareil. Après verrouillage du compte, il s’arrête puis reprend au prochain déverrouillage d’Ochat si Android l’autorise. **Arrêter** dans la notification de connexion désactive cette reprise. Les alertes proviennent directement des événements reçus par le client P2P. Le mode occupé, les heures silencieuses et les réglages de conversation peuvent les limiter. Une demande d’ami affiche un texte générique, sans nom de contact.
+
+La réception exige que le processus reste actif, que le compte soit ouvert et que les pairs puissent se joindre. Une fermeture de la tâche, un arrêt forcé ou une interruption du réseau peuvent empêcher la réception. [La veille Android](https://developer.android.com/training/monitoring-device-state/doze-standby) et les restrictions de batterie du fabricant peuvent la retarder. Ochat n’utilise aucun serveur de notifications capable de réveiller un processus arrêté.
+
+### Passer à une autre application pendant un appel
+
+Lancer ou accepter un appel privé ou rejoindre un salon vocal pendant qu’Ochat est visible. Autoriser le micro, puis revenir à l’accueil. Le [service vocal](../src-tauri/android/OchatCallService.kt) fournit une notification **Appel vocal en cours** avec l’action **Raccrocher**. Le son reste actif tant que la session est en cours. En mode parole libre, couper le micro dans Ochat pour que les autres ne puissent plus entendre la conversation autour du téléphone. En mode appuyer pour parler, le passage en arrière-plan relâche le bouton. Les tests de micro, les enregistrements de messages vocaux et la caméra s’arrêtent quand Ochat quitte l’écran.
+
+Le service vocal est indépendant du réglage **Rester connecté en arrière-plan**. [Android impose un démarrage du service microphone avec une activité visible](https://developer.android.com/develop/background-work/services/fgs/service-types#microphone). Si les [notifications sont refusées](https://developer.android.com/develop/ui/compose/notifications/notification-permission), Android peut masquer le bouton de raccrochage du volet. Rouvrir alors Ochat pour terminer l’appel.
+
+### Partager l’écran
+
+En appel, utiliser le bouton de partage, choisir la source dans le sélecteur Android, vérifier l’aperçu privé puis confirmer la diffusion dans Ochat. Pour présenter d’autres applications, sélectionner l’écran entier si Android offre ce choix. Tout contenu visible peut alors être partagé. Pour limiter la diffusion à une seule application, la sélectionner dans le sélecteur si elle est proposée. Passer ensuite dans l’application à montrer. Vérifier depuis le second appareil que l’image évolue. Utiliser **Arrêter** dans la notification de partage ou le contrôle système pour couper la diffusion en gardant l’appel.
+
+Le [partage natif](../src-tauri/android/OchatProjectionPlugin.kt) est limité à 720p et 10 images/s, sans le son système. [Android 15 QPR1 et les versions suivantes](https://developer.android.com/media/grow/media-projection) arrêtent automatiquement la projection au verrouillage de l’écran du téléphone. Une nouvelle diffusion nécessite de choisir la source et de confirmer de nouveau. Raccrocher ou verrouiller le compte Ochat arrête aussi le partage.
+
+### Contrôles de régression
+
+Avec deux comptes de test, vérifier ces transitions en appel privé puis dans un salon vocal.
+
+| Action sur Android | Résultat attendu |
+|---|---|
+| Toucher Accueil puis ouvrir une autre application | La voix reste audible dans les deux sens. Le bouton de raccrochage reste accessible dans les notifications autorisées. |
+| Toucher **Raccrocher** sans rouvrir Ochat | Le correspondant voit la fin de la communication. Le service vocal et le partage associé s’arrêtent. La connexion P2P facultative peut rester active. |
+| Relancer un appel, changer de conversation puis faire raccrocher le correspondant en privé | La notification d’appel en cours disparaît. Un ancien bouton de raccrochage ne peut pas terminer une nouvelle session. |
+| Verrouiller le compte Ochat puis le déverrouiller | Les notifications de l’ancienne session disparaissent. Seule la connexion P2P choisie reprend. Le micro et le partage restent arrêtés. |
+
+Les contrôles locaux se lancent avec `npm run test:android` et `cargo test --locked -p ochat --lib mobile_alerts::`. Ils couvrent le manifeste, les réglages, les demandes d’ami répétées et la distinction entre invitation et appel démarré. L’utilisation du micro en veille et la qualité du partage nécessitent des essais sur le téléphone cible.
+
+## Validation sur l’émulateur du 16 décembre 2026
+
+Essai sur un profil Android 17 API 37 jetable, distinct de tout profil utilisateur. Le système prend en charge les bibliothèques x86_64 et ARM64 par traduction. Les deux APK de la révision `0b76d7b` ont la même identité et la même clé de test que l’APK ARM64 précédent. Le manifeste, l’architecture et l’empreinte de la bibliothèque optimisée ont été contrôlés dans chaque archive.
+
+- **ARM64 et x86_64 optimisés** — Mise à jour sans perte du compte, réouverture et reprise du service de connexion. Sur Accueil, une demande d’ami, un message et un appel provenant d’un pair Rust local ont produit chacun une alerte. L’annulation à distance retire l’alerte d’appel. Au retour, les bannières restantes sont retirées et les événements sont toujours visibles dans Ochat.
+- **Salon vocal** — Même identifiant de session et même état du micro au retour. Arrêt du service vocal au raccrochage. Le bouton de raccrochage du volet Android a aussi été vérifié sur la version x86_64 finale et sur une version ARM64 intermédiaire. Le verrouillage du compte arrête les services et retire les notifications.
+- **Capture en appel privé** — Sur l’APK ARM64 de la révision `0b76d7b`, un second pair Rust a décodé 24 images à l’arrivée sur Accueil, 41 depuis les réglages système puis 54 avant le retour, dont 20 changements d’image sur les 30 images supplémentaires. En x86_64, le compteur est passé de 24 à 38 puis à 50, soit 26 images supplémentaires dont 20 changements. Dans les deux cas, la session vocale est restée la même. Arrêter le partage a retiré le service de projection seul. Le raccrochage distant a retiré le service vocal et conservé la connexion P2P facultative.
+- **Limites** — Le récepteur de test remplace le périphérique audio par une sortie synthétique. Le micro du test Android était coupé. Aucune vidéo enregistrée. Restent à tester la qualité sonore, le Bluetooth, la veille prolongée et le passage Wi-Fi vers réseau mobile sur du matériel physique.
+
+## Construire les APK de test optimisés
+
+Avec le SDK et le NDK configurés comme ci-dessous, exécuter `npm run android:preview -- aarch64` pour le téléphone et `npm run android:preview -- x86_64` pour un émulateur x86_64. Le profil de distribution de Rust optimise le traitement audio et vidéo. Gradle l’intègre dans l’application de test `app.ochat.mobile.debug`, signée avec la clé de débogage locale. Pour mettre à jour un essai sans effacer le compte, utiliser la même clé et le même identifiant. La commande `android:release` conserve son fonctionnement et produit des fichiers de distribution non signés.
+
 ## Commandes mobiles du 15 décembre 2026
 
 Consulter le [guide des commandes sur téléphone](MOBILE.md) pour les salons vocaux, le choix du haut-parleur, les messages vocaux, RisiBank, les pièces jointes, le partage et les gestes de navigation.
@@ -97,13 +150,13 @@ Essais du 14 décembre 2026 avec des profils fictifs, un client Windows isolé e
 | Veille forcée | Sur l’APK final Android 17, écran éteint et service de connexion actif, un message du client Windows figurait dans l’historique avant le réveil, alors que le système indiquait encore `IDLE`. Ce bref essai ne mesure pas la réception pendant une nuit de veille. |
 | Changement de réseau simulé | Après coupure du Wi-Fi et des données mobiles de l’émulateur, chaque message est resté uniquement chez son expéditeur. La reconnexion sur le réseau mobile simulé a livré les deux messages, puis un nouvel envoi a réussi après retour au Wi-Fi. Après redémarrage d’Ochat sur Android et réouverture des comptes, les cinq messages de la séquence avaient les mêmes identifiants, textes et dates sur les deux appareils, sans doublons. |
 | Vocaux | Refus du micro puis autorisation vérifiés. Windows a reçu un vocal Android de 3,06 s. Le lecteur a ouvert les données WAV vérifiées de 293 804 octets. L’entrée simulée permet de tester le flux de données, sans mesurer la qualité acoustique. |
-| Appels | Deux émulateurs ont rejoint le même salon vocal, puis établi et terminé un appel privé. Une invitation seule ne démarre pas le micro. Quitter l’écran de l’application a interrompu l’appel des deux côtés. |
+| Appels | Deux émulateurs ont rejoint le même salon vocal, puis établi et terminé un appel privé. Une invitation seule ne démarre pas le micro. Dans la version du 14 décembre, quitter l’écran de l’application interrompait l’appel des deux côtés. |
 | Caméra | La caméra Android simulée a produit des images continues, décodées par le second appareil en 202 × 360 et 404 × 720 en portrait. L’encodage VP8 annoncé par la WebView n’a pas donné de flux lisible sur cette image. Android envoie donc des images JPEG à 15 images/s maximum. |
-| Écran | L’[intégration MediaProjection](../src-tauri/android/OchatProjectionPlugin.kt) requiert une sélection système et un aperçu privé confirmé. Aucun flux distant avant confirmation. Réception vérifiée en 162 × 360, puis arrêt du service et du flux sur les deux appareils. Limite de 720p à 10 images/s, sans le son système. Garder Ochat visible en écran partagé pour présenter une autre application. |
+| Écran | L’[intégration MediaProjection](../src-tauri/android/OchatProjectionPlugin.kt) requiert une sélection système et un aperçu privé confirmé. Aucun flux distant avant confirmation. Réception vérifiée en 162 × 360, puis arrêt du service et du flux sur les deux appareils. Lors de cet essai, Ochat restait visible en écran partagé. |
 
 ### Autorisations et limites
 
-Le compte doit rester déverrouillé pour recevoir des messages. Dans **Paramètres → Notifications**, l’utilisateur peut demander l’autorisation puis activer le [service de connexion](../src-tauri/android/OchatNotificationsPlugin.kt) pour la session en cours. Aucun serveur de notifications n’est nécessaire. Le service reste soumis aux restrictions de batterie d’Android. La fermeture de la tâche, le verrouillage du compte et le changement de mode réseau l’arrêtent. Les appels et les captures restent limités à l’application visible.
+La procédure actuelle figure dans la section [Appels, partage et notifications en arrière-plan](#appels-partage-et-notifications-en-arrière-plan).
 
 Avant une diffusion publique, vérifier les transitions Wi-Fi et réseau mobile, les restrictions de veille de plusieurs fabricants, la caméra physique, le Bluetooth et l’écho sur du matériel ARM64. Pour Google Play, examiner la [déclaration du service de premier plan de type specialUse](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use) et les exigences de [MediaProjection](https://developer.android.com/media/grow/media-projection).
 
