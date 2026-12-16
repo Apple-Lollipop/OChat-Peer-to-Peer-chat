@@ -6,10 +6,10 @@
 
 ## Mettre à jour Ochat sur l’iPhone
 
-Le build 26 ajoute le maintien des appels, les alertes locales, le partage de l’écran entier sur iOS 27 et Tor en option. Il conserve la correction audio du build 21 et corrige la disparition de l’invitation quand un appel arrive pendant l’ouverture d’une conversation. Le mode de connexion du compte reste inchangé à la mise à jour. **Conserver l’application installée** pour préserver le coffre. Garder le même compte Apple et la même méthode de signature.
+Le build 28 corrige la demande de mot de passe au retour d’un partage quand iOS recharge l’interface et que la session native est toujours ouverte. Ochat retrouve l’appel, le bouton d’arrêt du partage et la sortie audio en cours. Aucun mot de passe n’est enregistré. Après un vrai verrouillage du coffre ou un redémarrage du processus, le mot de passe reste exigé. Le mode de connexion du compte reste inchangé à la mise à jour. **Conserver l’application installée** pour préserver le coffre. Garder le même compte Apple et la même méthode de signature.
 
 1. Brancher et déverrouiller l’iPhone. Lancer AltServer sur le PC.
-2. Avec la [méthode USB d’AltServer](https://faq.altstore.io/release-notes/altserver), maintenir **Maj** pendant le clic sur l’icône AltServer près de l’horloge Windows. Choisir **Sideload .ipa…**, puis l’iPhone et le fichier `releases/iOS/Ochat/Ochat-0.0.10-26-unsigned.ipa`. Si l’installation précédente a été faite dans AltStore Classic, importer ce même IPA via **My Apps → +** avec AltServer accessible.
+2. Avec la [méthode USB d’AltServer](https://faq.altstore.io/release-notes/altserver), maintenir **Maj** pendant le clic sur l’icône AltServer près de l’horloge Windows. Choisir **Sideload .ipa…**, puis l’iPhone et le fichier `releases/iOS/Ochat/Ochat-0.0.10-28-unsigned.ipa`. Si l’installation précédente a été faite dans AltStore Classic, importer ce même IPA via **My Apps → +** avec AltServer accessible.
 3. Rouvrir Ochat et vérifier que l’identité, les contacts et les messages sont présents. Si une seconde icône apparaît ou si Ochat propose de créer un compte, conserver les deux installations et vérifier l’identifiant signé et le compte Apple avant de poursuivre.
 
 ### Tester le passage à une autre app
@@ -19,7 +19,8 @@ Le build 26 ajoute le maintien des appels, les alertes locales, le partage de l�
 3. Démarrer un appel privé avec Ochat affiché, passer à l’app Horloge, continuer à parler puis revenir dans Ochat. Refaire le test dans un salon vocal. Une interruption réelle de la session audio par iOS peut arrêter le son.
 4. Sur iOS 27, en appel, toucher le bouton écran. Choisir **Contenu partagé → Tout l’écran → Choisir avec iOS**. Valider le sélecteur d’iOS et confirmer **Partager tout l’écran** dans l’aperçu privé. Ouvrir Horloge et vérifier que l’autre pair voit défiler les secondes. Arrêter la diffusion avant d’ouvrir des données personnelles.
 5. Le mode **Tout l’écran** est expérimental avec AltStore. L’[exemple d’Apple](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) déclare une capacité de signature pour la capture. Si [iOS refuse le profil](https://developer.apple.com/documentation/screencapturekit/scstreamerror/code/missingentitlements), choisir **Ochat uniquement**. Aucune autre source n’est partagée automatiquement.
-6. Pour masquer les autres apps, garder **Ochat uniquement**. Ce mode s’arrête en quittant Ochat. Il reste le seul disponible avant iOS 27. Le choix de partager l’écran entier n’est pas mémorisé.
+6. Pendant que le chronomètre tourne, revenir dans Ochat. Vérifier que le partage et le vocal sont actifs, que la sortie audio choisie est inchangée et qu’aucun mot de passe n’est demandé. Arrêter le partage depuis Ochat en gardant l’appel. Si une ancienne version affiche une demande de mot de passe, arrêter la diffusion depuis iOS avant toute saisie.
+7. Pour masquer les autres apps, garder **Ochat uniquement**. Ce mode s’arrête en quittant Ochat. Il reste le seul disponible avant iOS 27. Le choix de partager l’écran entier n’est pas mémorisé.
 
 **Limite de réception** — Quand iOS laisse la session active, Ochat peut signaler un appel, un message ou une demande d’ami. Quand iOS suspend ou ferme Ochat, une connexion P2P seule ne peut pas réveiller l’app. Rouvrir Ochat pour reprendre la connexion. Un appel manqué peut déjà être terminé.
 
@@ -66,7 +67,7 @@ Les fichiers `.ipa` sont des archives **non signées** pour appareil ARM64. Les 
 |---|---|---|
 | 1 | `Probe/OchatProbe-0.1.0-1-unsigned.ipa` | Compteur jetable, sans compte ni messagerie |
 | 2 | `Probe/OchatProbe-0.1.0-2-unsigned.ipa` | Mise à jour du même compteur |
-| 3 | `Ochat/Ochat-0.0.10-26-unsigned.ipa` | Appels, partage, notifications locales, messages, médias et Tor facultatif |
+| 3 | `Ochat/Ochat-0.0.10-28-unsigned.ipa` | Appels, partage, notifications locales, messages, médias et Tor facultatif |
 
 Chaque dossier contient `SHA256SUMS.txt`. Pour comparer une empreinte sur Windows, ouvrir PowerShell dans le dossier contenant l’IPA et utiliser `Get-FileHash *.ipa -Algorithm SHA256`.
 
@@ -113,6 +114,8 @@ L’installation, les messages privés et la conversation vocale en privé ont �
 
 | Contrôle | Résultat et limites |
 |---|---|
+| Reprise de session | [Build 28 pour appareil](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49867318163/job/153667869780), révision `0e277f3`, ARM64 et SDK 27.1. Identifiant conservé, modes audio et capture et commande de reprise vérifiés. Empreinte SHA-256 vérifiée sur Windows `4d0081695271f8d2cf02ee7cabaafddddbc0ac343fc7953564fa9c5edd97f1f9`. |
+| [Rechargement du document sur iOS 27.2](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49867318163/job/153698838592) | Sur iPhone 15 Pro simulé, le même compte est revenu sans mot de passe ni restitution de la clé de récupération. Après verrouillage volontaire, la reprise a été refusée. Après redémarrage du processus, mot de passe exigé et historique retrouvé. Les contrôles HTTPS et relais via Tor et les parcours tactiles WebKit 27.2 ont réussi. L’essai du plein écran nécessite un appareil physique. |
 | Arrière-plan sur iPhone | [Build 26 pour appareil](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49677544848/job/153017850851), révision `0b76d7b`, Xcode et SDK 27.1, ARM64 et iOS 17 minimum. Les deux modes d’arrière-plan audio et capture sont présents, le chargement de ScreenCaptureKit est conditionnel. Même identifiant `app.ochat.ios` qu’au build 21. Empreinte SHA-256 de l’IPA non signé vérifiée sur Windows `3dd93cc998bbdd67e8a86780789cd22c72a073a16544f9c3eb2793c9c4d6e01e`. |
 | [iPhone 15 Pro simulé sous iOS 27.2](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49677544848/job/153017850371) | Au build 26, deux messages P2P, affichage de deux appels, annulation à distance, refus du micro et fermeture de l’appel. Au second lancement, compte et messages restaurés, refus du micro pour le salon et la note vocale. Navigation tactile WebKit 27.2 réussie en français et anglais. Le test de sélection de conversation reproduit la fermeture prématurée d’un appel constatée sur les essais précédents et vérifie le correctif. |
 | Tor sur simulateur | Le service de contrôle du projet Tor a confirmé une requête HTTPS via Tor. Le compte a obtenu un code de contact via un relais, sans transport IP direct. Identité et historique conservés après désactivation. Un échange de messages et un appel entre deux appareils via Tor restent à vérifier. |
@@ -128,7 +131,7 @@ L’installation, les messages privés et la conversation vocale en privé ont �
 | Même SDK que l’IPA | [Contre-vérification iOS 26.5](https://github.com/Apple-Lollipop/OChat-Peer-to-Peer-chat/actions/runs/49515650750) sur iPhone 15 Pro simulé. Le compteur a survécu à la mise à jour et Ochat a retrouvé les messages après relance. |
 | Interface sous Windows | Les 360 tests JavaScript ont réussi. Les simulations Android et iOS contrôlent la navigation, le positionnement et la réduction des animations. Les parcours iPhone en français et anglais passent dans WebKit et Edge, y compris les appels depuis l’accueil et une autre discussion, le clavier et la rotation. |
 | Rust sur Windows | 40 tests du client et un test avec deux pairs, 168 tests actifs du cœur. Le contrôle en ligne de RisiBank a aussi réussi. Les tests d’intégration couvrent les salons, le transfert des notes vocales, leur conservation chiffrée et la suppression après reconnexion. |
-| iPhone physique | Messages privés au build 7 et appel vocal privé au build 11 confirmés. Au build 19, échec en privé et en groupe malgré le micro autorisé. Sur les builds suivants, vérifier la conversation dans les deux sens avant et après chaque changement de sortie, les écouteurs Bluetooth et les notes vocales. La vidéo, le plein écran avec la signature personnelle, l’audio en arrière-plan, les alertes, Tor, les sauvegardes, la 5G et le renouvellement restent à tester sur téléphone. |
+| iPhone physique | Messages privés au build 7 et appel vocal privé au build 11 confirmés. Au build 19, échec en privé et en groupe malgré le micro autorisé. Le retour d’usage de la version précédente confirme le partage hors de l’application et Tor. Sur le build 28, vérifier la reprise de l’appel et les commandes de partage, la sortie audio et le verrouillage volontaire. Les alertes en veille, le Bluetooth, les sauvegardes, la 5G et le renouvellement restent à tester sur téléphone. |
 
 ## Ce qui a été implémenté
 
@@ -147,7 +150,7 @@ Sur la branche `codex/ios-preview`, ajouter `[ios-probe]`, `[ios-client]`, `[ios
 
 [Le script de construction](../scripts/ios/build.sh) régénère le projet Tauri, utilise les versions verrouillées et contrôle la plateforme Mach-O, ARM64, l’identifiant, la version, l’absence de profil provisionné et les autorisations de l’app. L’IPA **iphoneos** est distinct du paquet **iphonesimulator**. Après téléchargement depuis GitHub, extraire chaque archive dans un dossier séparé et vérifier les empreintes.
 
-[Le test du simulateur](../scripts/ios/simulator.sh) crée et supprime un iPhone 15 Pro temporaire. Sur le compteur, il écrit la valeur 37 entre les deux lancements et vérifie que la mise à jour la préserve. Pour Ochat, [le scénario](../src-tauri/src/ios_smoke.js) vérifie que le formulaire apparaît, puis pilote les commandes Tauri. Il crée un coffre, tente un déverrouillage erroné, échange deux messages entre pairs locaux et vérifie l’historique après relance. Le pair appelle deux fois pour tester la fenêtre de réception, l’annulation à distance, la réponse avec accès au micro refusé et le refus local. Après relance, le test crée également un groupe et vérifie que le refus du micro empêche de rejoindre un salon ou d’enregistrer une note, sans laisser de session audio active. Le test active ensuite Tor, rouvre le même compte et vérifie le blocage des liens externes sans consentement. Il désactive Tor puis vérifie l’identité et les messages après déverrouillage. La commande de test est exclue de l’IPA appareil.
+[Le test du simulateur](../scripts/ios/simulator.sh) crée et supprime un iPhone 15 Pro temporaire. Sur le compteur, il écrit la valeur 37 entre les deux lancements et vérifie que la mise à jour la préserve. Pour Ochat, [le scénario](../src-tauri/src/ios_smoke.js) vérifie que le formulaire apparaît, puis pilote les commandes Tauri. Il crée un coffre, tente un déverrouillage erroné, échange deux messages entre pairs locaux et vérifie l’historique après relance. Le pair appelle deux fois pour tester la fenêtre de réception, l’annulation à distance, la réponse avec accès au micro refusé et le refus local. Le simulateur recharge ensuite le document WebKit dans le même processus, vérifie que le profil s’affiche sans authentification puis verrouille le compte. La reprise du compte verrouillé doit échouer. Après relance, le test crée également un groupe et vérifie que le refus du micro empêche de rejoindre un salon ou d’enregistrer une note, sans laisser de session audio active. Le test active ensuite Tor, rouvre le même compte et vérifie le blocage des liens externes sans consentement. Il désactive Tor puis vérifie l’identité et les messages après déverrouillage. La commande de test est exclue de l’IPA appareil.
 
 Pour ajouter une vérification réseau au test natif, combiner `[ios-client]` et `[tor-probe]`. Le simulateur demande au service de contrôle du projet Tor si la requête HTTPS passe par Tor, puis tente d’obtenir un code de contact via un relais. Le journal ne conserve que les verdicts. Un verdict négatif fait échouer le contrôle. Si le service ou le relais reste inaccessible, le contrôle correspondant est signalé comme non concluant.
 
@@ -160,6 +163,7 @@ npm run test:ios
 npm test
 npm run test:android
 npm run test:mobile-shell
+npm run test:mobile-resume
 npm run test:workspace
 npm run test:history
 cargo test --locked -p ochat

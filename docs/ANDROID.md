@@ -33,6 +33,10 @@ En appel, utiliser le bouton de partage, choisir la source dans le sélecteur An
 
 Le [partage natif](../src-tauri/android/OchatProjectionPlugin.kt) est limité à 720p et 10 images/s, sans le son système. [Android 15 QPR1 et les versions suivantes](https://developer.android.com/media/grow/media-projection) arrêtent automatiquement la projection au verrouillage de l’écran du téléphone. Une nouvelle diffusion nécessite de choisir la source et de confirmer de nouveau. Raccrocher ou verrouiller le compte Ochat arrête aussi le partage.
 
+### Rechargement de l’interface pendant le partage
+
+Si Android recharge l’interface pendant un appel, Ochat vérifie la session native en mémoire avant d’afficher un formulaire de déverrouillage. Le bouton d’arrêt reprend la diffusion déjà approuvée pour l’appel en cours. Les contrôles sont décrits dans [le guide mobile](MOBILE.md#revenir-dans-ochat-pendant-un-partage). Les versions antérieures pouvaient demander le mot de passe alors que le partage était toujours actif. Arrêter toute diffusion avant de saisir un mot de passe.
+
 ### Contrôles de régression
 
 Avec deux comptes de test, vérifier ces transitions en appel privé puis dans un salon vocal.
@@ -45,6 +49,17 @@ Avec deux comptes de test, vérifier ces transitions en appel privé puis dans u
 | Verrouiller le compte Ochat puis le déverrouiller | Les notifications de l’ancienne session disparaissent. Seule la connexion P2P choisie reprend. Le micro et le partage restent arrêtés. |
 
 Les contrôles locaux se lancent avec `npm run test:android` et `cargo test --locked -p ochat --lib mobile_alerts::`. Ils couvrent le manifeste, les réglages, les demandes d’ami répétées et la distinction entre invitation et appel démarré. L’utilisation du micro en veille et la qualité du partage nécessitent des essais sur le téléphone cible.
+
+## Validation du retour dans Ochat du 16 décembre 2026
+
+Sur Android 17 API 37, le rechargement du document sur la révision `0b76d7b` a reproduit la demande de déverrouillage malgré un appel natif actif. Le même essai sur les deux APK `0e277f3` a conservé l’identifiant du processus et de l’appel, le micro coupé et les commandes du partage. Un message du pair local a été reçu après le rechargement. Le tableau indique le nombre cumulé d’images JPEG décodées chez ce pair.
+
+| APK | Avant rechargement | Après rechargement en arrière-plan | Après retour |
+|---|---:|---:|---:|
+| x86_64 | 60 | 71 | 110 |
+| ARM64 par traduction | 66 | 73 | 113 |
+
+Le bouton d’arrêt de la diffusion a bien laissé la voix active. Le verrouillage volontaire après raccrochage a retiré les services et le rechargement suivant a exigé le mot de passe. Ces essais utilisent un émulateur jetable sans micro physique ni enregistrement vidéo. Ils ne couvrent pas la fermeture du processus par Android.
 
 ## Validation sur l’émulateur du 16 décembre 2026
 

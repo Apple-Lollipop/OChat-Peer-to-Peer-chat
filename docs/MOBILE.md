@@ -16,6 +16,14 @@ Dans **Réglages → Notifications**, autoriser les alertes, vérifier leur cont
 - **iPhone** — Une alerte locale peut s’afficher pendant que le processus reçoit encore les événements, par exemple lors d’un appel en cours. [iOS peut suspendre le processus](https://developer.apple.com/documentation/xcode/configuring-background-execution-modes). Dans ce cas, rouvrir Ochat pour retrouver les pairs. L’application n’utilise aucun serveur de réveil ni de stockage de messages.
 - **Au retour** — Ochat interroge le moteur natif sur les appels, les contacts, l’activité et les non-lus. Un appel déjà terminé ne peut plus être décroché.
 
+## Revenir dans Ochat pendant un partage
+
+Quand le téléphone recharge l’interface, [la reprise de la session native](../src-tauri/src/mobile_resume.rs) n’ouvre aucun nouveau coffre. Elle ne s’applique que si Ochat possède encore la session déverrouillée en mémoire. L’interface récupère l’appel et les commandes de la diffusion déjà confirmée dans cette même session vocale. Une source en attente de confirmation est annulée. La sortie audio est lue sans changer de périphérique. Les brouillons non enregistrés de l’interface peuvent être perdus lors d’un rechargement complet.
+
+Un verrouillage volontaire, un changement de mode de connexion et un redémarrage du processus exigent un nouveau déverrouillage. En cas d’échec de communication avec le moteur natif, Ochat propose de réessayer sans présenter de champ de mot de passe. En cas de doute, arrêter la diffusion avec la commande système du téléphone avant de saisir des informations sensibles.
+
+Le test `npm run test:mobile-resume` utilise WebKit et Chromium avec des données synthétiques. Il vérifie la reprise en privé et en groupe, la protection des réglages, un arrêt pendant le chargement, le refus d’un contrôle d’une ancienne session, l’échec du pont natif et le verrouillage explicite.
+
 ## Rejoindre un appel
 
 - **Groupe** — Ouvrir le groupe, revenir à son panneau de navigation, puis toucher le nom du salon sous **Salons vocaux**. Choisir au besoin de rejoindre avec le micro coupé, puis confirmer. Les participants doivent être dans le même salon vocal. On peut continuer à lire les salons texte pendant l’appel.
