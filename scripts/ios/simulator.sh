@@ -67,7 +67,8 @@ else
   xcrun simctl privacy "$sim" revoke microphone "$bundle"
   for stage in created restored; do
     launch
-    attempts=120
+    # The first run includes an additional WebKit document reload and lock.
+    attempts=165
     if [[ "$stage" == restored && "${OCHAT_TOR_PROBE:-0}" == 1 ]]; then attempts=320; fi
     for ((i=0;i<attempts;i++)); do
       if [[ -f "$data/tmp/ochat-smoke-failed" ]]; then break; fi

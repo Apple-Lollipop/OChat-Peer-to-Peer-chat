@@ -550,6 +550,38 @@
       c.job=null;c.encoding=false;c.forceKey=true;
     }finally{input?.close();}
   }
+  function attachNative({kind,room,media,lease,request,control,prefs,fullDisplay}){
+    let c;
+    const ui=makeCard('You',kind,true,()=>c);
+    c={...ui,native:true,request,room,media,lease,generation:ctx().generation,kind,control,prefs,fullDisplay,stopped:false};
+    // Avoid feeding a live copy of Ochat back into its own screen stream.
+    if(ios&&kind==='screen')ui.card.remove();
+    else c.renderer=window.OchatVideoRenderer.create(ui.surface);
+    captures.set(kind,c);pending.delete(kind);updateCaption(c);sync();
+    return c;
+  }
+  function detachScreen(){
+    const c=captures.get('screen');
+    if(!c?.native||(!android&&!(ios&&c.fullDisplay)))return;
+    captures.delete('screen');
+    c.renderer?.dispose();
+    c.card.remove();
+  }
+  function resumeScreen(screen){
+    if(!screen||(!ios&&!android))return;
+    const {room,lease,request,control,full_display:fullDisplay}=screen;
+    const voice=ctx().voice;
+    // The operating system already has consent. Rebuild only the controls,
+    // never start a second capture or transfer it to a new call.
+    if(!ctx().unlocked||!voice?.voice||voice.room?.id!==room||voiceLease(voice)!==lease||
+        control?.kind!=='screen'||!control.active||!matches(voice,control.media)){
+      stopNative('screen',request);
+      return;
+    }
+    attachNative({kind:'screen',room,media:control.media,lease,request,control,prefs:preferences('screen'),fullDisplay});
+    // A preview sent to the discarded WebView may still be awaiting an ACK.
+    api.invoke('acknowledge_screen_preview',{request}).catch(()=>{});
+  }
   async function startNative(prefs,choice){
     const {kind,room,media,lease}=choice;
     // Some WKWebView versions expose random bytes but omit randomUUID on
@@ -573,12 +605,7 @@
       if(pending.get(kind)!==token || epoch!==token.epoch || !ctx().unlocked || ctx().generation!==token.generation || voiceLease(ctx().voice)!==lease){
         stopNative(kind,request);return;
       }
-      let c;const ui=makeCard('You',kind,true,()=>c);
-      c={...ui,native:true,request,room,media,lease,generation:token.generation,kind,control,prefs,fullDisplay,stopped:false};
-      // Avoid feeding a live copy of Ochat back into its own screen stream.
-      if(ios&&kind==='screen')ui.card.remove();
-      else c.renderer=window.OchatVideoRenderer.create(ui.surface);
-      captures.set(kind,c);pending.delete(kind);updateCaption(c);sync();
+      const c=attachNative({kind,room,media,lease,request,control,prefs,fullDisplay});
       savePreferences(kind,prefs,c.generation).catch(error=>{if(currentCapture(c))api.toast(error);});
     }catch(error){if(!token.cancelled&&pending.get(kind)===token)throw error;}
     finally{token.closePreview?.();token.preview?.dispose();if(pending.get(kind)===token){choice.changeSource=token.changeSource;pending.delete(kind);}sync();}
@@ -749,7 +776,7 @@
     stop('screen');
     api.toast(uiCopy('Screen sharing stopped for privacy.','Partage arrêté pour protéger vos informations.'));
   }
-  window.OchatMedia={sync,event,reset,openOptions,stop,protectScreen,getLocalScreen:()=>captures.get('screen'),observeLayout:node=>geometry?.observe(node),
+  window.OchatMedia={sync,event,reset,openOptions,stop,protectScreen,detachScreen,resumeScreen,getLocalScreen:()=>captures.get('screen'),observeLayout:node=>geometry?.observe(node),
     init(callbacks){api=callbacks;window.addEventListener('ochat-fullscreen-error',event=>api.toast(event.detail));api.invoke('screen_capture_capabilities').then(value=>{nativeScreen=!!value?.native;galleryAvailable=!!value?.gallery;fullDisplayAvailable=ios&&!!value?.full_display;}).catch(()=>{});api.invoke('system_audio_capabilities').then(value=>soundAvailable=!!value?.available).catch(()=>{});
       for(const kind of ['camera','screen'])$(kind+'-button').onclick=()=>captures.has(kind)||pending.has(kind)?stop(kind):openOptions(kind);
       $('collapse-video').onclick=()=>{collapsed=!collapsed;stage();};

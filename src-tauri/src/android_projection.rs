@@ -112,6 +112,7 @@ pub(super) async fn start(
         .start_visual_profile(room, VisualKind::Screen, profile)
         .await
         .map_err(error)?;
+    capture.publishing(room, lease, &control, true);
     let stream = control.clone();
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(1000 / u64::from(fps)));

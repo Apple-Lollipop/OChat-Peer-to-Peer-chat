@@ -38,6 +38,7 @@ pub(super) fn handle(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         #[cfg(target_os = "ios")]
         mobile_documents::choose_backup,
         account_status,
+        mobile_resume::resume_mobile_session,
         create_account,
         unlock_account,
         lock_account,
@@ -194,6 +195,7 @@ mod tests {
             .collect();
         for name in [
             "account_status",
+            "resume_mobile_session",
             "save_settings",
             "network_privacy_status",
             "privacy_dashboard",

@@ -5,7 +5,9 @@ pub fn allowed(label: &str, url: &tauri::Url, command: &str) -> bool {
         return ios_main(label, url);
     }
     if cfg!(target_os = "android") {
-        return android_main(label, url);
+        return android_main(label, url)
+            && (command != "resume_mobile_session"
+                || matches!(url.path(), "" | "/" | "/index.html"));
     }
     super::capture_permissions::trusted_url(url)
         && match label {
@@ -131,6 +133,7 @@ mod tests {
         for name in [
             "local_network_access",
             "account_status",
+            "resume_mobile_session",
             "storage_space",
             "storage_status",
             "set_storage_quota",

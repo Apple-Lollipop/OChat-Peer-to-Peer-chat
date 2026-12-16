@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'../../ui'),output=path.resolve(__dirname,'../../releases/reports/UI-0.11');
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.woff':'font/woff'};
 const server=http.createServer((req,res)=>{const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));if(!file.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}fs.readFile(file,(error,data)=>{res.writeHead(error?404:200,{'content-type':types[path.extname(file)]||'application/octet-stream'});res.end(error?'Not found':data);});});
-function fixture(theme){
+function fixture(theme, autoOpen=true){
  window.__qaCalls=[];const personalLibrary=[],roomLibrary=[];
  const self='a'.repeat(64),maya='b'.repeat(64),noah='c'.repeat(64),room='10000000-0000-4000-8000-000000000001',direct='10000000-0000-4000-8000-000000000002',general='20000000-0000-4000-8000-000000000001',projects='20000000-0000-4000-8000-000000000002',voice='30000000-0000-4000-8000-000000000001',lounge='30000000-0000-4000-8000-000000000002';
  const settings={theme,appearance:{opacity:1},tor_enabled:false,accent_color:'#5865F2',audio:{push_to_talk:false,talk_key:'Space',input_device:null,output_device:null,input_volume:1,output_volume:1,noise_suppression:true,noise_profile:'balanced',automatic_sensitivity:true,voice_threshold:.02,echo_cancellation:true,automatic_gain:true},room_notifications:{},desktop_notifications:true,notification_previews:false,notification_scope:'mentions_and_direct',message_sound:true,voice_join_sound:true,voice_leave_sound:true,ringtone:true,sound_volume:.35,relay_enabled:true,link_previews:false,peer_volumes:{}};
@@ -29,7 +29,7 @@ function fixture(theme){
    if(command==='audio_status')return {level:0,testing:false,speaking:false,phase:0};if(command==='system_audio_capabilities')return {available:false};if(command==='emoji_asset')return null;
    if(['room_emojis','personal_emojis','audio_devices','history','message_updates','message_deliveries','activity_items'].includes(command))return [];return null;
  }}};
- window.addEventListener('load',async()=>{try{await completeAccount({snapshot,settings,rooms:[snapshot.room,dm.room],recovery_key:null});window.__qaHomeAtUnlock=document.body.dataset.homeOpen;await selectRoom(room);document.body.dataset.qaReady='true';}catch(error){window.__qaError=String(error);}});
+ if(autoOpen)window.addEventListener('load',async()=>{try{await completeAccount({snapshot,settings,rooms:[snapshot.room,dm.room],recovery_key:null});window.__qaHomeAtUnlock=document.body.dataset.homeOpen;await selectRoom(room);document.body.dataset.qaReady='true';}catch(error){window.__qaError=String(error);}});
 }
 module.exports={fixture,server};
 if(require.main===module)(async()=>{

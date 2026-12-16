@@ -7,6 +7,7 @@
     "build": "tauri build",
     "tauri": "tauri",
     "test:mobile-shell": "node scripts/qa/mobile-shell.cjs",
+    "test:mobile-resume": "node scripts/qa/mobile-resume.cjs",
     "test:ios": "node scripts/qa/ios.cjs",
     "android:init": "node scripts/android/build.cjs init",
     "android:apk": "node scripts/android/build.cjs apk",

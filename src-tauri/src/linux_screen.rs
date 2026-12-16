@@ -11,10 +11,57 @@ pub struct Capture {
     pub preview_busy: Arc<AtomicBool>,
     pub preview_ready: Arc<AtomicBool>,
     pub approve: Arc<tokio::sync::Notify>,
+    #[cfg(any(mobile, test))]
+    pub(super) confirmed: Arc<std::sync::OnceLock<MobileScreen>>,
 }
 impl Capture {
     pub fn stop(&self) {
         self.cancel.cancel();
+    }
+}
+
+/// Metadata only. A WebView reload can reattach the stop button to an
+/// already approved stream, never acquire a new device or confirm a preview.
+#[cfg(any(mobile, test))]
+#[derive(Clone, Serialize)]
+pub(super) struct MobileScreen {
+    request: Uuid,
+    room: Uuid,
+    lease: Uuid,
+    control: VisualControl,
+    full_display: bool,
+}
+
+#[cfg(any(mobile, test))]
+impl Capture {
+    pub(super) fn publishing(
+        &self,
+        room: Uuid,
+        lease: Uuid,
+        control: &VisualControl,
+        full_display: bool,
+    ) {
+        let _ = self.confirmed.set(MobileScreen {
+            request: self.request,
+            room,
+            lease,
+            control: control.clone(),
+            full_display,
+        });
+    }
+
+    pub(super) fn resume_screen(&self, voice: Option<&Snapshot>) -> Option<MobileScreen> {
+        if self.cancel.is_cancelled() {
+            return None;
+        }
+        let live = self.confirmed.get().filter(|screen| {
+            voice.is_some_and(|s| matches_voice(s, screen.room, screen.control.media, screen.lease))
+        });
+        if live.is_none() {
+            // A lost picker/preview has no UI left to give consent.
+            self.stop();
+        }
+        live.cloned()
     }
 }
 
@@ -120,6 +167,8 @@ pub async fn start_linux_screen(
         preview_busy: Arc::new(AtomicBool::new(false)),
         preview_ready: Arc::new(AtomicBool::new(false)),
         approve: Arc::new(tokio::sync::Notify::new()),
+        #[cfg(any(mobile, test))]
+        confirmed: Default::default(),
     };
     if let Some(old) = state
         .effects
@@ -164,23 +213,26 @@ pub async fn start_linux_screen(
 }
 pub(super) fn active(account: &ChatNode, room: Uuid, media: Uuid, lease: Uuid) -> bool {
     // Called for every captured frame. Inspect only the room holding the grant.
-    account.room_node(room).is_ok_and(|node| {
-        let s = node.snapshot();
-        s.voice
-            && s.room.as_ref().is_some_and(|r| r.id == room)
-            && s.call
-                .as_ref()
-                .map(|c| c.id)
-                .or(s.voice_channel)
-                .unwrap_or(room)
-                == media
-            && s.call
-                .as_ref()
-                .map(|c| c.id)
-                .or(s.voice_session)
-                .unwrap_or(media)
-                == lease
-    })
+    account
+        .room_node(room)
+        .is_ok_and(|node| matches_voice(&node.snapshot(), room, media, lease))
+}
+
+fn matches_voice(s: &Snapshot, room: Uuid, media: Uuid, lease: Uuid) -> bool {
+    s.voice
+        && s.room.as_ref().is_some_and(|r| r.id == room)
+        && s.call
+            .as_ref()
+            .map(|c| c.id)
+            .or(s.voice_channel)
+            .unwrap_or(room)
+            == media
+        && s.call
+            .as_ref()
+            .map(|c| c.id)
+            .or(s.voice_session)
+            .unwrap_or(media)
+            == lease
 }
 #[cfg(target_os = "linux")]
 mod native {

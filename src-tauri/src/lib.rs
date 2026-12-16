@@ -78,6 +78,8 @@ mod android_audio;
 mod mobile_alerts;
 #[cfg(any(mobile, test))]
 mod mobile_audio;
+#[cfg(any(mobile, test))]
+mod mobile_resume;
 mod voice_message_commands;
 use voice_message_commands::*;
 mod chat_media_commands;
@@ -2236,6 +2238,8 @@ pub fn run() {
                 #[cfg(desktop)]
                 pause_shortcuts,
                 account_status,
+                #[cfg(target_os = "android")]
+                mobile_resume::resume_mobile_session,
                 recover_local_password,
                 prepare_account_reset,
                 reset_local_account,

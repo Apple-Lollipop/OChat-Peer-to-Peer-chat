@@ -31,6 +31,14 @@ pub(super) async fn route(
         .map_err(error)
 }
 
+pub(super) async fn current_output(app: &tauri::AppHandle) -> String {
+    app.state::<Microphone>()
+        .handle
+        .run_mobile_plugin_async("currentAudioOutput", serde_json::json!({}))
+        .await
+        .unwrap_or_else(|_| "system".into())
+}
+
 pub(super) async fn release_all(app: &tauri::AppHandle) {
     let _: Result<bool, _> = app
         .state::<Microphone>()

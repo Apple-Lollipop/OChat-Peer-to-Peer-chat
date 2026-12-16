@@ -212,7 +212,15 @@
       // Prevent webview navigation if a backend lets HTML drop events through.
       document.addEventListener('dragover',event=>{if(event.dataTransfer?.types?.includes('Files'))event.preventDefault();});
       document.addEventListener('drop',event=>{if(event.dataTransfer?.types?.includes('Files'))event.preventDefault();});
-      window.addEventListener('beforeunload',reset);
+      if(window.OchatMobile){
+        window.addEventListener('pagehide',event=>{
+          if(event.persisted)return;
+          // The document is going away, but the native process may still be
+          // streaming. A user lock takes the normal reset path and stops it.
+          window.OchatMedia?.detachScreen();
+          reset();
+        });
+      }else window.addEventListener('beforeunload',reset);
       sync();
     }
   };

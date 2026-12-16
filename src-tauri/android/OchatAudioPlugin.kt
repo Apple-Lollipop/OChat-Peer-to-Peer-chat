@@ -116,10 +116,29 @@ class OchatAudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
         selected = true
         selectedDevice = target.id
-        return when (target.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "receiver"
-            else -> "headset"
+        return outputName(target)
+    }
+
+    private fun outputName(device: AudioDeviceInfo?): String = when (device?.type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "receiver"
+        else -> if (device != null && external(device)) "headset" else "system"
+    }
+
+    // A reloaded WebView must never change the listener's chosen output.
+    @Command
+    @Suppress("DEPRECATION")
+    fun currentAudioOutput(invoke: Invoke) {
+        activity.runOnUiThread {
+            val output = runCatching {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> outputName(audio.communicationDevice)
+                    audio.isSpeakerphoneOn -> "speaker"
+                    else -> outputName(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        .firstOrNull { it.id == selectedDevice })
+                }
+            }.getOrDefault("system")
+            invoke.resolveObject(output)
         }
     }
 

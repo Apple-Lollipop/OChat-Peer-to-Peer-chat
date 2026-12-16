@@ -84,9 +84,20 @@
       await media.play();
     } catch (error) { release(media); throw error; }
   }
+  function voiceKey(voice) {
+    return voice?.room ? [voice.room.id,voice.voice_channel,voice.voice_session,voice.call?.id].join('/') : null;
+  }
+  function resume(voice,output) {
+    // Reusing the existing route avoids switching private audio to speaker
+    // and disturbing the native call when only the document was reloaded.
+    if (!api || !voice?.voice || !voice.room) return;
+    session = voiceKey(voice);
+    room = voice.room.id;
+    paint(dock,output);
+  }
   function sync(voice) {
     const next = voice?.room?.id || null;
-    const key = next && [next,voice.voice_channel,voice.voice_session,voice.call?.id].join('/');
+    const key = voiceKey(voice);
     if (!api || session === key) return;
     session = key;
     if (note) release(note);
@@ -121,5 +132,5 @@
     else if (note && disconnected) release(note);
     else if (note) paint(notes.get(note),output);
   }
-  window.OchatMobileVoice = Object.freeze({init,sync,prepareSwitch,attach,play,release,changed,stopPlayback:() => release(note)});
+  window.OchatMobileVoice = Object.freeze({init,sync,resume,prepareSwitch,attach,play,release,changed,stopPlayback:() => release(note)});
 })();

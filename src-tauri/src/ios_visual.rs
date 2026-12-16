@@ -134,6 +134,7 @@ pub async fn start_ios_camera(
         preview_busy: Default::default(),
         preview_ready: Default::default(),
         approve: Default::default(),
+        confirmed: Default::default(),
     };
     if let Some(old) = state
         .effects
@@ -268,6 +269,9 @@ pub(super) async fn start(
         .start_visual_profile(room, kind, video)
         .await
         .map_err(error)?;
+    if let SourceKind::Screen { full_display } = source {
+        capture.publishing(room, lease, &control, full_display);
+    }
     let stream = control.clone();
     // Discard any frame captured before confirmation.
     rx.mark_unchanged();

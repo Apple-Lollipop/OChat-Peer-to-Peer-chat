@@ -811,11 +811,25 @@ async function unlockSession() {
     if ($('auth-dialog').open && !field.disabled) field.focus();
   }
 }
-async function completeAccount(reply, generation = sessionGeneration, loadInBackground = false) {
+async function completeAccount(reply, generation = sessionGeneration, loadInBackground = false, resumed = null) {
   if (generation !== sessionGeneration) { reply.recovery_key = null; return; }
   clearPasswords();
-  unlocked = true; state = reply.snapshot; settings = reply.settings; window.OchatI18n?.use(settings?.workspace?.language); rooms = reply.rooms.filter(room => !deletedRooms.has(room.id)); membersKey = ''; roomsKey = ''; selectedRoom = state.room?.id || rooms[0]?.id || null;composerScope=draftKey();setNavigationSection('friends');
-  // Only the native unlock authenticates this session. These reads are independent
+  unlocked = true; state = reply.snapshot; settings = reply.settings;
+  rooms = reply.rooms.filter(room => !deletedRooms.has(room.id)); membersKey = ''; roomsKey = ''; selectedRoom = state.room?.id || rooms[0]?.id || null;
+  if (resumed) {
+    // Restore the controls before the first render, even when voice is in
+    // a different conversation. Do not select a room or join a call again.
+    const voice = resumed.voice;
+    if (voice?.voice && voice.room) {
+      roomSnapshots.set(voice.room.id,voice);
+      roomMembers.set(voice.room.id,voice.members || voice.peers);
+      window.OchatMobileVoice?.resume(voice,resumed.output);
+    }
+    window.OchatMedia?.resumeScreen(resumed.screen);
+  }
+  window.OchatI18n?.use(settings?.workspace?.language);
+  composerScope=draftKey();setNavigationSection('friends');
+  // Only the native session authenticates this view. These reads are independent
   // and a delayed reply must never replace a newer session, layout or live snapshot.
   const current = () => unlocked && generation === sessionGeneration;
   layoutPending = true;
@@ -860,7 +874,7 @@ async function completeAccount(reply, generation = sessionGeneration, loadInBack
   else if(reply.shortcut_error)toast(reply.shortcut_error);
   if (reply.recovery_key) { showRecovery(reply.recovery_key, true); reply.recovery_key = null; }
   if (!window.OchatMobile) window.OchatUpdates?.accountOpened();
-  window.OchatDiscordWebhook?.accountOpened();
+  if (!resumed) window.OchatDiscordWebhook?.accountOpened();
   window.OchatStorage?.accountOpened();
   const history = loadInitialHistory(generation);
   if (loadInBackground) history.catch(error => { if (current()) toast(error); });
@@ -2565,7 +2579,55 @@ async function handleEvent(event) {
   else if (event.type === 'call_ended') { refreshActivity().catch(()=>{});window.OchatCalls?.ended?.(event); }
   else if (event.type === 'notice') toast(event.text);
 }
-async function boot() { if (!tauri) { toast('Start the native app with cargo run -p ochat.'); return; } await tauri.event.listen('ochat',({payload}) => { handleEvent(payload).catch(toast); }); accountExists = await invoke('account_status'); setAuthMode(accountExists ? 'unlock' : 'create'); applyTheme('system'); show('auth-dialog'); }
+async function boot() {
+  if (!tauri) { toast('Start the native app with cargo run -p ochat.'); return; }
+  const generation = sessionGeneration;
+  // app.js runs before several deferred controls have registered themselves.
+  const ready = window.OchatMobile && document.readyState !== 'complete'
+    ? new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true})) : null;
+  let stopped = new Set();
+  await tauri.event.listen('ochat',({payload}) => {
+    if (stopped && payload.type==='native_screen_stopped') stopped.add(payload.request);
+    handleEvent(payload).catch(toast);
+  });
+  if (ready) await ready;
+  if (window.OchatMobile) {
+    // A cold start and an explicit lock return null. Do not present password
+    // fields over a live broadcast if the native bridge failed to respond.
+    let resumed;
+    try {
+      resumed = await invoke('resume_mobile_session');
+    } catch {
+      stopped = null;
+      if (generation !== sessionGeneration || unlocked) return;
+      const dialog=el('dialog'), title=el('h2','',uiCopy('Could not restore Ochat','Impossible de reprendre Ochat'));
+      const detail=el('p','',uiCopy('If you are sharing your screen, use the system controls to stop sharing.',
+        'Si vous partagez votre écran, utilisez les commandes du téléphone pour arrêter le partage.'));
+      const retry=el('button','primary',uiCopy('Try again','Réessayer'));
+      dialog.id='resume-error';
+      dialog.append(title,detail,retry);
+      dialog.addEventListener('cancel',event=>event.preventDefault());
+      retry.onclick=()=>window.location.reload();
+      document.body.append(dialog);
+      dialog.showModal();
+      return;
+    }
+    if (generation !== sessionGeneration || unlocked) { stopped = null; return; }
+    if (resumed) {
+      accountExists = true;
+      if (stopped.has(resumed.screen?.request)) resumed.screen = null;
+      stopped = null;
+      await completeAccount(resumed.account,generation,true,resumed);
+      return;
+    }
+  }
+  stopped = null;
+  accountExists = await invoke('account_status');
+  if (generation !== sessionGeneration || unlocked) return;
+  setAuthMode(accountExists ? 'unlock' : 'create');
+  applyTheme('system');
+  show('auth-dialog');
+}
 boot().catch(toast);
 
 

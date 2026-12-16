@@ -26,6 +26,11 @@ static int32_t currentOutput(AVAudioSession *session) {
     return 3;
 }
 
+// A reloaded WebView only needs to observe the route owned by the call.
+int32_t ochat_current_audio_output(void) {
+    return currentOutput(AVAudioSession.sharedInstance);
+}
+
 // Main queue. speaker < 0 releases a note. Call teardown belongs exclusively
 // to the worker, so a delayed hangup cannot deactivate a newer audio session.
 int32_t ochat_set_audio_route(int32_t call, int32_t speaker, int32_t automatic) {

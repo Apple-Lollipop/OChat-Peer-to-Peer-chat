@@ -18,6 +18,22 @@ async function runSimulatorChecks() {
   const password = 'Disposable simulator 2026!';
   await stage('boot');
   const existing = await invoke('account_status');
+  // A full document reload must reuse the unlocked native account. On a
+  // separate app launch there is no native session and a password is required.
+  const live = existing && await invoke('snapshot').catch(()=>null);
+  if (live) {
+    await stage('web-resume');
+    await until(()=>!document.getElementById('lock-button').disabled);
+    check(!document.getElementById('auth-dialog').open);
+    check(document.getElementById('profile-name').textContent===live.name);
+    const resumed = await invoke('resume_mobile_session');
+    check(resumed.account.snapshot.id===live.id && !resumed.account.recovery_key && !resumed.screen);
+    await stage('web-lock');
+    await window.lockAccount();
+    check(document.getElementById('auth-dialog').open && !(await invoke('resume_mobile_session')));
+    await stage('created');
+    return;
+  }
   const mode = existing ? 'unlock' : 'create';
   for(let i=0;i<100 && !document.querySelector('#auth-dialog[open][data-mode="'+mode+'"]');i++){
     await new Promise(resolve=>setTimeout(resolve,100));
@@ -147,5 +163,9 @@ async function runSimulatorChecks() {
     const saved = await invoke('history',{room:rooms[0].id,channel:null});
     check(saved.filter(item=>item.event.type==='message').length===2);
   }
-  await stage(existing?'restored':'created');
+  if (existing) await stage('restored');
+  else {
+    await stage('web-reload');
+    location.reload();
+  }
 }

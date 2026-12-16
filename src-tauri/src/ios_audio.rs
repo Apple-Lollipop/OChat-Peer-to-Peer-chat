@@ -18,6 +18,30 @@ unsafe extern "C" {
         background: extern "C" fn(i32),
     );
     fn ochat_set_audio_route(call: i32, speaker: i32, automatic: i32) -> i32;
+    fn ochat_current_audio_output() -> i32;
+}
+
+fn output_name(port: i32) -> &'static str {
+    match port {
+        1 => "speaker",
+        2 => "receiver",
+        3 => "headset",
+        _ => "system",
+    }
+}
+
+pub(super) async fn current_output(app: &tauri::AppHandle) -> String {
+    let (send, receive) = oneshot::channel();
+    if app
+        .run_on_main_thread(move || {
+            // SAFETY: observe AVAudioSession on the main queue without changing it.
+            let _ = send.send(unsafe { ochat_current_audio_output() });
+        })
+        .is_err()
+    {
+        return "system".into();
+    }
+    output_name(receive.await.unwrap_or_default()).into()
 }
 
 pub(super) async fn route(
@@ -41,10 +65,7 @@ pub(super) async fn route(
     })
     .map_err(error)?;
     match receive.await.map_err(error)? {
-        0 => Ok("system".into()),
-        1 => Ok("speaker".into()),
-        2 => Ok("receiver".into()),
-        3 => Ok("headset".into()),
+        port @ 0..=3 => Ok(output_name(port).into()),
         _ => Err("Audio routing failed".into()),
     }
 }
@@ -77,12 +98,7 @@ pub(super) fn setup(app: &mut tauri::App) {
 
 extern "C" fn route_changed(port: i32, disconnected: i32) {
     let Some(app) = APP.get() else { return };
-    let output = match port {
-        1 => "speaker",
-        2 => "receiver",
-        3 => "headset",
-        _ => "system",
-    };
+    let output = output_name(port);
     let _ = app.emit_to(
         "main",
         "ochat",
